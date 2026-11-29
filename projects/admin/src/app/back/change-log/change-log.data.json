@@ -1,11 +1,11 @@
 [
   {
-    "id": "2026-11-21-resultats-ffb-saison-courante",
-    "publishedOn": "2026-11-21",
-    "site": "FRONT",
-    "area": "TOURNOIS_COMPETITIONS",
-    "kind": "FIX",
-    "summary": "Les résultats FFB affichent la saison courante et s'adaptent à l'écran."
+    "id": "2026-11-29-meilleure-ui-et-explication-du-processus-de",
+    "publishedOn": "2026-11-29",
+    "site": "BACK_OFFICE",
+    "area": "GENERAL",
+    "kind": "IMPROVEMENT",
+    "summary": "Meilleure UI et explication du processus de finalisation des paiements sous billeterie"
   },
   {
     "id": "2026-11-21-identifiants-ffb-configurables",
@@ -14,6 +14,14 @@
     "area": "GENERAL",
     "kind": "IMPROVEMENT",
     "summary": "Les identifiants FFB du club sont configurables dans les paramètres système."
+  },
+  {
+    "id": "2026-11-21-resultats-ffb-saison-courante",
+    "publishedOn": "2026-11-21",
+    "site": "FRONT",
+    "area": "TOURNOIS_COMPETITIONS",
+    "kind": "FIX",
+    "summary": "Les résultats FFB affichent la saison courante et s'adaptent à l'écran."
   },
   {
     "id": "2026-11-19-billetterie-evenements-payants",
@@ -48,12 +56,12 @@
     "summary": "Le répertoire reste consultable pendant la synchronisation, avec indication des données provisoires."
   },
   {
-    "id": "2026-11-08-synchronisation-adherents-doublons-licences",
+    "id": "2026-11-08-corrections-documentaires-saison-cloturee",
     "publishedOn": "2026-11-08",
     "site": "BACK_OFFICE",
-    "area": "ADHERENTS",
-    "kind": "FIX",
-    "summary": "La synchronisation limite les créations en double et affiche les licences prises dans un autre club."
+    "area": "COMPTABILITE",
+    "kind": "IMPROVEMENT",
+    "summary": "Les libellés, tags et factures d'une saison clôturée peuvent être corrigés par les personnes autorisées."
   },
   {
     "id": "2026-11-08-saisie-ecritures-compacte",
@@ -64,12 +72,12 @@
     "summary": "La saisie des écritures est plus compacte et met en évidence les modifications."
   },
   {
-    "id": "2026-11-08-corrections-documentaires-saison-cloturee",
+    "id": "2026-11-08-synchronisation-adherents-doublons-licences",
     "publishedOn": "2026-11-08",
     "site": "BACK_OFFICE",
-    "area": "COMPTABILITE",
-    "kind": "IMPROVEMENT",
-    "summary": "Les libellés, tags et factures d'une saison clôturée peuvent être corrigés par les personnes autorisées."
+    "area": "ADHERENTS",
+    "kind": "FIX",
+    "summary": "La synchronisation limite les créations en double et affiche les licences prises dans un autre club."
   },
   {
     "id": "2026-11-06-refus-inscription-tournoi",
@@ -88,20 +96,20 @@
     "summary": "Les avoirs et dettes sont vérifiés avant le paiement en ligne."
   },
   {
-    "id": "2026-11-03-trop-percu-avoir",
-    "publishedOn": "2026-11-03",
-    "site": "BACK_OFFICE",
-    "area": "COMPTABILITE",
-    "kind": "IMPROVEMENT",
-    "summary": "Un trop-perçu peut être enregistré en avoir lors de la correction d'un règlement."
-  },
-  {
     "id": "2026-11-03-tableau-bord-historique",
     "publishedOn": "2026-11-03",
     "site": "BACK_OFFICE",
     "area": "GENERAL",
     "kind": "IMPROVEMENT",
     "summary": "Le tableau de bord présente l'évolution des bilans et résultats par saison."
+  },
+  {
+    "id": "2026-11-03-trop-percu-avoir",
+    "publishedOn": "2026-11-03",
+    "site": "BACK_OFFICE",
+    "area": "COMPTABILITE",
+    "kind": "IMPROVEMENT",
+    "summary": "Un trop-perçu peut être enregistré en avoir lors de la correction d'un règlement."
   },
   {
     "id": "2026-10-26-export-resultats-ffb-clubnet",

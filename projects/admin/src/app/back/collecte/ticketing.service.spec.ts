@@ -105,7 +105,7 @@ describe('TicketingService', () => {
 
   it('decodes closure responses serialized twice by the AWSJSON transport', async () => {
     const mutate = jasmine.createSpy('ticketingClose').and.resolveTo({
-      data: JSON.stringify(JSON.stringify({ closure: null })),
+      data: JSON.stringify(JSON.stringify({ closure: null, reports: [] })),
     });
     spyOnProperty(TicketingService.prototype as any, 'client', 'get').and.returnValue({
       mutations: { ticketingClose: mutate },
@@ -114,8 +114,11 @@ describe('TicketingService', () => {
     expect(await service.getEventClosure(dinner)).toBeNull();
     expect(mutate).toHaveBeenCalledWith({ input: JSON.stringify({ action: 'state', eventId: dinner }) });
 
-    mutate.and.resolveTo({ data: JSON.stringify(JSON.stringify({ expectedCashCents: 1500, expectedChequeCents: 0 })) });
-    expect(await service.previewClosure(dinner)).toEqual({ expectedCashCents: 1500, expectedChequeCents: 0 });
+    mutate.and.resolveTo({ data: JSON.stringify(JSON.stringify({ expectedCashCents: 1500, expectedChequeCents: 0, sequence: 2 })) });
+    expect(await service.previewClosure(dinner)).toEqual({ expectedCashCents: 1500, expectedChequeCents: 0, sequence: 2 });
+    mutate.and.resolveTo({ data: JSON.stringify({ reopened: true }) });
+    await service.reopenEvent(dinner, 1);
+    expect(mutate).toHaveBeenCalledWith({ input: JSON.stringify({ action: 'reopen', eventId: dinner, sequence: 1 }) });
   });
 
   it('rejects malformed or invalid closure responses', async () => {
@@ -137,7 +140,7 @@ describe('TicketingService', () => {
       unpaidReservations: [{ id: 'unpaid', memberName: 'Camille', isMember: true, amountCents: 1500 }],
     };
     spyOnProperty(TicketingService.prototype as any, 'client', 'get').and.returnValue({
-      mutations: { ticketingClose: jasmine.createSpy().and.resolveTo({ data: JSON.stringify({ closure }) }) },
+      mutations: { ticketingClose: jasmine.createSpy().and.resolveTo({ data: JSON.stringify({ closure, reports: [closure] }) }) },
     });
 
     expect(await service.getEventClosure(dinner)).toEqual(closure);

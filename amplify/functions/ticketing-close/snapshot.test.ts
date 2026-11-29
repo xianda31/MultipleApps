@@ -47,6 +47,18 @@ test('captures unpaid reservations without including them in the physical paymen
   assert.equal(snapshot.payments.length, 1);
 });
 
+test('excludes previously closed payments and their linked reservations, but keeps later payments', async () => {
+  const f = fixture();
+  f.payments.push({ id: 'later', paymentMode: 'cheque', status: 'active', totalAmount: 30, reservationCount: 2 });
+  f.reservations.push(
+    { id: 'c', reservationStatus: 'sold', paidChannel: 'billetterie', paymentMode: 'cheque', paymentId: 'later', paidAmount: 15 },
+    { id: 'd', reservationStatus: 'sold', paidChannel: 'billetterie', paymentMode: 'cheque', paymentId: 'later', paidAmount: 15 },
+  );
+  const snapshot = await readPhysicalSnapshot(f.client, tables, 'event', new Set(['cash']));
+  assert.deepEqual(snapshot.payments.map(payment => payment.id), ['later']);
+  assert.deepEqual(snapshot.reservations.map(reservation => reservation.id), ['c', 'd']);
+});
+
 test('refuses mismatched modes and invalid stored amounts', async () => {
   const f = fixture();
   f.reservations[0]['paymentMode'] = 'cheque';

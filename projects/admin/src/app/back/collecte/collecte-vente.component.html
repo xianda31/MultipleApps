@@ -118,7 +118,7 @@
                             [attr.aria-pressed]="paymentsEnabled" aria-label="Autoriser les encaissements en caisse événement"
                             ngbTooltip="L’ouverture de la caisse lance la finalisation des encaissements en vue de la clôture comptable."
                             container="body" [disabled]="!eventProduct || !closureLoaded || !!eventClosure || selectionLocked || checkoutOpen"
-                            (click)="paymentsEnabled = !paymentsEnabled">
+                            (click)="togglePayments(paymentsConfirmationDialog)">
                             <i class="bi me-1" [class.bi-lock-fill]="!paymentsEnabled" [class.bi-unlock-fill]="paymentsEnabled" aria-hidden="true"></i>
                             Caisse {{ paymentsEnabled ? 'ouverte' : 'fermée' }}
                         </button>
@@ -203,10 +203,17 @@
                             (click)="openClosure(closureDialog)">
                             <i class="bi bi-calculator me-1" aria-hidden="true"></i>Clôture espèces et chèques
                         </button>
+                        @if (eventClosure) {
+                        <button class="btn btn-outline-warning btn-sm" type="button"
+                            [disabled]="!closureLoaded || selectionLocked || checkoutOpen"
+                            (click)="openReopenConfirmation(reopenDialog)">
+                            <i class="bi bi-unlock me-1" aria-hidden="true"></i>Rouvrir la billetterie
+                        </button>
+                        }
                     </div>
-                    @if (eventClosure; as closure) {
+                    @for (closure of closureReports; track closure.id; let index = $index) {
                     <details class="mt-3 small">
-                        <summary class="fw-semibold">Fiche de clôture du {{ closure.date | date:'dd/MM/yyyy' }}</summary>
+                        <summary class="fw-semibold">Fiche de clôture {{ index + 1 }} du {{ closure.date | date:'dd/MM/yyyy' }}</summary>
                         @for (mode of closure.reconciliation.modes; track mode.mode) {
                         <p class="mt-2 mb-1">
                             {{ mode.mode === 'cash' ? 'Espèces' : 'Chèques' }} :
@@ -253,16 +260,48 @@
                 </p>
                 <p class="mb-0">
                     <strong>
-                        La clôture est effectuée une seule fois après comptage des espèces et chèques.
-                        La fiche conserve les montants attendus et constatés ainsi que les réservations impayées à cette date ;
+                        La clôture est effectuée après comptage des espèces et chèques.
+                        Chaque fiche conserve les montants attendus et constatés ainsi que les réservations impayées à cette date ;
                         les écritures correspondent aux montants constatés. Le dépôt est rapproché ultérieurement avec le relevé bancaire.
                         Après clôture, les modifications et encaissements ne sont plus autorisés sur cette page.
+                        Une réouverture permet de comptabiliser uniquement les fonds complémentaires dans une nouvelle fiche,
+                        sans modifier les fiches et écritures précédentes.
                     </strong>
                 </p>
             </details>
         </div>
     </div>
 </div>
+
+<ng-template #paymentsConfirmationDialog let-modal>
+    <div class="modal-header">
+        <h2 class="modal-title fs-5" id="payments-confirmation-title">Ouvrir la caisse événement</h2>
+        <button type="button" class="btn-close" aria-label="Fermer" (click)="modal.dismiss()"></button>
+    </div>
+    <div class="modal-body">
+        <p>Vous allez autoriser les encaissements pour {{ eventTitle }} et commencer leur finalisation en vue de la clôture comptable.</p>
+        <p class="mb-0">La clôture et la comptabilisation seront confirmées séparément après comptage.</p>
+    </div>
+    <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" (click)="modal.dismiss()">Annuler</button>
+        <button type="button" class="btn btn-primary" (click)="confirmPayments()">Ouvrir la caisse</button>
+    </div>
+</ng-template>
+
+<ng-template #reopenDialog let-modal>
+    <div class="modal-header">
+        <h2 class="modal-title fs-5" id="reopen-title">Rouvrir la billetterie</h2>
+        <button type="button" class="btn-close" aria-label="Fermer" [disabled]="accountingInProgress" (click)="modal.dismiss()"></button>
+    </div>
+    <div class="modal-body">
+        <p>Rouvrir {{ eventTitle }} pour autoriser des encaissements complémentaires ?</p>
+        <p class="mb-0">Les fiches et écritures précédentes restent inchangées. Les paiements déjà comptabilisés ne peuvent pas être annulés. La prochaine clôture ne doit compter que les fonds complémentaires.</p>
+    </div>
+    <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" [disabled]="accountingInProgress" (click)="modal.dismiss()">Annuler</button>
+        <button type="button" class="btn btn-warning" [disabled]="accountingInProgress" (click)="confirmReopen()">Rouvrir la billetterie</button>
+    </div>
+</ng-template>
 
 <ng-template #closureDialog let-modal>
     <div class="modal-header">
@@ -271,6 +310,9 @@
     </div>
     <div class="modal-body">
         <p>Comptez les fonds avant de comptabiliser. Le dépôt sera rapproché ultérieurement avec le relevé bancaire.</p>
+        @if (closureReports.length) {
+        <p>Comptez uniquement les fonds complémentaires, sans reprendre les montants des clôtures précédentes.</p>
+        }
         <div class="row g-3">
             <div class="col-sm-6">
                 <label for="closure-cash" class="form-label">Espèces constatées (€)</label>

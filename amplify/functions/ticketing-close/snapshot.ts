@@ -49,6 +49,7 @@ function physicalMode(value: unknown): value is PhysicalPaymentMode {
  */
 export async function readPhysicalSnapshot(
   client: DynamoDBDocumentClient, tables: SnapshotTables, eventId: string,
+  accountedPaymentIds: ReadonlySet<string> = new Set(),
 ): Promise<PhysicalSnapshot> {
   if (!eventId.trim()) throw new Error('Événement manquant.');
   const [paymentRows, reservationRows] = await Promise.all([
@@ -56,10 +57,12 @@ export async function readPhysicalSnapshot(
     scanEvent(client, tables.reservations, 'expectedProductId', eventId),
   ]);
   const activePayments = paymentRows.filter(row =>
-    row['status'] === 'active' && physicalMode(row['paymentMode']) && !row['accountedAt']);
+    row['status'] === 'active' && physicalMode(row['paymentMode']) && !row['accountedAt']
+    && !accountedPaymentIds.has(String(row['id'])));
   const physicalReservations = reservationRows.filter(row =>
     row['reservationStatus'] === 'sold' && row['paidChannel'] === 'billetterie'
-    && physicalMode(row['paymentMode']) && !row['accountedAt']);
+    && physicalMode(row['paymentMode']) && !row['accountedAt']
+    && !accountedPaymentIds.has(String(row['paymentId'])));
 
   const payments: PhysicalPayment[] = activePayments.map(row => {
     if (typeof row['id'] !== 'string' || !row['id']

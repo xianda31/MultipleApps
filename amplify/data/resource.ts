@@ -545,6 +545,9 @@ const schema = a.schema({
     unpaidReservations: a.json(),
     entryIds: a.string().array().required(),
     fingerprint: a.string().required(),
+    sequence: a.integer(),
+    latestSequence: a.integer(),
+    reopened: a.boolean(),
   }).authorization((allow) => [
     allow.group(Group_names.System).to(['read']),
     allow.group(Group_names.Admin).to(['read']),

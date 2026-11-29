@@ -69,7 +69,9 @@ export class BilletterieComponent implements OnInit, OnDestroy {
   soldReservations: ReservationView[] = [];
   payments: TicketingPayment[] = [];
   eventClosure: TicketingClosure | null = null;
+  closureReports: TicketingClosure[] = [];
   closureLoaded = false;
+  closureSequence = 1;
   closureExpectedCashCents = 0;
   closureExpectedChequeCents = 0;
   closureCash: number | null = null;
@@ -101,6 +103,8 @@ export class BilletterieComponent implements OnInit, OnDestroy {
   private surveyLoadPromise: Promise<void> | null = null;
   private checkoutModal: NgbModalRef | null = null;
   private closureModal: NgbModalRef | null = null;
+  private paymentsConfirmationModal: NgbModalRef | null = null;
+  private reopenModal: NgbModalRef | null = null;
 
   constructor(
     private productService: ProductService,
@@ -168,6 +172,7 @@ export class BilletterieComponent implements OnInit, OnDestroy {
     this.paymentsEnabled = false;
     this.closureLoaded = false;
     this.eventClosure = null;
+    this.closureReports = [];
     this.eventProduct = product;
     storeEventProductId(product?.id ?? '');
     void this.synchronizeEventReservations();
@@ -176,6 +181,8 @@ export class BilletterieComponent implements OnInit, OnDestroy {
   ngOnDestroy(): void {
     this.checkoutModal?.close();
     this.closureModal?.close();
+    this.paymentsConfirmationModal?.close();
+    this.reopenModal?.close();
     this.cardPaymentOrchestrator.cancelRemotePayment();
     this.subs.forEach((s) => s.unsubscribe());
   }
@@ -225,6 +232,25 @@ export class BilletterieComponent implements OnInit, OnDestroy {
     return this.checkoutModal !== null;
   }
 
+  togglePayments(template: TemplateRef<unknown>): void {
+    if (!this.eventProduct || !this.closureLoaded || this.eventClosure || this.selectionLocked || this.checkoutOpen) return;
+    if (this.paymentsEnabled) {
+      this.paymentsEnabled = false;
+      return;
+    }
+    const modal = this.modalService.open(template, { centered: true, ariaLabelledBy: 'payments-confirmation-title' });
+    this.paymentsConfirmationModal = modal;
+    this.subs.push(modal.hidden.subscribe(() => {
+      if (this.paymentsConfirmationModal === modal) this.paymentsConfirmationModal = null;
+    }));
+  }
+
+  confirmPayments(): void {
+    if (!this.paymentsConfirmationModal || !this.eventProduct || !this.closureLoaded || this.eventClosure) return;
+    this.paymentsEnabled = true;
+    this.paymentsConfirmationModal.close();
+  }
+
   get canOpenCheckout(): boolean {
     return this.paymentsEnabled && this.closureLoaded && !this.eventClosure && !!this.eventTitle.trim() && this.selectedCount > 0
       && !this.selectionLocked && !this.loadingSurveys && !this.checkoutOpen;
@@ -246,7 +272,7 @@ export class BilletterieComponent implements OnInit, OnDestroy {
 
   get selectionLocked(): boolean {
     return this.saleSubmitInProgress || this.tpePaymentInProgress || this.accountingInProgress || this.importingSurvey
-      || this.closureModal !== null;
+      || this.closureModal !== null || this.paymentsConfirmationModal !== null || this.reopenModal !== null;
   }
 
   get selectedCount(): number {
@@ -347,6 +373,7 @@ export class BilletterieComponent implements OnInit, OnDestroy {
       if (this.eventProduct?.id !== eventId) return;
       this.closureExpectedCashCents = expected.expectedCashCents;
       this.closureExpectedChequeCents = expected.expectedChequeCents;
+      this.closureSequence = expected.sequence;
       this.closureCash = null;
       this.closureCheque = null;
       this.closureComment = '';
@@ -374,7 +401,8 @@ export class BilletterieComponent implements OnInit, OnDestroy {
     this.accountingInProgress = true;
     try {
       await this.ticketingService.closeEvent({
-        eventId, expectedCashCents: this.closureExpectedCashCents, expectedChequeCents: this.closureExpectedChequeCents,
+        eventId, sequence: this.closureSequence,
+        expectedCashCents: this.closureExpectedCashCents, expectedChequeCents: this.closureExpectedChequeCents,
         countedCashCents: cash, countedChequeCents: cheque, comment: this.closureComment.trim(), date: this.closureDate,
       });
       await this.refreshFromDb();
@@ -389,6 +417,35 @@ export class BilletterieComponent implements OnInit, OnDestroy {
       }
     } catch (error: unknown) {
       this.toastService.showError('Clôture', error instanceof Error ? error.message : 'Clôture impossible.');
+    } finally {
+      this.accountingInProgress = false;
+    }
+  }
+
+  openReopenConfirmation(template: TemplateRef<unknown>): void {
+    if (!this.eventClosure || !this.closureLoaded || this.selectionLocked || this.checkoutOpen) return;
+    const modal = this.modalService.open(template, {
+      centered: true, ariaLabelledBy: 'reopen-title',
+      beforeDismiss: () => !this.accountingInProgress,
+    });
+    this.reopenModal = modal;
+    this.subs.push(modal.hidden.subscribe(() => {
+      if (this.reopenModal === modal) this.reopenModal = null;
+    }));
+  }
+
+  async confirmReopen(): Promise<void> {
+    const eventId = this.eventProduct?.id;
+    if (!eventId || !this.eventClosure || !this.reopenModal || this.accountingInProgress) return;
+    this.accountingInProgress = true;
+    try {
+      await this.ticketingService.reopenEvent(eventId, this.closureReports.length);
+      await this.refreshFromDb();
+      if (!this.closureLoaded || this.eventClosure) throw new Error('Réouverture enregistrée mais état non rechargé : actualisez la page.');
+      this.reopenModal.close();
+      this.toastService.showSuccess('Clôture', 'Billetterie rouverte pour les encaissements complémentaires.');
+    } catch (error: unknown) {
+      this.toastService.showError('Clôture', error instanceof Error ? error.message : 'Réouverture impossible.');
     } finally {
       this.accountingInProgress = false;
     }
@@ -577,6 +634,7 @@ export class BilletterieComponent implements OnInit, OnDestroy {
         this.soldReservations = [];
         this.payments = [];
         this.eventClosure = null;
+        this.closureReports = [];
         this.closureLoaded = false;
         this._refreshSummary();
         return;
@@ -588,8 +646,11 @@ export class BilletterieComponent implements OnInit, OnDestroy {
       ]);
       if (this.eventProduct?.id !== eventId) return;
       let closure: TicketingClosure | null = null;
+      let reports: TicketingClosure[] = [];
       try {
-        closure = await this.ticketingService.getEventClosure(eventId);
+        const state = await this.ticketingService.getEventClosureState(eventId);
+        closure = state.closure;
+        reports = state.reports;
         if (this.eventProduct?.id !== eventId) return;
         this.closureLoaded = true;
       } catch (error: unknown) {
@@ -598,11 +659,14 @@ export class BilletterieComponent implements OnInit, OnDestroy {
         this.toastService.showError('Billetterie', error instanceof Error ? error.message : 'État de clôture indisponible.');
       }
       this.eventClosure = closure;
+      this.closureReports = reports;
       if (closure) this.paymentsEnabled = false;
-      const closedReservationIds = new Set(closure?.reconciliation.modes.flatMap(mode => mode.reservationIds) ?? []);
-      const closedPaymentIds = new Set(closure?.reconciliation.modes.flatMap(mode => mode.paymentIds) ?? []);
+      const closedReservationDates = new Map(reports.flatMap(report =>
+        report.reconciliation.modes.flatMap(mode => mode.reservationIds.map(id => [id, report.createdAt] as const))));
+      const closedPaymentDates = new Map(reports.flatMap(report =>
+        report.reconciliation.modes.flatMap(mode => mode.paymentIds.map(id => [id, report.createdAt] as const))));
       const active = allReservations.filter((row) => row.reservationStatus !== 'cancelled')
-        .map(row => closedReservationIds.has(row.id) ? { ...row, accountedAt: closure!.createdAt } : row);
+        .map(row => closedReservationDates.has(row.id) ? { ...row, accountedAt: closedReservationDates.get(row.id)! } : row);
       this.reservations = active
         .filter((row) => row.reservationStatus !== 'sold')
         .map((row) => ({ ...row, selected: false, ...this._priceForReservation(row) }));
@@ -611,8 +675,8 @@ export class BilletterieComponent implements OnInit, OnDestroy {
         .filter((row) => row.reservationStatus === 'sold')
         .map((row) => ({ ...row, selected: false, ...this._priceForReservation(row) }));
 
-      this.payments = payments.map(payment => closedPaymentIds.has(payment.id)
-        ? { ...payment, accountedAt: closure!.createdAt } : payment);
+      this.payments = payments.map(payment => closedPaymentDates.has(payment.id)
+        ? { ...payment, accountedAt: closedPaymentDates.get(payment.id)! } : payment);
 
       this._refreshSummary();
     } catch (err: any) {

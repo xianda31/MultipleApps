@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
-import { DynamoDBDocumentClient, GetCommand, TransactWriteCommand } from '@aws-sdk/lib-dynamodb';
+import { DynamoDBDocumentClient, GetCommand, TransactWriteCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { reconcilePhysicalPayments } from './reconciliation';
-import { ClosureTables, ClosureRequest, commitClosure } from './transaction';
+import { ClosureTables, ClosureRequest, commitClosure, readClosureHistory, reopenClosure } from './transaction';
 
 const tables: ClosureTables = { closures: 'closures', entries: 'entries', products: 'products' };
 const input: ClosureRequest = {
@@ -28,15 +28,32 @@ function fixture() {
     if (command instanceof GetCommand) {
       return { Item: data.get(command.input.TableName!)!.get(String(command.input.Key!['id'])) };
     }
+    if (command instanceof UpdateCommand) {
+      const root = data.get(tables.closures)!.get(String(command.input.Key!['id']));
+      const sequence = command.input.ExpressionAttributeValues![':sequence'];
+      if (!root || root['reopened'] === true || (root['latestSequence'] ?? 1) !== sequence) {
+        throw new Error('condition failed');
+      }
+      root['reopened'] = true;
+      root['latestSequence'] = sequence;
+      return {};
+    }
     if (command instanceof TransactWriteCommand) {
       const actions = command.input.TransactItems!;
+      const update = actions.find(action => action.Update)?.Update;
+      const root = update && data.get(update.TableName!)!.get(String(update.Key!['id']));
       if (data.get(tables.products)!.get('event')?.['updatedAt']
           !== actions.find(action => action.ConditionCheck)?.ConditionCheck?.ExpressionAttributeValues?.[':updatedAt']
-        || actions.some(action => action.Put && data.get(action.Put.TableName!)!.has(String(action.Put.Item!['id'])))) {
+        || actions.some(action => action.Put && data.get(action.Put.TableName!)!.has(String(action.Put.Item!['id'])))
+        || (update && (!root || root['reopened'] !== true || root['latestSequence'] !== update.ExpressionAttributeValues?.[':previous']))) {
         throw new Error('transaction cancelled');
       }
       for (const action of actions) {
         if (action.Put) data.get(action.Put.TableName!)!.set(String(action.Put.Item!['id']), action.Put.Item!);
+      }
+      if (update && root) {
+        root['reopened'] = false;
+        root['latestSequence'] = update.ExpressionAttributeValues![':sequence'];
       }
       if (loseResponse) throw new Error('response lost');
       return {};
@@ -74,4 +91,46 @@ test('detects an incomplete stored closure on retry', async () => {
   const result = await commitClosure(f.client, tables, input, now);
   f.data.get(tables.entries)!.delete(result.entryIds[0]);
   await assert.rejects(commitClosure(f.client, tables, input, now), /incomplètes/);
+});
+
+test('reopens a legacy report and atomically closes a complementary 5 euro discrepancy exactly once', async () => {
+  const f = fixture();
+  const first = await commitClosure(f.client, tables, input, now);
+  const root = f.data.get(tables.closures)!.get(first.closureId)!;
+  delete root['sequence'];
+  delete root['latestSequence'];
+  delete root['reopened'];
+  const originalReconciliation = structuredClone(root['reconciliation']);
+  assert.equal((await readClosureHistory(f.client, tables.closures, 'event')).closed, true);
+
+  await reopenClosure(f.client, tables.closures, 'event', 1);
+  assert.equal((await readClosureHistory(f.client, tables.closures, 'event')).closed, false);
+  const complement: ClosureRequest = {
+    ...input, sequence: 2, unpaidReservations: [],
+    reconciliation: reconcilePhysicalPayments([], [], { cash: 500, cheque: 0 }, 'Espèces retrouvées', 'EVENT'),
+  };
+  f.loseResponse();
+  const second = await commitClosure(f.client, tables, complement, now);
+  assert.equal(second.replayed, true);
+  assert.notEqual(second.closureId, first.closureId);
+  assert.equal(f.data.get(tables.entries)!.size, 2);
+  assert.deepEqual(f.data.get(tables.entries)!.get(second.entryIds[0])?.['amounts'], { bank_in: 5 });
+  assert.deepEqual(root['reconciliation'], originalReconciliation);
+  const state = await readClosureHistory(f.client, tables.closures, 'event');
+  assert.equal(state.closed, true);
+  assert.equal(state.reports.length, 2);
+  assert.equal(complement.reconciliation.modes[0].differenceCents, 500);
+  await assert.rejects(reopenClosure(f.client, tables.closures, 'event', 1), /condition failed/);
+  assert.deepEqual(await commitClosure(f.client, tables, complement, now), second);
+  assert.equal(f.data.get(tables.entries)!.size, 2);
+});
+
+test('rejects a complementary closure without reopening and detects missing historical reports', async () => {
+  const f = fixture();
+  await commitClosure(f.client, tables, input, now);
+  await assert.rejects(commitClosure(f.client, tables, { ...input, sequence: 2 }, now), /transaction cancelled/);
+  assert.equal(f.data.get(tables.entries)!.size, 1);
+  const root = [...f.data.get(tables.closures)!.values()][0];
+  root['latestSequence'] = 2;
+  await assert.rejects(readClosureHistory(f.client, tables.closures, 'event'), /incomplet/);
 });

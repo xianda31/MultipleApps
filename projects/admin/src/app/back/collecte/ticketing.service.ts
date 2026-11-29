@@ -52,6 +52,10 @@ const closureSchema = z.object({
 });
 export type TicketingClosure = z.infer<typeof closureSchema>;
 export type TicketingClosureMode = z.infer<typeof closureModeSchema>;
+export interface TicketingClosureState {
+  closure: TicketingClosure | null;
+  reports: TicketingClosure[];
+}
 
 @Injectable({
   providedIn: 'root',
@@ -111,21 +115,33 @@ export class TicketingService {
   }
 
   async getEventClosure(eventId: string): Promise<TicketingClosure | null> {
-    const result = z.object({ closure: closureSchema.nullable() }).parse(
-      await this.invokeClosure({ action: 'state', eventId }),
-    );
-    return result.closure;
+    return (await this.getEventClosureState(eventId)).closure;
   }
 
-  async previewClosure(eventId: string): Promise<{ expectedCashCents: number; expectedChequeCents: number }> {
+  async getEventClosureState(eventId: string): Promise<TicketingClosureState> {
+    return z.object({ closure: closureSchema.nullable(), reports: z.array(closureSchema) }).refine(
+      state => state.reports.every(report => report.eventId === eventId)
+        && (!state.closure || state.closure.id === state.reports[state.reports.length - 1]?.id),
+      'Historique des clôtures incohérent.',
+    ).parse(
+      await this.invokeClosure({ action: 'state', eventId }),
+    );
+  }
+
+  async previewClosure(eventId: string): Promise<{ expectedCashCents: number; expectedChequeCents: number; sequence: number }> {
     return z.object({
       expectedCashCents: z.number().int().nonnegative(),
       expectedChequeCents: z.number().int().nonnegative(),
+      sequence: z.number().int().positive(),
     }).parse(await this.invokeClosure({ action: 'preview', eventId }));
   }
 
+  async reopenEvent(eventId: string, sequence: number): Promise<void> {
+    z.object({ reopened: z.literal(true) }).parse(await this.invokeClosure({ action: 'reopen', eventId, sequence }));
+  }
+
   async closeEvent(input: {
-    eventId: string; expectedCashCents: number; expectedChequeCents: number;
+    eventId: string; sequence: number; expectedCashCents: number; expectedChequeCents: number;
     countedCashCents: number; countedChequeCents: number; comment: string; date: string;
   }): Promise<void> {
     await this.invokeClosure({ action: 'close', ...input });

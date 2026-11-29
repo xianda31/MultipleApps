@@ -54,15 +54,17 @@ describe('Billetterie checkout dialog', () => {
     registerLocaleData(localeFr);
     ticketing = jasmine.createSpyObj<TicketingService>('TicketingService', [
       'createPayment', 'markReservationsSold', 'listEventReservations', 'listEventPayments',
-      'getEventClosure', 'previewClosure', 'closeEvent', 'importReservations',
+      'getEventClosure', 'getEventClosureState', 'previewClosure', 'closeEvent', 'reopenEvent', 'importReservations',
     ]);
     ticketing.createPayment.and.resolveTo(payment);
     ticketing.markReservationsSold.and.resolveTo();
     ticketing.listEventReservations.and.resolveTo([]);
     ticketing.listEventPayments.and.resolveTo([]);
     ticketing.getEventClosure.and.resolveTo(null);
-    ticketing.previewClosure.and.resolveTo({ expectedCashCents: 3000, expectedChequeCents: 0 });
+    ticketing.getEventClosureState.and.resolveTo({ closure: null, reports: [] });
+    ticketing.previewClosure.and.resolveTo({ expectedCashCents: 3000, expectedChequeCents: 0, sequence: 1 });
     ticketing.closeEvent.and.resolveTo();
+    ticketing.reopenEvent.and.resolveTo();
     card = jasmine.createSpyObj<CardPaymentOrchestratorService>(
       'CardPaymentOrchestratorService', ['payByCard', 'cancelRemotePayment'], { isRemoteMode: true },
     );
@@ -141,7 +143,7 @@ describe('Billetterie checkout dialog', () => {
     expect(component.canOpenCheckout).toBeTrue();
   });
 
-  it('explains the closure process when the cashbox switch receives focus', () => {
+  it('requires confirmation to open the event cashbox, but not to close it', async () => {
     const switchButton: HTMLButtonElement = fixture.nativeElement.querySelector('#paymentsEnabled');
     switchButton.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
     fixture.detectChanges();
@@ -150,17 +152,33 @@ describe('Billetterie checkout dialog', () => {
     expect(component.paymentsEnabled).toBeFalse();
     switchButton.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
     switchButton.click();
+    TestBed.inject(ApplicationRef).tick();
+    expect(component.paymentsEnabled).toBeFalse();
+    const dialog = document.querySelector<HTMLElement>('ngb-modal-window')!;
+    expect(dialog.textContent).toContain('Test event');
+    expect(dialog.textContent).toContain('clôture et la comptabilisation seront confirmées séparément');
+    Array.from(dialog.querySelectorAll('button')).find(button => button.textContent?.includes('Annuler'))!.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(component.paymentsEnabled).toBeFalse();
+
+    switchButton.click();
+    TestBed.inject(ApplicationRef).tick();
+    Array.from(document.querySelectorAll<HTMLButtonElement>('ngb-modal-window button'))
+      .find(button => button.textContent?.includes('Ouvrir la caisse'))!.click();
+    await fixture.whenStable();
     fixture.detectChanges();
     expect(switchButton.getAttribute('aria-pressed')).toBe('true');
     expect(switchButton.querySelector('.bi-unlock-fill')).not.toBeNull();
     switchButton.click();
     fixture.detectChanges();
     expect(switchButton.querySelector('.bi-lock-fill')).not.toBeNull();
+    expect(document.querySelector('ngb-modal-window')).toBeNull();
   });
 
   it('keeps reservations visible but blocks payments when closure status cannot be loaded', async () => {
     ticketing.listEventReservations.and.resolveTo([reservation('one', 'Alice Test')]);
-    ticketing.getEventClosure.and.rejectWith(new Error('Configuration Amplify à mettre à jour'));
+    ticketing.getEventClosureState.and.rejectWith(new Error('Configuration Amplify à mettre à jour'));
     component.paymentsEnabled = true;
     await component.refreshFromDb();
     component.reservations[0].selected = true;
@@ -207,6 +225,7 @@ describe('Billetterie checkout dialog', () => {
     component.closureCash = 30;
     component.closureCheque = 0;
     ticketing.getEventClosure.and.resolveTo(closure);
+    ticketing.getEventClosureState.and.resolveTo({ closure, reports: [closure] });
     await component.confirmClosure();
     await fixture.whenStable();
     expect(ticketing.closeEvent).toHaveBeenCalledOnceWith(jasmine.objectContaining({
@@ -235,6 +254,47 @@ describe('Billetterie checkout dialog', () => {
     }];
     await component.synchronizeEventReservations();
     expect(ticketing.importReservations).not.toHaveBeenCalled();
+  });
+
+  it('confirms reopening, keeps past reports visible and protects only accounted payments', async () => {
+    const report = {
+      id: 'closure', eventId: product.id, eventTitle: product.name, date: '2026-11-26',
+      createdAt: '2026-11-26T14:00:00Z', entryIds: [],
+      unpaidReservations: [{ id: 'unpaid', memberName: 'Camille', isMember: true, amountCents: 1500 }],
+      reconciliation: { comment: '', modes: [{
+        mode: 'cash' as const, expectedCents: 3000, countedCents: 3000, differenceCents: 0,
+        revenueAccount: 'EVENT', paymentIds: ['payment'], reservationIds: ['one'],
+      }] },
+    };
+    const secondReport = {
+      ...report, id: 'closure-2', createdAt: '2026-11-27T14:00:00Z',
+      reconciliation: { comment: '', modes: [{ ...report.reconciliation.modes[0], paymentIds: ['second'], reservationIds: [] }] },
+    };
+    const later = { ...payment, id: 'later' };
+    ticketing.listEventPayments.and.resolveTo([payment, { ...payment, id: 'second' }, later]);
+    ticketing.listEventReservations.and.resolveTo([{ ...reservation('one', 'Alice Test'), reservationStatus: 'sold' }]);
+    ticketing.getEventClosureState.and.resolveTo({ closure: secondReport, reports: [report, secondReport] });
+    await component.refreshFromDb();
+    fixture.detectChanges();
+    const button = Array.from(fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>)
+      .find(item => item.textContent?.includes('Rouvrir la billetterie'))!;
+    button.click();
+    TestBed.inject(ApplicationRef).tick();
+    expect(ticketing.reopenEvent).not.toHaveBeenCalled();
+    expect(document.querySelector('ngb-modal-window')?.textContent).toContain('Les fiches et écritures précédentes restent inchangées');
+    ticketing.getEventClosureState.and.resolveTo({ closure: null, reports: [report, secondReport] });
+    Array.from(document.querySelectorAll<HTMLButtonElement>('ngb-modal-window button'))
+      .find(item => item.textContent?.includes('Rouvrir la billetterie'))!.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(ticketing.reopenEvent).toHaveBeenCalledOnceWith(product.id, 2);
+    expect(component.eventClosure).toBeNull();
+    expect(component.canCancelPayment(component.payments[0])).toBeFalse();
+    expect(component.canCancelPayment(component.payments[1])).toBeFalse();
+    expect(component.canCancelPayment(component.payments[2])).toBeTrue();
+    expect(component.payments[1].accountedAt).toBe(secondReport.createdAt);
+    expect(component.soldReservations[0].accountedAt).toBe(report.createdAt);
+    expect(fixture.nativeElement.textContent).toContain('Camille');
   });
 
   it('places refresh and summaries with reservations and the payment switch in the event cashbox', () => {
