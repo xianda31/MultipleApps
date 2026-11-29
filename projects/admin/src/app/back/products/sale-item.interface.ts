@@ -7,6 +7,7 @@ export interface SaleItem {
   description: string;
   glyph: string;
   price: number;              // en euros (prix total de l'achat)
+  nonMemberPrice?: number | null;
   account: string;
   paired: boolean;            // produit couplé (paire de membres)
   currency: string;

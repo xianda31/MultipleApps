@@ -893,7 +893,10 @@ export class BilletterieComponent implements OnInit, OnDestroy {
 
   private _priceForReservation(reservation: TicketingReservation): { price: number; product: Product | null } {
     const product = this.eventProducts.find(candidate => candidate.id === reservation.expectedProductId) ?? this.eventProduct;
-    return { price: product?.price ?? 0, product };
+    const price = reservation.reservationStatus === 'sold' && reservation.paidAmount != null
+      ? reservation.paidAmount
+      : !reservation.isMember ? (product?.nonMemberPrice ?? product?.price ?? 0) : (product?.price ?? 0);
+    return { price, product };
   }
 
   private _slug(text: string): string {

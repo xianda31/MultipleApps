@@ -448,6 +448,7 @@ const schema = a.schema({
     description: a.string().required(),   // label long
     glyph: a.string().required(),         // icône UI back-office
     price: a.float().required(),          // en euros (source of truth — prix total de l'achat)
+    nonMemberPrice: a.float(),            // tarif facultatif pour les non-adhérents en billetterie
     account: a.string().required(),       // compte compta (ex: "CAR")
     paired: a.boolean().required(),       // produit couplé (paire de membres)
     currency: a.string().required(),      // "EUR" par défaut

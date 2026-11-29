@@ -66,6 +66,7 @@ export class ProductsComponent implements OnInit, OnDestroy {
       productCode: new FormControl(''),
       description: new FormControl('', Validators.required),
       price: new FormControl('', [Validators.required, Validators.min(0)]),
+      nonMemberPrice: new FormControl<number | null>(null, [Validators.min(0), Validators.pattern(/^\d+(\.\d{1,2})?$/)]),
       account: new FormControl('', Validators.required),
       paired: new FormControl<boolean>(false, { nonNullable: true }),
       currency: new FormControl({ value: 'EUR', disabled: true }),
@@ -84,7 +85,7 @@ export class ProductsComponent implements OnInit, OnDestroy {
   }
 
   onNewProduct() {
-    this.productForm.reset({ productCode: '', paired: false, stripeEnabled: false, active: true, currency: 'EUR', shopEnabled: true, batchEnabled: false, fulfillmentAction: '', initialCredits: 12 });
+    this.productForm.reset({ productCode: '', nonMemberPrice: null, paired: false, stripeEnabled: false, active: true, currency: 'EUR', shopEnabled: true, batchEnabled: false, fulfillmentAction: '', initialCredits: 12 });
     this.accountInput = '';
     this.product_selected = false;
     this.showModal = true;
@@ -111,6 +112,7 @@ export class ProductsComponent implements OnInit, OnDestroy {
     this.productForm.patchValue({
       ...product,
       productCode: product.productCode ?? '',
+      nonMemberPrice: product.nonMemberPrice ?? null,
       fulfillmentAction: product.fulfillmentAction ?? '',
       initialCredits: Number(parameters['initialCredits'] ?? 12),
     });

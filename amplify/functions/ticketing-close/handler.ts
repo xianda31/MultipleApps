@@ -3,7 +3,7 @@ import { DynamoDBDocumentClient, GetCommand } from '@aws-sdk/lib-dynamodb';
 import { GetObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { z } from 'zod';
 import { reconcilePhysicalPayments } from './reconciliation';
-import { readPhysicalSnapshot } from './snapshot';
+import { priceUnpaidReservations, readPhysicalSnapshot } from './snapshot';
 import { commitClosure, readClosureHistory, reopenClosure, verifyClosureEntries } from './transaction';
 
 const client = DynamoDBDocumentClient.from(new DynamoDBClient({}), {
@@ -149,12 +149,9 @@ export async function handler(event: { arguments: { input: unknown } }): Promise
   if (!product || typeof product['name'] !== 'string' || typeof product['account'] !== 'string'
     || typeof product['updatedAt'] !== 'string') throw new Error('Produit événement introuvable ou invalide.');
   const snapshot = await readPhysicalSnapshot(client, names, input.eventId, accountedIds);
-  const price = product['price'];
-  if (typeof price !== 'number' || !Number.isFinite(price) || price < 0
-    || !Number.isSafeInteger(Math.round(price * 100))
-    || Math.abs(price * 100 - Math.round(price * 100)) > 1e-6) {
-    throw new Error('Prix du produit événement invalide.');
-  }
+  const unpaidReservations = priceUnpaidReservations(
+    snapshot.unpaidReservations, product['price'], product['nonMemberPrice'],
+  );
   const reconciliation = reconcilePhysicalPayments(
     snapshot.payments, snapshot.reservations,
     { cash: input.countedCashCents, cheque: input.countedChequeCents }, input.comment, product['account'],
@@ -167,8 +164,6 @@ export async function handler(event: { arguments: { input: unknown } }): Promise
     eventId: input.eventId, eventTitle: product['name'], productUpdatedAt: product['updatedAt'],
     season, date: input.date, sequence,
     reconciliation,
-    unpaidReservations: snapshot.unpaidReservations.map(reservation => ({
-      ...reservation, amountCents: Math.round(price * 100),
-    })),
+    unpaidReservations,
   }, now));
 }

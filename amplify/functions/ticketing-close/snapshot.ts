@@ -40,6 +40,16 @@ function cents(value: unknown): number {
   return Math.round(value * 100);
 }
 
+export function priceUnpaidReservations(
+  reservations: PhysicalSnapshot['unpaidReservations'], price: unknown, nonMemberPrice: unknown,
+): Array<PhysicalSnapshot['unpaidReservations'][number] & { amountCents: number }> {
+  const memberCents = cents(price);
+  const nonMemberCents = nonMemberPrice == null ? memberCents : cents(nonMemberPrice);
+  return reservations.map(reservation => ({
+    ...reservation, amountCents: reservation.isMember ? memberCents : nonMemberCents,
+  }));
+}
+
 function physicalMode(value: unknown): value is PhysicalPaymentMode {
   return value === 'cash' || value === 'cheque';
 }

@@ -141,6 +141,15 @@
                             <label class="form-label">Prix (€)</label>
                             <input type="number" step="1.00" class="form-control" formControlName="price">
                         </div>
+                        <div class="col-md-3">
+                            <label class="form-label" for="modal-non-member-price">Prix non-adhérent (€)</label>
+                            <input id="modal-non-member-price" type="number" min="0" step="0.01"
+                                class="form-control" formControlName="nonMemberPrice">
+                            <div class="form-text">Billetterie uniquement. Vide : prix habituel.</div>
+                            @if (productForm.get('nonMemberPrice')?.invalid) {
+                            <div class="text-danger small">Saisir un montant positif ou nul avec deux décimales au maximum.</div>
+                            }
+                        </div>
                         <div class="col-md-2">
                             <label class="form-label">Devise</label>
                             <input type="text" class="form-control" formControlName="currency">

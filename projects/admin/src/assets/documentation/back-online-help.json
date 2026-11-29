@@ -575,7 +575,7 @@
               "type": "procedure",
               "title": "Parcours complet d’un événement payant",
               "steps": [
-                "Créer le produit de l’événement. Cocher « Vendu en billetterie » (et « Caisse » ou « En ligne » selon les canaux souhaités), puis choisir le pilote « Régler la réservation billetterie ».",
+                "Créer le produit de l’événement. Le prix habituel s’applique aux adhérents ; renseigner éventuellement un prix non-adhérent pour la billetterie. Si ce champ est vide, le prix habituel s’applique à tous ; les deux tarifs utilisent le même compte comptable. Cocher « Vendu en billetterie » (et « Caisse » ou « En ligne » selon les canaux souhaités), puis choisir le pilote « Régler la réservation billetterie ».",
                 "Créer le sondage, renseigner « Code Produit » et marquer « Paiement » sur la réponse qui vaut inscription. Ajouter les choix de menu comme questions du sondage.",
                 "Dans Mailing, choisir le sondage associé et l’envoyer. Chaque destinataire reçoit son lien « Je réponds ». Ajouter les invités sans fiche membre comme destinataires externes.",
                 "Dans Billetterie, choisir l’événement : ses réservations et règlements sont actualisés automatiquement à partir des sondages rattachés et des paiements enregistrés. Cliquer sur « Rafraîchir » pour récupérer les changements intervenus depuis l’ouverture ; les réservations déjà payées ne changent pas.",
@@ -591,6 +591,7 @@
               "messages": [
                 "Sans réponse valant inscription, l’achat en caisse ou en ligne est bloqué. Pour une réponse reçue par téléphone, utiliser « Saisir un vote » dans les résultats du sondage, puis cliquer sur « Rafraîchir » en billetterie.",
                 "Un invité sans fiche membre se règle en billetterie, pas en boutique.",
+                "Le prix non-adhérent est appliqué aux réservations non réglées en billetterie et aux impayés des nouvelles fiches de clôture ; il ne modifie pas les paiements ni les fiches déjà enregistrés.",
                 "Si l’écriture correspondante est supprimée ou le paiement Stripe entièrement remboursé, la réservation redevient « à payer ». Un remboursement partiel la laisse payée.",
                 "Un paiement saisi en billetterie ne peut être annulé que tant qu’il n’est pas comptabilisé.",
                 "Un double paiement est refusé en boutique. S’il survient malgré tout, une demande d’assistance est créée pour permettre le remboursement."
@@ -622,7 +623,7 @@
               "type": "list",
               "title": "Fonctionnalités couvertes",
               "items": [
-                "Création et mise à jour des produits (nom, description, compte, prix).",
+                "Création et mise à jour des produits (nom, description, compte, prix et prix non-adhérent facultatif pour la billetterie).",
                 "Canaux de vente : « Caisse », « En ligne » (nécessite aussi « Caisse ») et « Billetterie ».",
                 "Pilote : action automatique après la vente, par exemple créer une carte d’admission ou régler une réservation billetterie."
               ]

@@ -189,6 +189,37 @@ describe('Billetterie checkout dialog', () => {
     expect(fixture.nativeElement.textContent).toContain('État de clôture indisponible');
   });
 
+  it('charges members and guests their event prices together and keeps recorded prices for paid reservations', async () => {
+    component.eventProduct = { ...product, nonMemberPrice: 20 };
+    ticketing.listEventReservations.and.resolveTo([
+      reservation('one', 'Alice Test'),
+      { ...reservation('two', 'John Guest'), isMember: false },
+      { ...reservation('paid', 'Paid Guest'), isMember: false, reservationStatus: 'sold', paidAmount: 18 },
+    ]);
+    await component.refreshFromDb();
+    expect(component.reservations.map(row => row.price)).toEqual([15, 20]);
+    expect(component.soldReservations[0].price).toBe(18);
+    expect(component.dueAmount).toBe(35);
+    openCheckout();
+    await component.validateMiniCart();
+    expect(ticketing.createPayment).toHaveBeenCalledWith(jasmine.objectContaining({ totalAmount: 35 }));
+    expect(ticketing.markReservationsSold).toHaveBeenCalledWith(jasmine.objectContaining({
+      paidByReservationId: jasmine.objectContaining({
+        one: jasmine.objectContaining({ amount: 15 }),
+        two: jasmine.objectContaining({ amount: 20 }),
+      }),
+    }));
+  });
+
+  it('uses the ordinary price when the guest price is absent, but accepts a zero guest price', async () => {
+    ticketing.listEventReservations.and.resolveTo([{ ...reservation('guest', 'Guest'), isMember: false }]);
+    await component.refreshFromDb();
+    expect(component.reservations[0].price).toBe(15);
+    component.eventProduct = { ...product, nonMemberPrice: 0 };
+    await component.refreshFromDb();
+    expect(component.reservations[0].price).toBe(0);
+  });
+
   it('requires counted amounts and a comment for discrepancies, without deposit confirmation', async () => {
     const root: HTMLElement = fixture.nativeElement;
     const closureButton = Array.from(root.querySelectorAll<HTMLButtonElement>('.collecte-payments-panel button'))

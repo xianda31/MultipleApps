@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { DynamoDBDocumentClient, ScanCommand } from '@aws-sdk/lib-dynamodb';
-import { readPhysicalSnapshot } from './snapshot';
+import { priceUnpaidReservations, readPhysicalSnapshot } from './snapshot';
 
 const tables = { payments: 'payments', reservations: 'reservations' };
 
@@ -45,6 +45,17 @@ test('captures unpaid reservations without including them in the physical paymen
     { id: 'unpaid', memberName: 'Camille', memberId: 'member', isMember: true },
   ]);
   assert.equal(snapshot.payments.length, 1);
+});
+
+test('prices unpaid members and guests in closure reports, including zero and missing guest prices', () => {
+  const unpaid = [
+    { id: 'member', memberName: 'Member', isMember: true },
+    { id: 'guest', memberName: 'Guest', isMember: false },
+  ];
+  assert.deepEqual(priceUnpaidReservations(unpaid, 15, 20).map(row => row.amountCents), [1500, 2000]);
+  assert.deepEqual(priceUnpaidReservations(unpaid, 15, 0).map(row => row.amountCents), [1500, 0]);
+  assert.deepEqual(priceUnpaidReservations(unpaid, 15, null).map(row => row.amountCents), [1500, 1500]);
+  assert.throws(() => priceUnpaidReservations(unpaid, 15, 20.001), /invalide/);
 });
 
 test('excludes previously closed payments and their linked reservations, but keeps later payments', async () => {
