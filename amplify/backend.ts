@@ -32,6 +32,7 @@ import { sendWebPush } from "./functions/send-web-push/resource";
 import { nfcManagement } from "./functions/nfc-management/resource";
 import { gamePlayers } from "./functions/game-players/resource";
 import { gameCardAdvance } from "./functions/game-card-advance/resource";
+import { ticketingClose } from "./functions/ticketing-close/resource";
 import { auth } from "./auth/resource";
 import { data } from "./data/resource";
 import { configureGamePlayersSubscription } from "./data/game-players-subscription";
@@ -56,6 +57,7 @@ const backend = defineBackend({
   nfcManagement,
   gamePlayers,
   gameCardAdvance,
+  ticketingClose,
 });
 
 configureGamePlayersSubscription(backend.data);
@@ -83,6 +85,22 @@ for (const [model, variable] of [
 }
 
 const storageBucket = backend.storage.resources.bucket;
+const ticketingCloseLambda = backend.ticketingClose.resources.lambda;
+for (const [model, variable] of [
+  ['TicketingClosure', 'CLOSURES_TABLE'],
+  ['BookEntry', 'BOOK_ENTRY_TABLE'],
+  ['SaleItem', 'PRODUCT_TABLE'],
+  ['TicketingReservation', 'RESERVATIONS_TABLE'],
+  ['TicketingPayment', 'PAYMENTS_TABLE'],
+] as const) {
+  const table = backend.data.resources.tables[model];
+  table.grantReadData(ticketingCloseLambda);
+  if (model === 'TicketingClosure' || model === 'BookEntry') table.grantWriteData(ticketingCloseLambda);
+  if (model === 'SaleItem') table.grant(ticketingCloseLambda, 'dynamodb:ConditionCheckItem');
+  backend.ticketingClose.addEnvironment(variable, table.tableName);
+}
+storageBucket.grantRead(ticketingCloseLambda, 'system/system_configuration.txt');
+backend.ticketingClose.addEnvironment('STORAGE_BUCKET_NAME', storageBucket.bucketName);
 const advanceLambda = backend.gameCardAdvance.resources.lambda;
 const advanceStack = Stack.of(advanceLambda);
 for (const [name, variable] of [

@@ -74,6 +74,75 @@ describe('TicketingService', () => {
     });
   });
 
+  it('reads all pages of event payments rather than stopping at the first page', async () => {
+    payments.list.and.callFake(async (options: { nextToken?: string }) => options.nextToken
+      ? { data: [{ id: 'second', productId: dinner }], nextToken: null }
+      : { data: [{ id: 'first', productId: dinner }, { id: 'other', productId: 'other' }], nextToken: 'next' });
+
+    const result = await service.listEventPayments(dinner);
+
+    expect(result.map(item => item.id)).toEqual(['first', 'second']);
+    expect(payments.list.calls.mostRecent().args[0]).toEqual({ limit: 1000, nextToken: 'next' });
+  });
+
+  it('reports GraphQL errors instead of treating an incomplete read or write as successful', async () => {
+    reservations.list.and.resolveTo({ data: [], errors: [{ message: 'lecture refusée' }] });
+    await expectAsync(service.listEventReservations(dinner)).toBeRejectedWithError(/lecture refusée/);
+
+    payments.create.and.resolveTo({ data: null, errors: [{ message: 'écriture refusée' }] });
+    await expectAsync(service.createPayment({
+      ...ctx, paymentMode: 'cash', totalAmount: 35, reservationCount: 1,
+    })).toBeRejectedWithError(/écriture refusée/);
+  });
+
+  it('rejects an incomplete page or a repeated pagination token', async () => {
+    payments.list.and.resolveTo({ data: [null] });
+    await expectAsync(service.listEventPayments(dinner)).toBeRejectedWithError(/résultat incomplet/);
+
+    payments.list.and.resolveTo({ data: [], nextToken: 'repeated' });
+    await expectAsync(service.listEventPayments(dinner)).toBeRejectedWithError(/pagination incohérente/);
+  });
+
+  it('decodes closure responses serialized twice by the AWSJSON transport', async () => {
+    const mutate = jasmine.createSpy('ticketingClose').and.resolveTo({
+      data: JSON.stringify(JSON.stringify({ closure: null })),
+    });
+    spyOnProperty(TicketingService.prototype as any, 'client', 'get').and.returnValue({
+      mutations: { ticketingClose: mutate },
+    });
+
+    expect(await service.getEventClosure(dinner)).toBeNull();
+    expect(mutate).toHaveBeenCalledWith({ input: JSON.stringify({ action: 'state', eventId: dinner }) });
+
+    mutate.and.resolveTo({ data: JSON.stringify(JSON.stringify({ expectedCashCents: 1500, expectedChequeCents: 0 })) });
+    expect(await service.previewClosure(dinner)).toEqual({ expectedCashCents: 1500, expectedChequeCents: 0 });
+  });
+
+  it('rejects malformed or invalid closure responses', async () => {
+    const mutate = jasmine.createSpy('ticketingClose').and.resolveTo({ data: JSON.stringify('invalid JSON') });
+    spyOnProperty(TicketingService.prototype as any, 'client', 'get').and.returnValue({
+      mutations: { ticketingClose: mutate },
+    });
+
+    await expectAsync(service.getEventClosure(dinner)).toBeRejected();
+    mutate.and.resolveTo({ data: JSON.stringify({ closure: 'invalid' }) });
+    await expectAsync(service.getEventClosure(dinner)).toBeRejected();
+  });
+
+  it('retains the unpaid snapshot from a closure response', async () => {
+    const closure = {
+      id: 'closure', eventId: dinner, eventTitle: ctx.eventTitle, date: ctx.date,
+      createdAt: '2026-12-18T18:00:00Z', entryIds: [],
+      reconciliation: { modes: [], comment: '' },
+      unpaidReservations: [{ id: 'unpaid', memberName: 'Camille', isMember: true, amountCents: 1500 }],
+    };
+    spyOnProperty(TicketingService.prototype as any, 'client', 'get').and.returnValue({
+      mutations: { ticketingClose: jasmine.createSpy().and.resolveTo({ data: JSON.stringify({ closure }) }) },
+    });
+
+    expect(await service.getEventClosure(dinner)).toEqual(closure);
+  });
+
   describe('import from a survey', () => {
     it('creates one reserved booking per member with the survey product', async () => {
       const result = await service.importReservations(couple, { ...ctx, source: 'survey:noel' });

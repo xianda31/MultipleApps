@@ -1,5 +1,6 @@
 import { Injectable } from '@angular/core';
 import { generateClient } from 'aws-amplify/data';
+import { z } from 'zod';
 import type { Schema } from '../../../../../../amplify/data/resource';
 
 export type TicketingReservation = Schema['TicketingReservation']['type'];
@@ -25,28 +26,121 @@ export interface TicketingEventContext {
   source?: string;
 }
 
+interface TicketingResult<T> {
+  data?: T | null;
+  errors?: ReadonlyArray<{ message: string }>;
+  nextToken?: string | null;
+}
+
+const closureModeSchema = z.object({
+  mode: z.enum(['cash', 'cheque']),
+  expectedCents: z.number().int().nonnegative(),
+  countedCents: z.number().int().nonnegative(),
+  differenceCents: z.number().int(),
+  revenueAccount: z.string(),
+  paymentIds: z.array(z.string()),
+  reservationIds: z.array(z.string()),
+});
+const closureSchema = z.object({
+  id: z.string(), eventId: z.string(), eventTitle: z.string(), date: z.string(),
+  createdAt: z.string(), entryIds: z.array(z.string()),
+  reconciliation: z.object({ modes: z.array(closureModeSchema), comment: z.string() }),
+  unpaidReservations: z.array(z.object({
+    id: z.string(), memberName: z.string(), isMember: z.boolean(), memberId: z.string().optional(),
+    amountCents: z.number().int().nonnegative(),
+  })).nullable().optional(),
+});
+export type TicketingClosure = z.infer<typeof closureSchema>;
+export type TicketingClosureMode = z.infer<typeof closureModeSchema>;
+
 @Injectable({
   providedIn: 'root',
 })
 export class TicketingService {
+  private get client() {
+    return generateClient<Schema>();
+  }
+
   private get models() {
     return (generateClient<Schema>() as any).models;
   }
 
+  private requireData<T>(result: TicketingResult<T>, action: string): T {
+    if (result.errors?.length) {
+      throw new Error(`${action} : ${result.errors.map(error => error.message).join(' ; ')}`);
+    }
+    if (result.data == null) {
+      throw new Error(`${action} : aucune donnée retournée.`);
+    }
+    return result.data;
+  }
+
+  private async listAll<T>(
+    model: { list: (options: { limit: number; nextToken?: string }) => Promise<TicketingResult<Array<T | null>>> },
+    action: string,
+  ): Promise<T[]> {
+    const entries: T[] = [];
+    const seenTokens = new Set<string>();
+    let nextToken: string | undefined;
+    do {
+      const result = await model.list({ limit: 1000, ...(nextToken ? { nextToken } : {}) });
+      for (const entry of this.requireData(result, action)) {
+        if (entry === null) throw new Error(`${action} : résultat incomplet.`);
+        entries.push(entry);
+      }
+      nextToken = result.nextToken ?? undefined;
+      if (nextToken && seenTokens.has(nextToken)) throw new Error(`${action} : pagination incohérente.`);
+      if (nextToken) seenTokens.add(nextToken);
+    } while (nextToken);
+    return entries;
+  }
+
+  private async invokeClosure(input: object): Promise<unknown> {
+    const client = this.client;
+    if (typeof client.mutations.ticketingClose !== 'function') {
+      throw new Error('Clôture indisponible : la configuration Amplify de cet environnement doit être mise à jour.');
+    }
+    const { data, errors } = await client.mutations.ticketingClose({ input: JSON.stringify(input) });
+    if (errors?.length) throw new Error(errors.map(error => error.message).join(' ; '));
+    if (data == null) throw new Error('La clôture n’a retourné aucune réponse.');
+    let response: unknown = data;
+    for (let i = 0; i < 2 && typeof response === 'string'; i++) {
+      response = JSON.parse(response);
+    }
+    return response;
+  }
+
+  async getEventClosure(eventId: string): Promise<TicketingClosure | null> {
+    const result = z.object({ closure: closureSchema.nullable() }).parse(
+      await this.invokeClosure({ action: 'state', eventId }),
+    );
+    return result.closure;
+  }
+
+  async previewClosure(eventId: string): Promise<{ expectedCashCents: number; expectedChequeCents: number }> {
+    return z.object({
+      expectedCashCents: z.number().int().nonnegative(),
+      expectedChequeCents: z.number().int().nonnegative(),
+    }).parse(await this.invokeClosure({ action: 'preview', eventId }));
+  }
+
+  async closeEvent(input: {
+    eventId: string; expectedCashCents: number; expectedChequeCents: number;
+    countedCashCents: number; countedChequeCents: number; comment: string; date: string;
+  }): Promise<void> {
+    await this.invokeClosure({ action: 'close', ...input });
+  }
+
   /** Toutes les réservations de l'événement, quelle que soit la date d'import ou de paiement. */
   async listEventReservations(productId: string): Promise<TicketingReservation[]> {
-    const { data } = await this.models.TicketingReservation.list({ limit: 3000 });
-    return (data ?? []).filter(
-      (entry: TicketingReservation | null) => !!entry && entry.expectedProductId === productId,
-    ) as TicketingReservation[];
+    const entries = await this.listAll<TicketingReservation>(this.models.TicketingReservation, 'Lecture des réservations');
+    return entries.filter(entry => entry.expectedProductId === productId);
   }
 
   /** Paiements saisis en billetterie pour l'événement. */
   async listEventPayments(productId: string): Promise<TicketingPayment[]> {
-    const { data } = await this.models.TicketingPayment.list({ limit: 3000 });
-    return (data ?? []).filter(
-      (entry: TicketingPayment | null) => !!entry && entry.productId === productId,
-    ) as TicketingPayment[];
+    const entries = await this.listAll<TicketingPayment>(this.models.TicketingPayment, 'Lecture des encaissements');
+    return entries.filter(entry => entry.productId === productId);
   }
 
   async importReservations(
@@ -63,7 +157,7 @@ export class TicketingService {
       const reservationKey = this.buildReservationKey(row.memberName, row.memberId);
       const previous = byKey.get(reservationKey);
       if (!previous) {
-        await this.models.TicketingReservation.create({
+        this.requireData(await this.models.TicketingReservation.create({
           season: ctx.season,
           date: ctx.date,
           eventTitle: ctx.eventTitle.trim(),
@@ -74,7 +168,7 @@ export class TicketingService {
           expectedProductId: ctx.productId,
           reservationStatus: 'reserved',
           source: ctx.source ?? 'csv',
-        });
+        }), 'Création de la réservation');
         created += 1;
         continue;
       }
@@ -83,13 +177,13 @@ export class TicketingService {
         continue;
       }
 
-      await this.models.TicketingReservation.update({
+      this.requireData(await this.models.TicketingReservation.update({
         id: previous.id,
         memberId: row.memberId,
         memberName: row.memberName.trim(),
         isMember: row.isMember,
         source: ctx.source ?? previous.source ?? 'csv',
-      });
+      }), 'Actualisation de la réservation');
       updated += 1;
     }
 
@@ -105,8 +199,9 @@ export class TicketingService {
     totalAmount: number;
     reservationCount: number;
   }): Promise<TicketingPayment> {
-    const { data } = await this.models.TicketingPayment.create({ ...input, status: 'active' });
-    return data as TicketingPayment;
+    return this.requireData<TicketingPayment>(
+      await this.models.TicketingPayment.create({ ...input, status: 'active' }), 'Création de l’encaissement',
+    );
   }
 
   async cancelPayment(payment: TicketingPayment): Promise<void> {
@@ -121,7 +216,7 @@ export class TicketingService {
     const linkedReservations = reservations.filter((reservation) => reservation.paymentId === payment.id);
 
     await Promise.all([
-      ...linkedReservations.map((reservation) => this.models.TicketingReservation.update({
+      ...linkedReservations.map(async (reservation) => this.requireData(await this.models.TicketingReservation.update({
         id: reservation.id,
         reservationStatus: 'reserved',
         paymentId: null,
@@ -132,8 +227,11 @@ export class TicketingService {
         paidChannel: null,
         paidAt: null,
         accountedAt: null,
-      })),
-      this.models.TicketingPayment.update({ id: payment.id, status: 'cancelled' }),
+      }), 'Libération de la réservation')),
+      (async () => this.requireData(
+        await this.models.TicketingPayment.update({ id: payment.id, status: 'cancelled' }),
+        'Annulation de l’encaissement',
+      ))(),
     ]);
   }
 
@@ -145,9 +243,9 @@ export class TicketingService {
   }): Promise<void> {
     const paidAt = new Date().toISOString();
     await Promise.all(
-      input.reservationIds.map((id) => {
+      input.reservationIds.map(async (id) => {
         const row = input.paidByReservationId[id];
-        return this.models.TicketingReservation.update({
+        return this.requireData(await this.models.TicketingReservation.update({
           id,
           reservationStatus: 'sold',
           paymentId: input.paymentId,
@@ -157,7 +255,7 @@ export class TicketingService {
           paidProductId: row.productId,
           paidChannel: 'billetterie',
           paidAt,
-        });
+        }), 'Enregistrement du règlement de la réservation');
       }),
     );
   }
@@ -169,18 +267,19 @@ export class TicketingService {
   }): Promise<void> {
     const accountedAt = new Date().toISOString();
     await Promise.all([
-      ...input.reservationIds.map((id) => this.models.TicketingReservation.update({
+      ...input.reservationIds.map(async (id) => this.requireData(await this.models.TicketingReservation.update({
         id, accountedAt, ...(input.bookEntryIdByReservationId?.[id] ? { bookEntryId: input.bookEntryIdByReservationId[id] } : {}),
-      })),
-      ...input.paymentIds.map((id) => this.models.TicketingPayment.update({ id, accountedAt })),
+      }), 'Comptabilisation de la réservation')),
+      ...input.paymentIds.map(async (id) => this.requireData(
+        await this.models.TicketingPayment.update({ id, accountedAt }), 'Comptabilisation de l’encaissement',
+      )),
     ]);
   }
 
   /** Réservations réglées par une écriture comptable (vente caisse/en ligne, ou encaissements billetterie comptabilisés). */
   async listReservationsOfBookEntry(bookEntryId: string): Promise<TicketingReservation[]> {
-    const { data } = await this.models.TicketingReservation.list({ limit: 3000 });
-    return (data ?? []).filter((entry: TicketingReservation | null) =>
-      !!entry && entry.bookEntryId === bookEntryId && entry.reservationStatus === 'sold') as TicketingReservation[];
+    const entries = await this.listAll<TicketingReservation>(this.models.TicketingReservation, 'Lecture des réservations');
+    return entries.filter(entry => entry.bookEntryId === bookEntryId && entry.reservationStatus === 'sold');
   }
 
   /**
@@ -192,7 +291,7 @@ export class TicketingService {
     const reservations = await this.listReservationsOfBookEntry(bookEntryId);
     const paymentIds = [...new Set(reservations.map((reservation) => reservation.paymentId).filter((id): id is string => !!id))];
     await Promise.all([
-      ...reservations.map((reservation) => this.models.TicketingReservation.update({
+      ...reservations.map(async (reservation) => this.requireData(await this.models.TicketingReservation.update({
         id: reservation.id,
         reservationStatus: 'reserved',
         paymentId: null,
@@ -204,8 +303,10 @@ export class TicketingService {
         paidAt: null,
         accountedAt: null,
         bookEntryId: null,
-      })),
-      ...paymentIds.map((id) => this.models.TicketingPayment.update({ id, status: 'cancelled' })),
+      }), 'Libération de la réservation')),
+      ...paymentIds.map(async (id) => this.requireData(
+        await this.models.TicketingPayment.update({ id, status: 'cancelled' }), 'Annulation de l’encaissement',
+      )),
     ]);
     return reservations.map((reservation) => reservation.memberName);
   }

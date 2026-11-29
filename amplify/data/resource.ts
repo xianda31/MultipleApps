@@ -12,6 +12,7 @@ import { sendWebPush } from '../functions/send-web-push/resource';
 import { nfcManagement } from '../functions/nfc-management/resource';
 import { gamePlayers } from '../functions/game-players/resource';
 import { gameCardAdvance } from '../functions/game-card-advance/resource';
+import { ticketingClose } from '../functions/ticketing-close/resource';
 
 
 // import { Group_names } from '../../projects/admin/src/app/common/authentification/group.interface';
@@ -26,6 +27,15 @@ enum Group_names {
 
 
 const schema = a.schema({
+  ticketingClose: a.mutation()
+    .arguments({ input: a.json().required() })
+    .returns(a.json())
+    .authorization(allow => [
+      allow.group(Group_names.System), allow.group(Group_names.Admin),
+      allow.group(Group_names.Editor), allow.group(Group_names.Support),
+    ])
+    .handler(a.handler.function(ticketingClose)),
+
   gameCardAdvance: a.mutation()
     .arguments({ input: a.json().required() })
     .returns(a.json())
@@ -198,6 +208,7 @@ const schema = a.schema({
     deposit_ref: a.string(),
     bank_report: a.string(),
     invoice_ref: a.string(),
+    ticketingClosureId: a.id(),
     // product_tag: a.string(), // pour faciliter le filtrage des ventes en compta (ex: "PAF Tournoi XYZ")
 
   })
@@ -522,6 +533,24 @@ const schema = a.schema({
       allow.group(Group_names.Support).to(['read', 'create', 'update', 'delete']),
       allow.group(Group_names.Member).to(['read']),
     ]),
+
+  TicketingClosure: a.model({
+    eventId: a.string().required(),
+    eventTitle: a.string().required(),
+    season: a.string().required(),
+    date: a.date().required(),
+    productUpdatedAt: a.string().required(),
+    depositConfirmed: a.boolean(),
+    reconciliation: a.json().required(),
+    unpaidReservations: a.json(),
+    entryIds: a.string().array().required(),
+    fingerprint: a.string().required(),
+  }).authorization((allow) => [
+    allow.group(Group_names.System).to(['read']),
+    allow.group(Group_names.Admin).to(['read']),
+    allow.group(Group_names.Editor).to(['read']),
+    allow.group(Group_names.Support).to(['read']),
+  ]),
 
 
   // Stripe Transactions (paiements par carte)

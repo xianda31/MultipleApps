@@ -43,9 +43,10 @@ describe('Billetterie checkout dialog', () => {
   }
 
   function openCheckout(): void {
+    component.paymentsEnabled = true;
     component.reservations.forEach(row => row.selected = true);
     fixture.detectChanges();
-    fixture.nativeElement.querySelector('.selection-checkout button').click();
+    fixture.nativeElement.querySelector('.selection-checkout .checkout-submit').click();
     TestBed.inject(ApplicationRef).tick();
   }
 
@@ -53,11 +54,15 @@ describe('Billetterie checkout dialog', () => {
     registerLocaleData(localeFr);
     ticketing = jasmine.createSpyObj<TicketingService>('TicketingService', [
       'createPayment', 'markReservationsSold', 'listEventReservations', 'listEventPayments',
+      'getEventClosure', 'previewClosure', 'closeEvent', 'importReservations',
     ]);
     ticketing.createPayment.and.resolveTo(payment);
     ticketing.markReservationsSold.and.resolveTo();
     ticketing.listEventReservations.and.resolveTo([]);
     ticketing.listEventPayments.and.resolveTo([]);
+    ticketing.getEventClosure.and.resolveTo(null);
+    ticketing.previewClosure.and.resolveTo({ expectedCashCents: 3000, expectedChequeCents: 0 });
+    ticketing.closeEvent.and.resolveTo();
     card = jasmine.createSpyObj<CardPaymentOrchestratorService>(
       'CardPaymentOrchestratorService', ['payByCard', 'cancelRemotePayment'], { isRemoteMode: true },
     );
@@ -69,7 +74,7 @@ describe('Billetterie checkout dialog', () => {
       providers: [
         { provide: ProductService, useValue: { listProducts: () => of([]) } },
         { provide: TicketingService, useValue: ticketing },
-        { provide: BookService, useValue: {} },
+        { provide: BookService, useValue: { refresh_book_entries: () => Promise.resolve() } },
         { provide: ToastService, useValue: toast },
         { provide: SystemDataService, useValue: {
           get_season: () => '2026', get_configuration: () => of({ tpe_payment_active: true }),
@@ -90,21 +95,21 @@ describe('Billetterie checkout dialog', () => {
     fixture.detectChanges();
     await fixture.whenStable();
     component.eventProduct = product;
+    component.closureLoaded = true;
     component.reservations = [reservation('one', 'Alice Test'), reservation('two', 'Bruno Test')];
     fixture.detectChanges();
   });
 
   afterEach(() => fixture.destroy());
 
-  it('opens only on the explicit button and preserves filtered selections on dismissal', async () => {
+  it('opens only on the explicit button and preserves selections on dismissal', async () => {
+    component.paymentsEnabled = true;
     const checkboxes = fixture.nativeElement.querySelectorAll('.reservation-row input');
     checkboxes[0].click();
     checkboxes[1].click();
     fixture.detectChanges();
     expect(document.querySelector('ngb-modal-window')).toBeNull();
-    component.memberFilter = 'Alice';
-    fixture.detectChanges();
-    fixture.nativeElement.querySelector('.selection-checkout button').click();
+    fixture.nativeElement.querySelector('.selection-checkout .checkout-submit').click();
     TestBed.inject(ApplicationRef).tick();
     expect(document.querySelectorAll('.mini-cart-item').length).toBe(2);
     expect(document.querySelector('.checkout-total')?.textContent).toContain('30,00');
@@ -121,6 +126,161 @@ describe('Billetterie checkout dialog', () => {
     await fixture.whenStable();
     expect(component.checkoutOpen).toBeFalse();
     expect(component.selectedCount).toBe(2);
+  });
+
+  it('requires per-page authorization and hides cancelled payments without deleting them', () => {
+    component.reservations[0].selected = true;
+    component.payments = [{ ...payment, status: 'cancelled' }];
+    fixture.detectChanges();
+    expect(component.canOpenCheckout).toBeFalse();
+    expect(component.canValidateMiniCart).toBeFalse();
+    expect(fixture.nativeElement.querySelectorAll('.payment-row').length).toBe(0);
+    expect(fixture.nativeElement.querySelector('.payment-history').textContent).toContain('Aucun encaissement');
+    expect(component.payments.length).toBe(1);
+    component.paymentsEnabled = true;
+    expect(component.canOpenCheckout).toBeTrue();
+  });
+
+  it('explains the closure process when the cashbox switch receives focus', () => {
+    const switchButton: HTMLButtonElement = fixture.nativeElement.querySelector('#paymentsEnabled');
+    switchButton.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+    fixture.detectChanges();
+
+    expect(document.querySelector('ngb-tooltip-window')?.textContent).toContain('clôture comptable');
+    expect(component.paymentsEnabled).toBeFalse();
+    switchButton.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+    switchButton.click();
+    fixture.detectChanges();
+    expect(switchButton.getAttribute('aria-pressed')).toBe('true');
+    expect(switchButton.querySelector('.bi-unlock-fill')).not.toBeNull();
+    switchButton.click();
+    fixture.detectChanges();
+    expect(switchButton.querySelector('.bi-lock-fill')).not.toBeNull();
+  });
+
+  it('keeps reservations visible but blocks payments when closure status cannot be loaded', async () => {
+    ticketing.listEventReservations.and.resolveTo([reservation('one', 'Alice Test')]);
+    ticketing.getEventClosure.and.rejectWith(new Error('Configuration Amplify à mettre à jour'));
+    component.paymentsEnabled = true;
+    await component.refreshFromDb();
+    component.reservations[0].selected = true;
+    fixture.detectChanges();
+    expect(component.reservations.length).toBe(1);
+    expect(component.canOpenCheckout).toBeFalse();
+    expect(toast.showError).toHaveBeenCalledWith('Billetterie', 'Configuration Amplify à mettre à jour');
+    expect(fixture.nativeElement.textContent).toContain('État de clôture indisponible');
+  });
+
+  it('requires counted amounts and a comment for discrepancies, without deposit confirmation', async () => {
+    const root: HTMLElement = fixture.nativeElement;
+    const closureButton = Array.from(root.querySelectorAll<HTMLButtonElement>('.collecte-payments-panel button'))
+      .find(button => button.textContent?.includes('Clôture espèces'))!;
+    closureButton.click();
+    await fixture.whenStable();
+    expect(ticketing.previewClosure).toHaveBeenCalledOnceWith(product.id);
+    component.closureCash = 28;
+    component.closureCheque = 0;
+    expect(component.canConfirmClosure).toBeFalse();
+    component.closureComment = 'Écart constaté';
+    expect(component.canConfirmClosure).toBeTrue();
+    expect(document.querySelector('#closure-deposit')).toBeNull();
+    TestBed.inject(NgbModal).dismissAll();
+  });
+
+  it('displays the frozen unpaid list and blocks later ticketing changes', async () => {
+    const closure = {
+      id: 'closure', eventId: product.id, eventTitle: product.name, date: '2026-11-26',
+      createdAt: '2026-11-26T14:00:00Z', entryIds: ['entry1', 'entry2'],
+      unpaidReservations: [{ id: 'unpaid', memberName: 'Camille', isMember: true, amountCents: 1500 }],
+      reconciliation: { comment: '', modes: [
+        { mode: 'cash' as const, expectedCents: 3000, countedCents: 3000, differenceCents: 0,
+          revenueAccount: 'EVENT', paymentIds: ['payment'], reservationIds: ['one', 'two'] },
+        { mode: 'cheque' as const, expectedCents: 0, countedCents: 0, differenceCents: 0,
+          revenueAccount: 'EVENT', paymentIds: [], reservationIds: [] },
+      ] },
+    };
+    const root: HTMLElement = fixture.nativeElement;
+    const closureButton = Array.from(root.querySelectorAll<HTMLButtonElement>('.collecte-payments-panel button'))
+      .find(button => button.textContent?.includes('Clôture espèces'))!;
+    closureButton.click();
+    await fixture.whenStable();
+    component.closureCash = 30;
+    component.closureCheque = 0;
+    ticketing.getEventClosure.and.resolveTo(closure);
+    await component.confirmClosure();
+    await fixture.whenStable();
+    expect(ticketing.closeEvent).toHaveBeenCalledOnceWith(jasmine.objectContaining({
+      eventId: product.id, expectedCashCents: 3000, countedCashCents: 3000, countedChequeCents: 0,
+    }));
+    expect(component.eventClosure).toEqual(closure);
+    expect(component.paymentsEnabled).toBeFalse();
+    expect(component.canCancelPayment(payment)).toBeFalse();
+    component.reservations = [reservation('other', 'Autre Personne')];
+    component.reservations[0].selected = true;
+    component.paymentsEnabled = true;
+    component.selectedPaymentMode = PaymentMode.CASH;
+    expect(component.canValidateMiniCart).toBeFalse();
+    component.selectedPaymentMode = PaymentMode.CARD;
+    expect(component.canOpenCheckout).toBeFalse();
+    expect(component.canValidateMiniCart).toBeFalse();
+    expect(component.canCancelPayment({ ...payment, paymentMode: 'card' })).toBeFalse();
+    fixture.detectChanges();
+    expect(root.textContent).toContain('Impayés à la clôture : 1');
+    expect(root.textContent).toContain('Camille');
+    expect(root.textContent).not.toContain('Voir l’écriture');
+    expect(root.querySelector<HTMLButtonElement>('#paymentsEnabled')?.disabled).toBeTrue();
+    component.availableSurveys = [{
+      id: 'survey', title: 'Test', closingDate: '2026-11-26', productTag: product.id,
+      createdAt: payment.createdAt, updatedAt: payment.updatedAt,
+    }];
+    await component.synchronizeEventReservations();
+    expect(ticketing.importReservations).not.toHaveBeenCalled();
+  });
+
+  it('places refresh and summaries with reservations and the payment switch in the event cashbox', () => {
+    const root: HTMLElement = fixture.nativeElement;
+    const refresh = Array.from(root.querySelectorAll<HTMLButtonElement>('.collecte-products-panel button'))
+      .find(button => button.textContent?.includes('Rafraîchir'))!;
+    const synchronize = spyOn(component, 'synchronizeEventReservations').and.resolveTo();
+    expect(refresh).toBeTruthy();
+    expect(root.querySelector('#reservations-title')?.parentElement?.querySelector('#unpaidOnly')).not.toBeNull();
+    expect(root.querySelector('.collecte-products-panel input[type="search"]')).toBeNull();
+    expect(root.querySelector('.ticketing-toolbar .ticketing-context')).not.toBeNull();
+    expect(root.querySelector('.collecte-products-panel')?.textContent).not.toContain('Tout sélectionner');
+    expect(root.querySelector('.collecte-products-panel .event-cashbox')).toBeNull();
+    expect(root.querySelector('#reservations-title')?.textContent).toContain('Réservations et paiements');
+    expect(root.querySelector('.collecte-products-panel #ticketing-summary-content .summary-reservations')).not.toBeNull();
+    expect(root.querySelector('#payments-title')?.textContent).toContain('Finaliser les encaissements');
+    const cashbox = root.querySelector<HTMLElement>('.collecte-payments-panel .event-cashbox');
+    expect(root.querySelector('#payments-title')?.parentElement).toBe(cashbox);
+    expect(cashbox?.querySelector('#paymentsEnabled')).not.toBeNull();
+    expect(cashbox?.querySelector('#paymentsEnabled')?.textContent).toContain('Caisse fermée');
+    expect(root.querySelector('#payments-enabled-help')).toBeNull();
+    expect(root.querySelector('.ticketing-help')?.textContent).toContain('séparée de la caisse habituelle');
+    expect(root.querySelector('.ticketing-context')?.textContent).not.toContain('Encaissement du');
+    refresh.click();
+    expect(synchronize).toHaveBeenCalledOnceWith(true);
+  });
+
+  it('can clear selected reservations without a select-all action', () => {
+    component.reservations.forEach(row => row.selected = true);
+    fixture.detectChanges();
+    const clear = Array.from(fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>)
+      .find(button => button.textContent?.includes('Effacer la sélection'))!;
+    clear.click();
+    fixture.detectChanges();
+    expect(component.selectedCount).toBe(0);
+    expect(fixture.nativeElement.querySelector('.selection-checkout .btn-link')).toBeNull();
+  });
+
+  it('shows paid reservations when the unpaid-only switch is turned off', () => {
+    component.soldReservations = [{ ...component.reservations[0], id: 'paid', reservationStatus: 'sold' }];
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelectorAll('.reservation-row').length).toBe(2);
+    fixture.nativeElement.querySelector('#unpaidOnly').click();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelectorAll('.reservation-row').length).toBe(3);
+    expect(fixture.nativeElement.querySelector('.row-paid input').disabled).toBeTrue();
   });
 
   it('locks dismissal and edits during persistence, then closes after successful recording', async () => {

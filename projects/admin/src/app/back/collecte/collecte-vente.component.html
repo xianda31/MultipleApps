@@ -13,70 +13,56 @@
                     <option [ngValue]="product">{{ product.name }}</option>
                     }
                 </select>
-                <button class="btn btn-outline-secondary btn-sm ms-sm-auto" type="button"
-                    [disabled]="!eventProduct || importingSurvey || loadingSurveys || saleSubmitInProgress || accountingInProgress || checkoutOpen"
-                    (click)="synchronizeEventReservations(true)">
-                    @if (importingSurvey || loadingSurveys) {
-                    <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
-                    } @else {
-                    <i class="bi bi-arrow-repeat me-1" aria-hidden="true"></i>
-                    }
-                    Rafraîchir
-                </button>
-            </div>
-            <div class="ticketing-context small text-muted mt-2">
-                <span role="status">
+                <span class="ticketing-context small text-muted" role="status">
                     {{ loadingSurveys ? 'Chargement des sondages…' : importingSurvey ? 'Actualisation…' : linkedSurveyText }}
                 </span>
-                <span>Encaissement du {{ todayLabel }}</span>
             </div>
         </div>
 
         <div class="card-body">
-            <section class="ticketing-summary mb-3" aria-labelledby="summary-title">
-                <h2 class="visually-hidden" id="summary-title">Synthèse billetterie</h2>
-                <button type="button" class="summary-toggle" [attr.aria-expanded]="summaryExpanded"
-                    aria-controls="ticketing-summary-content" (click)="summaryExpanded = !summaryExpanded">
-                    <i class="bi bi-journal-check me-2" aria-hidden="true"></i>Synthèse billetterie
-                    <i class="bi ms-auto" [class.bi-chevron-down]="!summaryExpanded"
-                        [class.bi-chevron-up]="summaryExpanded" aria-hidden="true"></i>
-                </button>
-                <div class="summary-content" id="ticketing-summary-content" [class.is-expanded]="summaryExpanded">
-                    <div class="summary-reservations">
-                        <span><strong>{{ soldCount + notSoldCount }}</strong> inscrits</span>
-                        <span>
-                            <strong>{{ soldCount }}</strong> payés
-                            @if (soldByChannelText) {
-                            <span class="text-muted">({{ soldByChannelText }})</span>
-                            }
-                        </span>
-                        <span><strong>{{ notSoldCount }}</strong> à régler</span>
-                        <span class="summary-due"><strong>{{ dueAmount | currency:'EUR':'symbol':'1.2-2':'fr' }}</strong> restant dus</span>
-                    </div>
-                </div>
-            </section>
-
             <div class="ticketing-workspace">
                 <section class="collecte-products-panel" aria-labelledby="reservations-title">
-                    <h2 class="h6 mb-3" id="reservations-title">
-                        <i class="bi bi-people-fill me-1" aria-hidden="true"></i>Réservations
-                    </h2>
-                    <div class="reservation-filters mb-2">
-                        <input type="search" class="form-control form-control-sm" placeholder="Rechercher un nom"
-                            aria-label="Rechercher une réservation par nom" [(ngModel)]="memberFilter">
+                    <div class="d-flex flex-wrap align-items-center gap-3 mb-3">
+                        <h2 class="h6 mb-0" id="reservations-title">
+                            <i class="bi bi-people-fill me-1" aria-hidden="true"></i>Réservations et paiements
+                        </h2>
                         <div class="form-check form-switch mb-0">
                             <input class="form-check-input" type="checkbox" id="unpaidOnly" [(ngModel)]="showOnlyUnpaid">
                             <label class="form-check-label small text-nowrap" for="unpaidOnly">À régler uniquement</label>
                         </div>
+                        <button class="btn btn-outline-secondary btn-sm ms-auto" type="button"
+                            [disabled]="!eventProduct || importingSurvey || loadingSurveys || saleSubmitInProgress || accountingInProgress || checkoutOpen"
+                            (click)="synchronizeEventReservations(true)">
+                            @if (importingSurvey || loadingSurveys) {
+                            <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
+                            } @else {
+                            <i class="bi bi-arrow-repeat me-1" aria-hidden="true"></i>
+                            }
+                            Rafraîchir
+                        </button>
                     </div>
-                    <div class="d-flex flex-wrap gap-2 mb-3">
-                        <button class="btn btn-outline-secondary btn-sm" type="button"
-                            [disabled]="selectionLocked || reservations.length === 0"
-                            (click)="selectAllVisibleUnpaid()">Tout sélectionner</button>
-                        <button class="btn btn-link btn-sm" type="button"
-                            [disabled]="selectionLocked || selectedCount === 0"
-                            (click)="clearSelection()">Effacer la sélection</button>
-                    </div>
+                    <section class="ticketing-summary mb-3" aria-labelledby="summary-title">
+                        <h3 class="visually-hidden" id="summary-title">Synthèse des réservations</h3>
+                        <button type="button" class="summary-toggle" [attr.aria-expanded]="summaryExpanded"
+                            aria-controls="ticketing-summary-content" (click)="summaryExpanded = !summaryExpanded">
+                            <i class="bi bi-journal-check me-2" aria-hidden="true"></i>Synthèse des réservations
+                            <i class="bi ms-auto" [class.bi-chevron-down]="!summaryExpanded"
+                                [class.bi-chevron-up]="summaryExpanded" aria-hidden="true"></i>
+                        </button>
+                        <div class="summary-content" id="ticketing-summary-content" [class.is-expanded]="summaryExpanded">
+                            <div class="summary-reservations">
+                                <span><strong>{{ soldCount + notSoldCount }}</strong> inscrits</span>
+                                <span>
+                                    <strong>{{ soldCount }}</strong> payés
+                                    @if (soldByChannelText) {
+                                    <span class="text-muted">({{ soldByChannelText }})</span>
+                                    }
+                                </span>
+                                <span><strong>{{ notSoldCount }}</strong> à régler</span>
+                                <span class="summary-due"><strong>{{ dueAmount | currency:'EUR':'symbol':'1.2-2':'fr' }}</strong> restant dus</span>
+                            </div>
+                        </div>
+                    </section>
                     <div class="reservation-list">
                         @if (!eventProduct) {
                         <p class="text-muted small p-3 mb-0">Choisissez un événement pour charger ses réservations.</p>
@@ -85,14 +71,14 @@
                         } @else if (reservations.length === 0 && soldReservations.length === 0) {
                         <p class="text-muted small p-3 mb-0">Aucune réservation pour cet événement.</p>
                         } @else if (filteredReservations.length === 0) {
-                        <p class="text-muted small p-3 mb-0">Aucune réservation ne correspond aux filtres.</p>
+                        <p class="text-muted small p-3 mb-0">Aucune réservation à régler.</p>
                         } @else {
                         <div class="list-columns">
                         @for (row of filteredReservations; track row.id) {
                         <label class="reservation-row" [class.row-selected]="row.selected"
                             [class.row-paid]="row.reservationStatus === 'sold'">
                             <input class="form-check-input" type="checkbox" [checked]="row.selected"
-                                [disabled]="row.reservationStatus === 'sold' || selectionLocked"
+                                [disabled]="row.reservationStatus === 'sold' || selectionLocked || !closureLoaded || !!eventClosure"
                                 (change)="toggleReservationSelection(row.id)">
                             <span class="reservation-info">
                                 <span class="fw-semibold">{{ row.memberName }}</span>
@@ -110,6 +96,10 @@
                         }
                     </div>
                     <div class="selection-checkout mt-3">
+                        @if (selectedCount > 0) {
+                        <button class="btn btn-link btn-sm mb-2" type="button"
+                            [disabled]="selectionLocked" (click)="clearSelection()">Effacer la sélection</button>
+                        }
                         <button type="button" class="btn btn-primary w-100 checkout-submit"
                             [disabled]="!canOpenCheckout" (click)="openCheckout(checkoutDialog)">
                             <i class="bi bi-cart-check me-2" aria-hidden="true"></i>
@@ -119,9 +109,28 @@
                 </section>
 
                 <section class="collecte-payments-panel" aria-labelledby="payments-title">
-                    <h2 class="h6 mb-3" id="payments-title">
-                        <i class="bi bi-receipt me-1" aria-hidden="true"></i>Encaissements en billetterie
-                    </h2>
+                    <div class="event-cashbox mb-3">
+                        <h2 class="h6 mb-0" id="payments-title">
+                            <i class="bi bi-wallet-fill event-cashbox-icon me-2" aria-hidden="true"></i>Finaliser les encaissements
+                        </h2>
+                        <button class="btn btn-sm ms-auto" type="button" id="paymentsEnabled"
+                            [class.btn-outline-secondary]="!paymentsEnabled" [class.btn-outline-success]="paymentsEnabled"
+                            [attr.aria-pressed]="paymentsEnabled" aria-label="Autoriser les encaissements en caisse événement"
+                            ngbTooltip="L’ouverture de la caisse lance la finalisation des encaissements en vue de la clôture comptable."
+                            container="body" [disabled]="!eventProduct || !closureLoaded || !!eventClosure || selectionLocked || checkoutOpen"
+                            (click)="paymentsEnabled = !paymentsEnabled">
+                            <i class="bi me-1" [class.bi-lock-fill]="!paymentsEnabled" [class.bi-unlock-fill]="paymentsEnabled" aria-hidden="true"></i>
+                            Caisse {{ paymentsEnabled ? 'ouverte' : 'fermée' }}
+                        </button>
+                    </div>
+                    @if (eventProduct && !closureLoaded && !importingSurvey) {
+                    <p class="small text-danger" role="status">
+                        État de clôture indisponible : les encaissements et la clôture sont désactivés.
+                    </p>
+                    }
+                    @if (eventClosure) {
+                    <p class="small text-muted" role="status">Billetterie clôturée : les modifications et encaissements sur cette page sont bloqués.</p>
+                    }
                     <section class="ticketing-summary payment-summary mb-3" aria-labelledby="payment-summary-title">
                         <h3 class="visually-hidden" id="payment-summary-title">Synthèse des paiements</h3>
                         <button type="button" class="summary-toggle" [attr.aria-expanded]="paymentSummaryExpanded"
@@ -157,7 +166,7 @@
                     <div class="payment-history">
                         @if (filteredPayments.length === 0) {
                         <p class="text-muted small p-3 mb-0">
-                            {{ payments.length === 0 ? 'Aucun encaissement en billetterie pour cet événement.' : 'Aucun encaissement ne correspond à la recherche.' }}
+                            {{ activePayments.length === 0 ? 'Aucun encaissement en billetterie pour cet événement.' : 'Aucun encaissement ne correspond à la recherche.' }}
                         </p>
                         } @else {
                         <ul class="list-columns payment-list" aria-label="Encaissements effectués en billetterie">
@@ -167,9 +176,7 @@
                                 <strong class="text-nowrap">{{ payment.totalAmount | currency:'EUR':'symbol':'1.2-2':'fr' }}</strong>
                                 <span class="payment-meta text-muted">
                                     {{ getPaymentModeLabel(payment.paymentMode) }} ·
-                                    @if (payment.status === 'cancelled') {
-                                    Annulé
-                                    } @else if (payment.accountedAt) {
+                                    @if (payment.accountedAt) {
                                     <span class="text-success">Comptabilisé</span>
                                     } @else {
                                     À comptabiliser
@@ -191,32 +198,116 @@
                             (click)="exportBilletterieCsv()">
                             <i class="bi bi-download me-1" aria-hidden="true"></i>Exporter CSV
                         </button>
-                        <button class="btn btn-outline-secondary btn-sm" type="button" [disabled]="!canWriteAccountingEntry"
-                            (click)="writeAccountingEntry()">
-                            @if (accountingInProgress) {
-                            <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>Écriture comptable…
-                            } @else {
-                            <i class="bi bi-calculator me-1" aria-hidden="true"></i>Déclencher l'écriture comptable
-                            }
+                        <button class="btn btn-outline-secondary btn-sm" type="button"
+                            [disabled]="!eventProduct || !closureLoaded || !!eventClosure || selectionLocked || checkoutOpen"
+                            (click)="openClosure(closureDialog)">
+                            <i class="bi bi-calculator me-1" aria-hidden="true"></i>Clôture espèces et chèques
                         </button>
                     </div>
+                    @if (eventClosure; as closure) {
+                    <details class="mt-3 small">
+                        <summary class="fw-semibold">Fiche de clôture du {{ closure.date | date:'dd/MM/yyyy' }}</summary>
+                        @for (mode of closure.reconciliation.modes; track mode.mode) {
+                        <p class="mt-2 mb-1">
+                            {{ mode.mode === 'cash' ? 'Espèces' : 'Chèques' }} :
+                            attendu {{ mode.expectedCents / 100 | currency:'EUR':'symbol':'1.2-2':'fr' }},
+                            constaté {{ mode.countedCents / 100 | currency:'EUR':'symbol':'1.2-2':'fr' }},
+                            écart {{ mode.differenceCents / 100 | currency:'EUR':'symbol':'1.2-2':'fr' }}.
+                        </p>
+                        }
+                        @if (closure.reconciliation.comment) {
+                        <p class="mb-1">Commentaire : {{ closure.reconciliation.comment }}</p>
+                        }
+                        @if (closure.unpaidReservations; as unpaid) {
+                        <p class="mt-2 mb-1 fw-semibold">Impayés à la clôture : {{ unpaid.length }}</p>
+                        @if (unpaid.length) {
+                        <ul>
+                            @for (reservation of unpaid; track reservation.id) {
+                            <li>{{ reservation.memberName }}{{ reservation.isMember ? '' : ' (non adhérent)' }} —
+                                {{ reservation.amountCents / 100 | currency:'EUR':'symbol':'1.2-2':'fr' }}</li>
+                            }
+                        </ul>
+                        }
+                        } @else {
+                        <p class="mt-2 mb-1">Liste des impayés non disponible pour cette clôture.</p>
+                        }
+                    </details>
+                    }
                 </section>
             </div>
 
             <details class="ticketing-help mt-3 small text-muted">
                 <summary><i class="bi bi-info-circle me-1" aria-hidden="true"></i>Aide sur la billetterie</summary>
-                <p class="mt-2 mb-0">
-                    Les réservations et règlements sont actualisés à l’ouverture de l’événement. Utilisez « Rafraîchir »
-                    après de nouvelles réponses. Sélectionnez les personnes à régler, puis cliquez sur « Encaisser »
-                    pour vérifier les noms et confirmer le règlement dans la fenêtre d’encaissement.
-                    La colonne « Encaissements en billetterie » présente les règlements effectués ici, leur statut
-                    comptable et les actions d’export et de comptabilisation. Les paiements en caisse ou en ligne
-                    sont déjà comptabilisés et ne figurent pas dans cette liste.
+                <p class="mt-2 mb-2">
+                    Les paiements sont normalement enregistrés via « Boutique / Vente à adhérent » ou en ligne.
+                    Ils mettent à jour les réservations et sont déjà comptabilisés ; ils ne figurent pas dans la liste des encaissements de cette page.
+                </p>
+                <p class="mb-2">
+                    Cette page sert à finaliser les derniers encaissements, notamment en espèces et chèques, le dernier jour de l’événement.
+                    Conservez ces fonds dans une caisse événement dédiée, séparée de la caisse habituelle.
+                </p>
+                <p class="mb-2">
+                    Les réservations et règlements sont actualisés à l’ouverture de l’événement ; utilisez « Rafraîchir » après de nouvelles réponses.
+                    Déverrouillez la caisse événement, sélectionnez les personnes à régler puis cliquez sur « Encaisser ».
+                    Cette autorisation concerne uniquement ce poste et se désactive à la réouverture de la page ou au changement d’événement.
+                </p>
+                <p class="mb-0">
+                    <strong>
+                        La clôture est effectuée une seule fois après comptage des espèces et chèques.
+                        La fiche conserve les montants attendus et constatés ainsi que les réservations impayées à cette date ;
+                        les écritures correspondent aux montants constatés. Le dépôt est rapproché ultérieurement avec le relevé bancaire.
+                        Après clôture, les modifications et encaissements ne sont plus autorisés sur cette page.
+                    </strong>
                 </p>
             </details>
         </div>
     </div>
 </div>
+
+<ng-template #closureDialog let-modal>
+    <div class="modal-header">
+        <h2 class="modal-title fs-5" id="closure-title">Clôture de la caisse événement</h2>
+        <button type="button" class="btn-close" aria-label="Fermer" [disabled]="accountingInProgress" (click)="modal.dismiss()"></button>
+    </div>
+    <div class="modal-body">
+        <p>Comptez les fonds avant de comptabiliser. Le dépôt sera rapproché ultérieurement avec le relevé bancaire.</p>
+        <div class="row g-3">
+            <div class="col-sm-6">
+                <label for="closure-cash" class="form-label">Espèces constatées (€)</label>
+                <input id="closure-cash" class="form-control" type="number" min="0" step="0.01"
+                    [(ngModel)]="closureCash" [disabled]="accountingInProgress">
+                <div class="small text-muted">Attendu : {{ closureExpectedCashCents / 100 | currency:'EUR':'symbol':'1.2-2':'fr' }}</div>
+                @if (closureCash !== null) {
+                <div class="small">Écart : {{ closureCash - closureExpectedCashCents / 100 | currency:'EUR':'symbol':'1.2-2':'fr' }}</div>
+                }
+            </div>
+            <div class="col-sm-6">
+                <label for="closure-cheque" class="form-label">Chèques constatés (€)</label>
+                <input id="closure-cheque" class="form-control" type="number" min="0" step="0.01"
+                    [(ngModel)]="closureCheque" [disabled]="accountingInProgress">
+                <div class="small text-muted">Attendu : {{ closureExpectedChequeCents / 100 | currency:'EUR':'symbol':'1.2-2':'fr' }}</div>
+                @if (closureCheque !== null) {
+                <div class="small">Écart : {{ closureCheque - closureExpectedChequeCents / 100 | currency:'EUR':'symbol':'1.2-2':'fr' }}</div>
+                }
+            </div>
+            <div class="col-12">
+                <label for="closure-comment" class="form-label">Commentaire (obligatoire en cas d’écart)</label>
+                <textarea id="closure-comment" class="form-control" rows="2" [(ngModel)]="closureComment"
+                    [disabled]="accountingInProgress"></textarea>
+            </div>
+            <div class="col-sm-6">
+                <label for="closure-date" class="form-label">Date de clôture</label>
+                <input id="closure-date" class="form-control" type="date" [(ngModel)]="closureDate" [disabled]="accountingInProgress">
+            </div>
+        </div>
+    </div>
+    <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" [disabled]="accountingInProgress" (click)="modal.dismiss()">Annuler</button>
+        <button type="button" class="btn btn-primary" [disabled]="!canConfirmClosure" (click)="confirmClosure()">
+            Clôturer et comptabiliser
+        </button>
+    </div>
+</ng-template>
 
 <ng-template #checkoutDialog let-modal>
     <div class="modal-header">
@@ -254,12 +345,12 @@
         <div class="payment-buttons mb-3" role="group" aria-labelledby="payment-mode-label">
             <button type="button" class="btn-pay" [class.active]="selectedPaymentMode === paymentMode.CASH"
                 [attr.aria-pressed]="selectedPaymentMode === paymentMode.CASH"
-                [disabled]="selectionLocked" (click)="selectPaymentMode(paymentMode.CASH)">
+                [disabled]="selectionLocked || !!eventClosure" (click)="selectPaymentMode(paymentMode.CASH)">
                 <i class="bi bi-cash me-1" aria-hidden="true"></i>Espèces
             </button>
             <button type="button" class="btn-pay" [class.active]="selectedPaymentMode === paymentMode.CHEQUE"
                 [attr.aria-pressed]="selectedPaymentMode === paymentMode.CHEQUE"
-                [disabled]="selectionLocked" (click)="selectPaymentMode(paymentMode.CHEQUE)">
+                [disabled]="selectionLocked || !!eventClosure" (click)="selectPaymentMode(paymentMode.CHEQUE)">
                 <i class="bi bi-file-earmark-text me-1" aria-hidden="true"></i>Chèque
             </button>
             @if (tpePaymentActive) {

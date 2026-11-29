@@ -3,9 +3,7 @@
   width: 100%;
 }
 
-.ticketing-toolbar,
-.ticketing-context,
-.reservation-filters {
+.ticketing-toolbar {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -19,8 +17,10 @@
 }
 
 .ticketing-context {
-  justify-content: space-between;
-  gap: 0.25rem 1rem;
+  margin-left: auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-align: right;
 }
 
 .ticketing-workspace {
@@ -39,9 +39,22 @@
   background: #fafbfc;
 }
 
-.reservation-filters .form-control {
-  flex: 1 1 180px;
-  min-width: 0;
+.event-cashbox {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid #d5e0f3;
+  border-radius: 8px;
+  background: #f0f5ff;
+}
+
+.event-cashbox-icon {
+  color: #355a98;
+  font-size: 1.5rem;
+  line-height: 1;
+  vertical-align: middle;
 }
 
 .reservation-list {
