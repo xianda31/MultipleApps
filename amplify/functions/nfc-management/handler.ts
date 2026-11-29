@@ -28,6 +28,8 @@ export async function commitNfc(input: unknown, actor: string) {
   const { changes, action, cardChecks } = nfcCommitSchema.parse(input);
   const writes: NonNullable<TransactWriteCommandInput['TransactItems']> = [];
   const activeLicenses = new Set<string>();
+  const activeCards = new Map<string, string>();
+  const changedCards = new Set<string>();
   const saved: NfcChange[] = [];
   const keys = new Set<string>();
   for (const check of cardChecks) writes.push({ ConditionCheck: {
@@ -51,25 +53,50 @@ export async function commitNfc(input: unknown, actor: string) {
     const record = { ...change.record, createdAt: previous?.['createdAt'] ?? now, updatedAt: now };
     if (change.entity === 'card') {
       const card = change.record;
+      changedCards.add(card.uid);
+      if (!previous && !card.kind) throw new Error('Choisissez le type de la nouvelle carte.');
       if (card.status === 'ACTIVE') {
         if (!card.licenseNumber || card.stockState !== 'ASSIGNED' || !card.kind) {
           throw new Error('Une carte active doit être attribuée et avoir un type.');
         }
         activeLicenses.add(card.licenseNumber);
+        if (activeCards.has(card.licenseNumber)) throw new Error('Cet adhérent possède déjà une autre carte active.');
+        activeCards.set(card.licenseNumber, card.uid);
       }
       if (card.stockState === 'AVAILABLE' && (card.kind !== 'WHITE' || card.licenseNumber || card.status !== 'DISABLED')) {
         throw new Error('Stock disponible incohérent.');
       }
-      if (previous?.['kind'] && previous['kind'] !== card.kind) throw new Error('Le type de carte est immuable.');
+      if (previous?.['kind'] && previous['kind'] !== card.kind) {
+        const correctingPersonal = action === 'CLASSIFY_WHITE'
+          && previous['kind'] === 'PERSONAL' && previous['status'] === 'DISABLED'
+          && !['LOST', 'RETIRED'].includes(previous['stockState'])
+          && card.kind === 'WHITE' && card.status === 'DISABLED'
+          && card.stockState === (previous['stockState'] ?? 'ASSIGNED')
+          && (card.licenseNumber ?? null) === (previous['licenseNumber'] ?? null)
+          && (card.assignedAt ?? null) === (previous['assignedAt'] ?? null)
+          && (card.assignedBy ?? null) === (previous['assignedBy'] ?? null);
+        if (!correctingPersonal) throw new Error('Le type de carte ne peut pas être modifié.');
+      }
       if (previous?.['licenseNumber'] && previous['licenseNumber'] !== card.licenseNumber && card.licenseNumber
         && (previous['status'] === 'ACTIVE' || previous['kind'] === 'WHITE')) {
         throw new Error('Transfert interdit : désactivation ou restitution préalable requise.');
       }
       if (card.status === 'ACTIVE' && ['LOST', 'RETIRED'].includes(previous?.['stockState'])) {
-        throw new Error('Carte perdue ou hors service.');
+        throw new Error('Carte hors service.');
       }
-      if (previous?.['stockState'] === 'RETIRED' && card.stockState !== 'RETIRED') {
-        throw new Error('Une carte hors service ne peut pas retourner en circulation.');
+      if (action === 'RESTORE') {
+        const validRestore = previous && ['LOST', 'RETIRED'].includes(previous['stockState'])
+          && previous['status'] === 'DISABLED' && card.status === 'DISABLED'
+          && (card.kind ?? null) === (previous['kind'] ?? null)
+          && card.stockState === (previous['kind'] === 'WHITE' && !previous['licenseNumber'] ? 'AVAILABLE' : 'ASSIGNED')
+          && (card.licenseNumber ?? null) === (previous['licenseNumber'] ?? null)
+          && (card.assignedAt ?? null) === (previous['assignedAt'] ?? null)
+          && (card.assignedBy ?? null) === (previous['assignedBy'] ?? null);
+        if (!validRestore) throw new Error('Remise en service de carte invalide.');
+      }
+      if (['LOST', 'RETIRED'].includes(previous?.['stockState'])
+        && card.stockState !== previous?.['stockState'] && action !== 'RESTORE') {
+        throw new Error('Remise en service explicite requise pour une carte hors service.');
       }
       const assigning = card.status === 'ACTIVE'
         && (previous?.['status'] !== 'ACTIVE' || previous?.['licenseNumber'] !== card.licenseNumber);
@@ -86,7 +113,7 @@ export async function commitNfc(input: unknown, actor: string) {
         throw new Error('Référence et quantité de commande requises (minimum 10).');
       }
       if (request.stage === 'RECEIVED' || request.stage === 'DELIVERED') {
-        if (!request.uid) throw new Error('Carte définitive requise.');
+        if (!request.uid) throw new Error('Carte nominative requise.');
         writes.push({ ConditionCheck: {
           TableName: table('MemberNfcCard'), Key: { uid: request.uid },
           ConditionExpression: 'licenseNumber = :license AND #status = :active AND kind = :personal',
@@ -146,11 +173,41 @@ export async function commitNfc(input: unknown, actor: string) {
     if (matches.length !== 1 || matches[0]['lifecycleStatus'] !== 'ACTIVE') {
       throw new Error('Licence inconnue, ambiguë ou titulaire non actif.');
     }
-    writes.push({ ConditionCheck: {
-      TableName: table('Member'), Key: { id: matches[0]['id'] },
-      ConditionExpression: 'lifecycleStatus = :active AND license_number = :license',
-      ExpressionAttributeValues: { ':active': 'ACTIVE', ':license': license },
-    } });
+    if (activeCards.has(license)) {
+      let cardStart: Record<string, unknown> | undefined;
+      do {
+        const page = await client.send(new ScanCommand({
+          TableName: table('MemberNfcCard'), ConsistentRead: true, ExclusiveStartKey: cardStart,
+          FilterExpression: 'licenseNumber = :license AND #status = :active',
+          ExpressionAttributeNames: { '#status': 'status' },
+          ExpressionAttributeValues: { ':license': license, ':active': 'ACTIVE' },
+        }));
+        if ((page.Items ?? []).some(card => typeof card['uid'] === 'string' && !changedCards.has(card['uid']))) {
+          throw new Error('Cet adhérent possède déjà une autre carte active.');
+        }
+        cardStart = page.LastEvaluatedKey;
+      } while (cardStart);
+      const revision = matches[0]['nfcCardRevision'];
+      if (revision !== undefined && typeof revision !== 'string') throw new Error('Version NFC de l’adhérent invalide.');
+      // Serialize activations for a member, including when both scans saw no active card.
+      writes.push({ Update: {
+        TableName: table('Member'), Key: { id: matches[0]['id'] },
+        UpdateExpression: 'SET #revision = :nextRevision',
+        ConditionExpression: `lifecycleStatus = :active AND license_number = :license AND ${
+          revision === undefined ? 'attribute_not_exists(#revision)' : '#revision = :revision'}`,
+        ExpressionAttributeNames: { '#revision': 'nfcCardRevision' },
+        ExpressionAttributeValues: {
+          ':active': 'ACTIVE', ':license': license, ':nextRevision': randomUUID(),
+          ...(revision === undefined ? {} : { ':revision': revision }),
+        },
+      } });
+    } else {
+      writes.push({ ConditionCheck: {
+        TableName: table('Member'), Key: { id: matches[0]['id'] },
+        ConditionExpression: 'lifecycleStatus = :active AND license_number = :license',
+        ExpressionAttributeValues: { ':active': 'ACTIVE', ':license': license },
+      } });
+    }
   }
   await client.send(new TransactWriteCommand({ TransactItems: writes }));
   return saved;

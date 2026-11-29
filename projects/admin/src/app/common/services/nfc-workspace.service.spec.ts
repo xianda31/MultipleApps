@@ -15,6 +15,23 @@ describe('NFC import persistence', () => {
     results: [], cursor: 0, createdAt: now, updatedAt: now,
   };
 
+  it('reads persisted batches whether AWSJSON wraps their arrays once or twice', async () => {
+    const service = new NfcWorkspaceService();
+    const empty = { list: async () => ({ data: [] }) };
+    const models = {
+      MemberNfcCard: empty, Member: empty, NfcCardRequest: empty,
+      NfcImportBatch: { list: async () => ({ data: [
+        batch,
+        { ...batch, rows: JSON.stringify(batch.rows), results: JSON.stringify(batch.results) },
+        { ...batch, rows: JSON.stringify(JSON.stringify(batch.rows)), results: JSON.stringify(JSON.stringify(batch.results)) },
+      ] }) },
+    };
+    Object.defineProperty(service, 'client', { get: () => ({ models }) });
+
+    const loaded = await service.snapshot();
+    expect(loaded.batches).toEqual([batch, batch, batch]);
+  });
+
   it('commits a new attribution and its batch progress together', async () => {
     const service = new NfcWorkspaceService();
     const commit = spyOn(service, 'commit').and.callFake(async (_action, changes) => changes);
@@ -25,6 +42,17 @@ describe('NFC import persistence', () => {
     expect(changes[0].expectedVersion).toBeNull();
     expect(changes[1].expectedVersion).toBe(now);
     expect(batch.cursor).toBe(0);
+  });
+
+  it('blocks assignment to a member who already has another active card', async () => {
+    const service = new NfcWorkspaceService();
+    const commit = spyOn(service, 'commit').and.callFake(async (_action, changes) => changes);
+    const active = changeCard('ASSIGN', row.uid, undefined, row.licenseNumber, snapshot.members, 'operator', now);
+    await expectAsync(service.card('ASSIGN', '04E50142E37385', { ...snapshot, cards: [active] }, row.licenseNumber))
+      .toBeRejectedWithError(/autre carte active/);
+    expect(commit).not.toHaveBeenCalled();
+    await service.card('ASSIGN', '04E50142E37385', { ...snapshot, cards: [{ ...active, status: 'DISABLED' }] }, row.licenseNumber);
+    expect(commit).toHaveBeenCalled();
   });
 
   it('skips identical associations under a version check and records incompatible rows as errors', async () => {
@@ -51,8 +79,23 @@ describe('NFC import persistence', () => {
     const service = new NfcWorkspaceService();
     spyOn(service, 'snapshot').and.resolveTo(snapshot);
     const commit = spyOn(service, 'commit');
-    await expectAsync(service.createBatch('cards.csv', [row, row], 2)).toBeRejectedWithError(/anomalies/);
+    await expectAsync(service.createBatch('cards.csv', [row, row])).toBeRejectedWithError(/anomalies/);
     expect(commit).not.toHaveBeenCalled();
+  });
+
+  it('imports a supplier licence without padding using the member directory value', async () => {
+    const service = new NfcWorkspaceService();
+    spyOn(service, 'snapshot').and.resolveTo(snapshot);
+    const commit = spyOn(service, 'commit').and.callFake(async (_action, changes) => changes);
+    const created = await service.createBatch('cards.csv', [{ ...row, licenseNumber: '123456' }]);
+    const completed = await service.importNext(created, snapshot);
+
+    expect(created.rows[0].licenseNumber).toBe('00123456');
+    expect(completed.results[0].outcome).toBe('CREATE');
+    const card = commit.calls.mostRecent().args[1][0];
+    expect(card.entity).toBe('card');
+    if (card.entity !== 'card') fail('Carte attendue');
+    else expect(card.record.licenseNumber).toBe('00123456');
   });
 
   it('propagates backend errors instead of returning a success-shaped result', async () => {

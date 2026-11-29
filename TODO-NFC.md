@@ -2,6 +2,21 @@
 
 ## Situation actuelle
 
+L'Espace NFC présente les pools de cartes en premier, puis la lecture unitaire
+et l'import CSV sur une même page. Les filtres Blanches et Nominatives peuvent
+être activés indépendamment ; le pool nominatif est masqué par défaut.
+
+Une carte nominative desactivee peut etre corrigee en carte blanche, puis
+restituee au stock par une action distincte. La correction conserve le titulaire
+jusqu'a la restitution et exige le deploiement du backend NFC actualise.
+Une carte hors service peut etre remise en service sur confirmation :
+elle conserve son titulaire et reste desactivee, ou redevient disponible si elle
+est blanche et sans titulaire. Son attribution ou sa restitution reste explicite.
+Une seule carte active, blanche ou nominative, est autorisee par adherent.
+L'import et l'attribution signalent les conflits ; la protection contre les
+operations concurrentes necessite le deploiement du backend NFC actualise et
+de ses permissions sur la table Member.
+
 La branche utilise exclusivement l'ACR1555U connecté en Bluetooth à ppTPE
 Android, pour le pointage et l'Espace NFC. Le prototype Windows ppNFC, son
 diagnostic PowerShell et le choix de source PC ont été retirés. Une ancienne

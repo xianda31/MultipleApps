@@ -6,7 +6,7 @@ import {
   type CardRequest, type ImportBatch, type ImportCheck, type ImportRow, type NfcCard,
   type NfcChange, type NfcHistory, type NfcSnapshot,
 } from '../../../../../common/nfc-contract';
-import { changeCard, changeRequest, normalizeUid, validateImport, type CardAction } from '../../back/nfc/nfc-domain';
+import { activeCardForMember, changeCard, changeRequest, normalizeUid, validateImport, type CardAction } from '../../back/nfc/nfc-domain';
 
 function json(value: unknown): unknown {
   return typeof value === 'string' ? JSON.parse(value) : value;
@@ -43,7 +43,7 @@ export class NfcWorkspaceService {
       members: members.map(member => nfcMemberSchema.parse(member)),
       requests: requests.map(request => cardRequestSchema.parse(request)),
       batches: batches.map(batch => importBatchSchema.parse({
-        ...batch, rows: json(batch.rows), results: json(batch.results),
+        ...batch, rows: json(json(batch.rows)), results: json(json(batch.results)),
       })),
     };
   }
@@ -86,6 +86,9 @@ export class NfcWorkspaceService {
   async card(action: CardAction, uid: string, snapshot: NfcSnapshot, license?: string): Promise<void> {
     uid = normalizeUid(uid);
     const previous = snapshot.cards.find(card => card.uid === uid);
+    if (action === 'ASSIGN' && license && activeCardForMember(snapshot.cards, license, uid)) {
+      throw new Error('Cet adhérent possède déjà une autre carte active.');
+    }
     const record = changeCard(action, uid, previous, license, snapshot.members, '', new Date().toISOString());
     await this.commit(action, [{ entity: 'card', expectedVersion: previous?.updatedAt ?? null, record }]);
   }
@@ -100,14 +103,14 @@ export class NfcWorkspaceService {
     await this.commit(`REQUEST_${stage}`, [{ entity: 'request', expectedVersion: previous?.updatedAt ?? null, record }]);
   }
 
-  preview(rows: ImportRow[], expected: number, snapshot: NfcSnapshot): ImportCheck[] {
-    return validateImport(rows, expected, snapshot.members, snapshot.cards);
+  preview(rows: ImportRow[], snapshot: NfcSnapshot): ImportCheck[] {
+    return validateImport(rows, snapshot.members, snapshot.cards);
   }
 
-  async createBatch(filename: string, rows: ImportRow[], expected: number): Promise<ImportBatch> {
+  async createBatch(filename: string, rows: ImportRow[]): Promise<ImportBatch> {
     const snapshot = await this.snapshot();
-    const checked = this.preview(rows, expected, snapshot);
-    if (checked.some(row => row.outcome === 'ERROR')) throw new Error('Le lot contient des anomalies. Relancez la prévalidation.');
+    const checked = this.preview(rows, snapshot);
+    if (checked.some(row => row.outcome === 'ERROR')) throw new Error('Le lot contient des anomalies. Relancez les vérifications.');
     if (new TextEncoder().encode(JSON.stringify(checked)).length > 140_000) {
       throw new Error('Lot trop volumineux pour conserver son rapport. Scindez le fichier.');
     }
@@ -123,7 +126,7 @@ export class NfcWorkspaceService {
   async importNext(batch: ImportBatch, snapshot: NfcSnapshot): Promise<ImportBatch> {
     if (batch.cursor >= batch.rows.length) throw new Error('Import déjà terminé.');
     const row = batch.rows[batch.cursor];
-    const result = { ...this.preview([row], 1, snapshot)[0], line: row.line };
+    const result = { ...this.preview([row], snapshot)[0], line: row.line };
     const changes: NfcChange[] = [];
     if (result.outcome === 'CREATE') {
       const card = changeCard('ASSIGN', result.uid, undefined, result.licenseNumber,

@@ -49,19 +49,8 @@ export function importRows(table: unknown[][]): ImportRow[] {
 
 export async function readImportFile(file: File): Promise<ImportRow[]> {
   if (file.size > 2 * 1024 * 1024) throw new Error('Fichier trop volumineux (maximum 2 Mo).');
-  if (/\.csv$/i.test(file.name)) return importRows(parseCsv(await file.text()));
-  if (!/\.xlsx$/i.test(file.name)) throw new Error('Sélectionnez un fichier .csv ou .xlsx.');
-  const { Workbook } = await import('exceljs');
-  const workbook = new Workbook();
-  await workbook.xlsx.load(await file.arrayBuffer());
-  if (workbook.worksheets.length !== 1) throw new Error('Le classeur doit contenir une seule feuille.');
-  const sheet = workbook.worksheets[0];
-  if (sheet.rowCount > 501 || sheet.columnCount !== 4) throw new Error('Maximum 500 cartes et exactement quatre colonnes.');
-  const table: unknown[][] = [];
-  sheet.eachRow({ includeEmpty: true }, row => {
-    table.push([1, 2, 3, 4].map(index => row.getCell(index).value ?? ''));
-  });
-  return importRows(table);
+  if (!/\.csv$/i.test(file.name)) throw new Error('Sélectionnez un fichier CSV.');
+  return importRows(parseCsv(await file.text()));
 }
 
 export function csvReport(rows: unknown[][]): string {

@@ -19,7 +19,7 @@ import type { CardRequest, NfcCard } from '../../back/nfc/nfc-domain';
         @if (loaded) {
           @for (card of cards; track card.uid) { <p class="mb-1">{{ cardLabel(card) }} — <code>{{ card.uid }}</code></p> }
           @empty { <p>Aucune carte attribuée.</p> }
-          @if (request) { <p>Carte définitive : {{ labels[request.stage] }}</p> }
+          @if (request) { <p>Carte nominative : {{ labels[request.stage] }}</p> }
         }
         @if (allowed) {
           <button type="button" class="btn btn-sm btn-outline-primary" (click)="open.emit()">Gérer dans l’espace NFC</button>

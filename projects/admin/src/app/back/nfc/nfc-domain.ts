@@ -7,8 +7,8 @@ export type {
 
 export class NfcError extends Error {}
 
-export type CardAction = 'REGISTER_WHITE' | 'ASSIGN' | 'DISABLE' | 'RETURN'
-  | 'LOST' | 'RETIRED' | 'CLASSIFY_WHITE' | 'CLASSIFY_PERSONAL';
+export type CardAction = 'REGISTER_WHITE' | 'ASSIGN' | 'DISABLE' | 'RETURN' | 'RESTORE'
+  | 'RETIRED' | 'CLASSIFY_WHITE' | 'CLASSIFY_PERSONAL';
 
 export function text(value: unknown, label: string, max = 160): string {
   if (typeof value !== 'string' || !value.trim() || value.trim().length > max) {
@@ -30,6 +30,10 @@ export function activeMember(members: NfcMember[], license: string): NfcMember {
   return matches[0];
 }
 
+export function activeCardForMember(cards: NfcCard[], license: string, exceptUid: string): NfcCard | undefined {
+  return cards.find(card => card.uid !== exceptUid && card.status === 'ACTIVE' && card.licenseNumber === license);
+}
+
 export function changeCard(
   action: CardAction, uid: string, previous: NfcCard | undefined, license: string | undefined,
   members: NfcMember[], actor: string, now: string,
@@ -42,9 +46,10 @@ export function changeCard(
     return { ...card, kind: 'WHITE', stockState: 'AVAILABLE' };
   }
   if (action === 'ASSIGN') {
+    if (previous && !previous.kind) throw new NfcError('Choisissez d’abord le type de cette carte.');
     const owner = activeMember(members, text(license, 'Licence'));
     if (previous?.stockState === 'LOST' || previous?.stockState === 'RETIRED') {
-      throw new NfcError('Carte perdue ou hors service : attribution interdite.');
+      throw new NfcError('Carte hors service : attribution interdite.');
     }
     if (previous?.licenseNumber && previous.licenseNumber !== owner.license_number) {
       if (previous.kind === 'WHITE') throw new NfcError('Restituez la carte blanche avant un nouveau prêt.');
@@ -56,12 +61,23 @@ export function changeCard(
     };
   }
   if (!previous) throw new NfcError('Carte inconnue.');
+  if (action === 'RESTORE') {
+    if (previous.stockState !== 'LOST' && previous.stockState !== 'RETIRED') {
+      throw new NfcError('Cette carte n’est pas hors service.');
+    }
+    return {
+      ...card, status: 'DISABLED',
+      stockState: previous.kind === 'WHITE' && !previous.licenseNumber ? 'AVAILABLE' : 'ASSIGNED',
+    };
+  }
   if (action === 'CLASSIFY_WHITE' || action === 'CLASSIFY_PERSONAL') {
-    if (previous.kind) throw new NfcError('Le type de cette carte est déjà défini.');
+    const correctingPersonal = action === 'CLASSIFY_WHITE' && previous.kind === 'PERSONAL'
+      && previous.status === 'DISABLED' && previous.stockState !== 'LOST' && previous.stockState !== 'RETIRED';
+    if (previous.kind && !correctingPersonal) throw new NfcError('Le type de cette carte ne peut pas être modifié.');
     return { ...card, kind: action === 'CLASSIFY_WHITE' ? 'WHITE' : 'PERSONAL', stockState: previous.stockState ?? 'ASSIGNED' };
   }
   if (action === 'RETURN') {
-    if (previous.kind !== 'WHITE' || previous.stockState === 'RETIRED'
+    if (previous.kind !== 'WHITE' || previous.stockState === 'LOST' || previous.stockState === 'RETIRED'
       || previous.stockState === 'AVAILABLE') throw new NfcError('Cette carte ne peut pas être remise en stock.');
     delete card.licenseNumber;
     delete card.assignedAt;
@@ -72,8 +88,8 @@ export function changeCard(
     if (previous.status !== 'ACTIVE') throw new NfcError('Carte déjà désactivée.');
     return { ...card, status: 'DISABLED' };
   }
-  if (action === 'LOST' || action === 'RETIRED') {
-    return { ...card, status: 'DISABLED', stockState: action };
+  if (action === 'RETIRED') {
+    return { ...card, status: 'DISABLED', stockState: 'RETIRED' };
   }
   throw new NfcError('Action carte inconnue.');
 }
@@ -84,13 +100,18 @@ function sameName(left: string, right: string | null | undefined): boolean {
   return normalize(left) === normalize(right ?? '');
 }
 
+function importLicense(value: string): string {
+  return /^\d+$/.test(value) ? value.replace(/^0+(?=\d)/, '') : value;
+}
+
 export function validateImport(
-  rows: ImportRow[], expected: number, members: NfcMember[], cards: NfcCard[],
+  rows: ImportRow[], members: NfcMember[], cards: NfcCard[],
 ): ImportCheck[] {
-  if (!rows.length || rows.length > 500 || !Number.isInteger(expected) || expected !== rows.length) {
-    throw new NfcError('Le lot doit contenir 1 à 500 cartes et correspondre à la quantité attendue.');
+  if (!rows.length || rows.length > 500) {
+    throw new NfcError('Le lot doit contenir 1 à 500 cartes.');
   }
   const seen = new Set<string>();
+  const seenLicenses = new Set<string>();
   return rows.map((row, index) => {
     const check: ImportCheck = { ...row, line: index + 2, outcome: 'CREATE', message: 'Nouvelle attribution' };
     try {
@@ -100,19 +121,28 @@ export function validateImport(
       check.lastname = text(row.lastname, 'Nom');
       if (seen.has(check.uid)) throw new NfcError('UID présent plusieurs fois dans le fichier.');
       seen.add(check.uid);
-      const member = activeMember(members, check.licenseNumber);
+      const matches = members.filter(member =>
+        importLicense(member.license_number.trim()) === importLicense(check.licenseNumber));
+      if (matches.length !== 1) throw new NfcError('Licence inconnue ou ambiguë.');
+      const member = activeMember(members, matches[0].license_number);
+      check.licenseNumber = member.license_number;
       if (!sameName(check.firstname, member.firstname) || !sameName(check.lastname, member.lastname)) {
         throw new NfcError('Nom/prénom différents du répertoire : vérifier le fichier.');
       }
       const card = cards.find(card => card.uid === check.uid);
+      if (activeCardForMember(cards, check.licenseNumber, check.uid)) {
+        throw new NfcError('Cet adhérent possède déjà une autre carte active.');
+      }
+      if (seenLicenses.has(check.licenseNumber)) throw new NfcError('Cet adhérent apparaît plusieurs fois dans le fichier.');
       if (card) {
         if (card.licenseNumber !== check.licenseNumber || card.status !== 'ACTIVE'
           || card.kind === 'WHITE' || card.stockState === 'LOST' || card.stockState === 'RETIRED') {
           throw new NfcError('Carte déjà connue avec une attribution, un type ou un état incompatible.');
         }
         check.outcome = 'SKIP';
-        check.message = 'Association identique déjà présente';
+        check.message = 'Carte déjà active pour cet adhérent : aucun changement';
       }
+      seenLicenses.add(check.licenseNumber);
     } catch (error) {
       if (!(error instanceof NfcError)) throw error;
       check.outcome = 'ERROR';
@@ -148,7 +178,7 @@ export function changeRequest(
   }
   if (stage === 'RECEIVED' || stage === 'DELIVERED') {
     if (!card || card.licenseNumber !== licenseNumber || card.status !== 'ACTIVE' || card.kind !== 'PERSONAL') {
-      throw new NfcError('Une carte définitive active attribuée à cet adhérent est requise.');
+      throw new NfcError('Une carte nominative active attribuée à cet adhérent est requise.');
     }
     next.uid = card.uid;
   }

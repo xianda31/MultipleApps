@@ -68,6 +68,10 @@ for (const name of ['MemberNfcCard', 'NfcCardRequest', 'NfcImportBatch', 'NfcHis
   backend.nfcManagement.addEnvironment(`${name}_TABLE`, table.tableName);
 }
 backend.data.resources.tables['Member'].grantReadData(backend.nfcManagement.resources.lambda);
+backend.nfcManagement.resources.lambda.addToRolePolicy(new PolicyStatement({
+  actions: ['dynamodb:UpdateItem'],
+  resources: [backend.data.resources.tables['Member'].tableArn],
+}));
 backend.nfcManagement.addEnvironment('Member_TABLE', backend.data.resources.tables['Member'].tableName);
 
 for (const [model, variable] of [

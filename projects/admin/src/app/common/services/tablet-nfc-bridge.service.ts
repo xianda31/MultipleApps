@@ -31,7 +31,7 @@ export function toNfcReaderStatus(session: ReaderSession): NfcReaderStatus {
     hardwareProbe: {
       state: ready ? 'Responsive' : 'Unresponsive',
       pcdPiccStatus: ready ? 1 : null,
-      message: ready ? 'Lecteur connecté à la tablette ppTPE.' : (session.message || 'Lecteur non connecté à la tablette.'),
+      message: ready ? 'Lecteur connecté à la tablette.' : (session.message || 'Lecteur non connecté à la tablette.'),
       checkedAt,
     },
   };
@@ -64,7 +64,7 @@ export class TabletNfcBridgeService {
       .filter(item => isFreshReaderSession(item))
       .sort((left, right) => (right.readerUpdatedAt ?? 0) - (left.readerUpdatedAt ?? 0))[0];
     if (!session) {
-      throw new Error('Aucune tablette ppTPE connectée : ouvrez ppTPE, connectez-vous et vérifiez le lecteur ACR1555U.');
+      throw new Error('Aucune tablette connectée : ouvrez ppBCSTO ou ppTPE, connectez-vous et vérifiez le lecteur ACR1555U.');
     }
     return { ...toNfcReaderStatus(session), sessionId: session.id };
   }
@@ -98,7 +98,7 @@ export class TabletNfcBridgeService {
     const deadline = Date.now() + timeoutMs;
     while (true) {
       if (signal.aborted) throw signal.reason;
-      if (!this.subscription || this.subscription.closed) throw new Error('Liaison avec la tablette ppTPE interrompue.');
+      if (!this.subscription || this.subscription.closed) throw new Error('Liaison avec la tablette interrompue.');
       const scan = this.queue.shift();
       if (scan) {
         if (Date.now() - scan.receivedAt > MAX_SCAN_AGE_MS) continue;
