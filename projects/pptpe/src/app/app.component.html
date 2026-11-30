@@ -1,12 +1,28 @@
 <div class="pptpe-container">
+  @if (mode && state !== 'checking-auth' && state !== 'login') {
+  <div class="account-actions">
+    <span [class.account-actions__test]="mode === 'test'">
+      {{ mode === 'production' ? 'Production · paiements réels' : 'Test · aucun paiement réel' }}
+    </span>
+    <button class="btn btn-outline-light btn-sm" type="button" [disabled]="!canSignOut" (click)="onSignOut()">
+      Déconnexion
+    </button>
+    @if (signOutBlockReason) { <p class="text-warning small mb-0" role="status">{{ signOutBlockReason }}</p> }
+  </div>
+  }
+  @if (modeError) { <p class="text-warning" role="alert">{{ modeError }}</p> }
 <div class="panes">
 <section class="pane pane--tpe" aria-label="Terminal de paiement">
 
   <!-- Vérification auth au démarrage -->
   @if (state === 'checking-auth') {
   <div class="state-card">
+    @if (!modeError) {
     <div class="spinner-border text-primary mb-3"></div>
     <p class="text-muted">Connexion…</p>
+    } @else {
+    <p class="text-danger">Configuration impossible. Fermez l’application et vérifiez sa configuration.</p>
+    }
   </div>
   }
 
@@ -16,6 +32,18 @@
     <div class="pptpe-logo">pp<span>BCSTO</span></div>
     <p class="text-muted small mb-4">Passerelle TPE et NFC</p>
     <p class="text-muted" style="font-size:0.65rem;margin-top:-14px;margin-bottom:12px;">v{{ appVersion }}</p>
+    @if (mode) {
+    <div class="btn-group btn-group-sm mb-2" role="group" aria-label="Environnement ppBCSTO">
+      <button class="btn" type="button" [class.btn-primary]="mode === 'test'" [class.btn-outline-light]="mode !== 'test'"
+        [attr.aria-pressed]="mode === 'test'" [disabled]="loginLoading || changingMode" (click)="selectMode('test')">Test</button>
+      <button class="btn" type="button" [class.btn-danger]="mode === 'production'" [class.btn-outline-light]="mode !== 'production'"
+        [attr.aria-pressed]="mode === 'production'" [disabled]="loginLoading || changingMode" (click)="selectMode('production')">Production</button>
+    </div>
+    <p class="small mb-3" [class.text-warning]="mode === 'test'">
+      {{ mode === 'production' ? 'Données et paiements réels' : 'Données de test, aucun paiement réel' }}
+    </p>
+    @if (changingMode) { <p role="status">Fermez puis rouvrez ppBCSTO.</p> }
+    }
     <input
       type="email"
       class="form-control mb-2"
@@ -40,7 +68,7 @@
     @if (loginError) {
     <div class="alert alert-danger py-2 small">{{ loginError }}</div>
     }
-    <button class="btn btn-primary w-100" (click)="onLogin()" [disabled]="loginLoading">
+    <button class="btn btn-primary w-100" (click)="onLogin()" [disabled]="loginLoading || changingMode">
       @if (loginLoading) {
       <span class="spinner-border spinner-border-sm me-2"></span>
       }
@@ -112,7 +140,7 @@
     <i class="bi bi-exclamation-triangle-fill text-danger display-3 mb-3"></i>
     <h5 class="text-danger mb-2">Erreur TPE</h5>
     <p class="text-muted small">{{ errorMessage }}</p>
-    <button class="btn btn-outline-danger mt-3" (click)="onRetry()">
+    <button class="btn btn-outline-danger mt-3" (click)="onRetry()" [disabled]="signingOut">
       <i class="bi bi-arrow-clockwise me-1"></i> Réessayer
     </button>
   </div>
@@ -215,12 +243,9 @@
   </aside>
   </ng-template>
 
-  <!-- Bouton déconnexion (visible sauf sur les écrans login/checking) -->
+  <!-- Version -->
   @if (state !== 'checking-auth' && state !== 'login') {
   <div class="footer-actions">
-    <button class="btn btn-link btn-sm text-muted" (click)="onSignOut()">
-      <i class="bi bi-box-arrow-right me-1"></i>Déconnexion
-    </button>
     <span class="text-muted" style="font-size:0.6rem;">v{{ appVersion }}</span>
   </div>
   }

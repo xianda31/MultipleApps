@@ -1,6 +1,7 @@
 import { ChangeDetectorRef, Component, OnDestroy, OnInit, computed, inject } from '@angular/core';
 import { CommonModule, DecimalPipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { Capacitor, registerPlugin } from '@capacitor/core';
 import { Amplify } from 'aws-amplify';
 import { getCurrentUser, signIn, signOut, fetchAuthSession } from 'aws-amplify/auth';
 import { generateClient } from 'aws-amplify/data';
@@ -14,8 +15,10 @@ import {
   SimulateReaderUpdate,
   type ReaderInterface,
 } from '@capacitor-community/stripe-terminal';
-import outputs from '../../../../amplify_outputs.json';
+import sandboxOutputs from '../../../../amplify_outputs.json';
+import productionOutputs from '../../../../amplify_outputs.production.json';
 import { environment } from '../environments/environment';
+import { checkedConnectionToken, parseDeploymentMode, stripeModes, type DeploymentMode } from '../environments/stripe-modes';
 import type { Schema } from '../../../../amplify/data/resource';
 import { SHARED_TPE_REQUEST_ID } from '../../../common/tpe-shared';
 import { NfcTagReaderService } from './nfc/nfc-tag-reader.service';
@@ -23,6 +26,12 @@ import { AcrBleReaderService } from './nfc/acr-ble-reader.service';
 import { NfcRelayService } from './nfc/nfc-relay.service';
 
 type AppState = 'checking-auth' | 'login' | 'scanning' | 'connecting' | 'connected' | 'processing' | 'error';
+
+const modeKey = 'ppbcsto-environment';
+const runtimeEnvironment = registerPlugin<{
+  getMode(): Promise<{ mode: string }>;
+  selectModeAndExit(options: { mode: DeploymentMode }): Promise<void>;
+}>('RuntimeEnvironment');
 
 interface Light {
   color: 'primary' | 'success' | 'warning' | 'danger' | 'secondary';
@@ -42,6 +51,10 @@ export class AppComponent implements OnInit, OnDestroy {
   private readonly acrReader = inject(AcrBleReaderService);
   private readonly nfcRelay = inject(NfcRelayService);
   state: AppState = 'checking-auth';
+  mode: DeploymentMode | null = null;
+  modeError = '';
+  changingMode = false;
+  signingOut = false;
   readerLabel = '';
   firmwareProgress = 0;
   currentMemberName = '';
@@ -128,38 +141,87 @@ export class AppComponent implements OnInit, OnDestroy {
   // ──────────────────────────────────────────────────────────
 
   ngOnInit(): void {
-    Amplify.configure(outputs);
+    void this.initialize();
+  }
 
-    // Enregistrer les API REST custom (custom.API → API.REST) comme dans admin/main.ts
-    const amplifyConfig = Amplify.getConfig();
-    const restApi = Object.fromEntries(
-      Object.entries(outputs.custom['API'] as Record<string, any>).map(([name, cfg]) => [
-        name,
-        { ...cfg, endpoint: (cfg.endpoint as string).replace(/\/$/, '') },
-      ]),
-    );
-    Amplify.configure(
-      { ...amplifyConfig, API: { ...amplifyConfig.API, REST: restApi } },
-      {
-        API: {
-          REST: {
-            headers: async () => {
-              const session = await fetchAuthSession();
-              return {
-                Authorization: session.tokens?.idToken
-                  ? session.tokens.idToken.toString()
-                  : '',
-              };
+  private async initialize(): Promise<void> {
+    try {
+      const saved = Capacitor.isNativePlatform()
+        ? (await runtimeEnvironment.getMode()).mode : localStorage.getItem(modeKey);
+      this.mode = parseDeploymentMode(saved);
+      if (sandboxOutputs.auth.user_pool_id === productionOutputs.auth.user_pool_id
+        || sandboxOutputs.data.url === productionOutputs.data.url) {
+        throw new Error('Les configurations Test et Production ne sont pas distinctes.');
+      }
+      const outputs = this.mode === 'test' ? sandboxOutputs : productionOutputs;
+      Amplify.configure(outputs);
+
+      // Enregistrer les API REST custom (custom.API → API.REST) comme dans admin/main.ts
+      const amplifyConfig = Amplify.getConfig();
+      const restApi = Object.fromEntries(
+        Object.entries(outputs.custom['API'] as Record<string, any>).map(([name, cfg]) => [
+          name,
+          { ...cfg, endpoint: (cfg.endpoint as string).replace(/\/$/, '') },
+        ]),
+      );
+      Amplify.configure(
+        { ...amplifyConfig, API: { ...amplifyConfig.API, REST: restApi } },
+        {
+          API: {
+            REST: {
+              headers: async () => {
+                const session = await fetchAuthSession();
+                return {
+                  Authorization: session.tokens?.idToken
+                    ? session.tokens.idToken.toString()
+                    : '',
+                };
+              },
             },
           },
         },
-      },
-    );
+      );
 
-    this.client = generateClient<Schema>();
-    void this.nfcReader.start();
-    void this.acrReader.start();
-    this.checkAuth();
+      this.client = generateClient<Schema>();
+      void this.nfcReader.start();
+      void this.acrReader.start();
+      await this.checkAuth();
+    } catch (error) {
+      console.error('[ppBCSTO] Configuration impossible', error);
+      this.modeError = error instanceof Error ? error.message : 'Configuration impossible.';
+    }
+  }
+
+  async selectMode(mode: DeploymentMode): Promise<void> {
+    if (this.state !== 'login' || this.loginLoading || this.changingMode || mode === this.mode) return;
+    if (!window.confirm(`Passer en ${mode === 'test' ? 'Test (données de test, aucun paiement réel)' : 'Production (données et paiements réels)'} ? L’application devra être rouverte.`)) return;
+    this.changingMode = true;
+    this.modeError = '';
+    try {
+      if (Capacitor.isNativePlatform()) {
+        await runtimeEnvironment.selectModeAndExit({ mode });
+      } else {
+        localStorage.setItem(modeKey, mode);
+        window.location.reload();
+      }
+    } catch (error) {
+      console.error('[ppBCSTO] Changement d’environnement impossible', error);
+      this.modeError = error instanceof Error ? error.message : 'Changement d’environnement impossible.';
+      this.changingMode = false;
+    }
+  }
+
+  get canSignOut(): boolean {
+    return !this.signOutBlockReason;
+  }
+
+  get signOutBlockReason(): string {
+    if (this.signingOut) return 'Déconnexion du compte en cours…';
+    if (this.tpeStarting) return 'Attendez la fin de la connexion au lecteur de paiement.';
+    if (this.paymentClaimInFlight || this.state === 'processing') return 'Terminez ou annulez le paiement en cours.';
+    if (this.relayCollector().status === 'active') return 'Arrêtez ou suspendez le pointage ou la lecture depuis l’application admin.';
+    if (this.nfcRelay.hasPendingReads) return 'Attendez la fin de la lecture de carte en cours.';
+    return '';
   }
 
   ngOnDestroy(): void {
@@ -193,6 +255,7 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   async onLogin(): Promise<void> {
+    if (this.loginLoading || this.changingMode) return;
     this.loginError = '';
     this.loginLoading = true;
     try {
@@ -209,20 +272,35 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   async onSignOut(): Promise<void> {
+    if (!this.canSignOut) return;
+    this.signingOut = true;
     this.paymentRequestSub?.unsubscribe();
     this.paymentRequestSub = null;
     this.stopHeartbeat();
+    this.clearResumeWatchdog();
     this.nfcRelay.detach();
-    await this.upsertTPESession('disconnected', '');
-    if (this.capacitorInitialized) {
-      await StripeTerminal.disconnectReader().catch(() => {});
+    try {
+      await this.upsertTPESession('disconnected', '');
+      if (this.capacitorInitialized) {
+        await StripeTerminal.disconnectReader();
+      }
+      await signOut();
+      this.state = 'login';
+      this.readerLabel = '';
+      this.tpeSessionId = null;
+      this.loginPassword = '';
+      this.modeError = '';
+      this.processedPaymentIds.clear();
+      this.clearCachedConnectionToken();
+    } catch (error) {
+      console.error('[ppBCSTO] Déconnexion impossible', error);
+      if (this.tpeSessionId) this.nfcRelay.attach(this.tpeSessionId);
+      this.state = 'error';
+      this.errorMessage = 'Déconnexion impossible. Vérifiez la connexion puis réessayez.';
+      this.modeError = error instanceof Error ? error.message : 'Déconnexion impossible.';
+    } finally {
+      this.signingOut = false;
     }
-    await signOut();
-    this.state = 'login';
-    this.readerLabel = '';
-    this.tpeSessionId = null;
-    this.capacitorInitialized = false;
-    this.processedPaymentIds.clear();
   }
 
   // ──────────────────────────────────────────────────────────
@@ -230,7 +308,7 @@ export class AppComponent implements OnInit, OnDestroy {
   // ──────────────────────────────────────────────────────────
 
   private async startTPE(): Promise<void> {
-    if (this.tpeStarting) return; // évite les démarrages simultanés
+    if (this.tpeStarting || this.signingOut || !this.tpeSessionId) return;
     this.tpeStarting = true;
     this.state = 'scanning';
     this.errorMessage = '';
@@ -302,6 +380,7 @@ export class AppComponent implements OnInit, OnDestroy {
     });
 
     await StripeTerminal.addListener(TerminalEventsEnum.UnexpectedReaderDisconnect, async () => {
+      if (this.signingOut || !this.tpeSessionId) return;
       console.warn('[ppTPE] UnexpectedReaderDisconnect');
       this.stopHeartbeat();
       this.readerLabel = '';
@@ -314,6 +393,7 @@ export class AppComponent implements OnInit, OnDestroy {
 
     // Auto-reconnect BLE échoué → reprendre le scan
     await StripeTerminal.addListener(TerminalEventsEnum.ReaderReconnectFailed, async () => {
+      if (this.signingOut || !this.tpeSessionId) return;
       console.warn('[ppTPE] ReaderReconnectFailed — reprise du scan');
       this.stopHeartbeat();
       this.readerLabel = '';
@@ -327,6 +407,7 @@ export class AppComponent implements OnInit, OnDestroy {
     // Reconnect BLE lancé → stopper le heartbeat immédiatement
     // L'admin détecte la staleness dans les ~3 min sans attendre la fin du cycle de reconnect
     await StripeTerminal.addListener(TerminalEventsEnum.ReaderReconnectStarted, async () => {
+      if (this.signingOut || !this.tpeSessionId) return;
       console.warn('[ppTPE] ReaderReconnectStarted — heartbeat suspendu');
       this.stopHeartbeat();
       await this.upsertTPESession('scanning', '');
@@ -334,6 +415,7 @@ export class AppComponent implements OnInit, OnDestroy {
 
     // Reconnect BLE réussi → reprendre le heartbeat
     await StripeTerminal.addListener(TerminalEventsEnum.ReaderReconnectSucceeded, async () => {
+      if (this.signingOut || !this.tpeSessionId) return;
       console.log('[ppTPE] ReaderReconnectSucceeded — heartbeat repris');
       await this.upsertTPESession('connected', this.readerLabel);
       this.startHeartbeat();
@@ -375,6 +457,7 @@ export class AppComponent implements OnInit, OnDestroy {
     // déconnexions attendues (disconnectReader) des inattendues → utiliser UnexpectedReaderDisconnect.
     await StripeTerminal.addListener(TerminalEventsEnum.ConnectionStatusChange, async ({ status }) => {
       console.log('[ppTPE] ConnectionStatusChange:', status);
+      if (this.signingOut || !this.tpeSessionId) return;
       if (status === ConnectionStatus.Connected) {
         // Confirme la connexion BLE (y compris après réveil de veille)
         this.clearResumeWatchdog();
@@ -388,6 +471,7 @@ export class AppComponent implements OnInit, OnDestroy {
     // Watchdog au réveil : si aucun ConnectionStatus(Connected) dans les 5s → forcer reconnexion
     // Couvre le cas où les events SDK ont été perdus pendant la mise en veille Android
     document.addEventListener('resume', () => {
+      if (this.signingOut || !this.tpeSessionId) return;
       const now = Date.now();
       if (now - this.lastResumeTime < 1000) return; // débounce Capacitor double-fire
       this.lastResumeTime = now;
@@ -411,19 +495,23 @@ export class AppComponent implements OnInit, OnDestroy {
       }
     });
 
+    if (!this.mode) throw new Error('Environnement non sélectionné.');
+    const stripeMode = stripeModes[this.mode];
     await new Promise<void>((resolve) => {
       StripeTerminal.addListener(TerminalEventsEnum.Loaded, () => {
-        console.log('[ppTPE] StripeTerminal Loaded — SDK initialisé (isTest:', environment.tpe_isTest, ')');
+        console.log('[ppTPE] StripeTerminal Loaded — SDK initialisé (isTest:', stripeMode.tpe_isTest, ')');
         resolve();
       });
-      console.log('[ppTPE] StripeTerminal.initialize() appelé (isTest:', environment.tpe_isTest, ')');
-      StripeTerminal.initialize({ isTest: environment.tpe_isTest });
+      console.log('[ppTPE] StripeTerminal.initialize() appelé (isTest:', stripeMode.tpe_isTest, ')');
+      StripeTerminal.initialize({ isTest: stripeMode.tpe_isTest });
     });
 
     this.capacitorInitialized = true;
   }
 
   private async discoverReaders(): Promise<ReaderInterface[]> {
+    if (!this.mode) throw new Error('Environnement non sélectionné.');
+    const stripeMode = stripeModes[this.mode];
     return new Promise<ReaderInterface[]>((resolve) => {
       let handle: any;
 
@@ -462,7 +550,7 @@ export class AppComponent implements OnInit, OnDestroy {
         type: environment.tpe_simulated
           ? TerminalConnectTypes.Bluetooth  // simulated BLE (WPC30SIMULATOR) -- avoids S700 TLV bug
           : TerminalConnectTypes.Bluetooth,
-        locationId: environment.tpe_location_id,
+        locationId: stripeMode.tpe_location_id,
       };
       console.log('[ppTPE] discoverReaders appelé avec options:', JSON.stringify(discoverOpts));
 
@@ -501,7 +589,7 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   private processNextPaymentRequest(): void {
-    if (this.paymentClaimInFlight || this.state !== 'connected') return;
+    if (this.signingOut || this.paymentClaimInFlight || this.state !== 'connected') return;
     const pending = this.latestPaymentRequests.find(
       (pr: any) => pr.status === 'pending'
         && (!environment.tpe_shared_enabled || (pr.id === SHARED_TPE_REQUEST_ID && !!pr.reservationId))
@@ -515,7 +603,7 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   private async handlePaymentRequest(pr: any): Promise<void> {
-    if (this.paymentClaimInFlight || this.state !== 'connected') return;
+    if (this.signingOut || this.paymentClaimInFlight || this.state !== 'connected') return;
     if (environment.tpe_shared_enabled && (pr.id !== SHARED_TPE_REQUEST_ID || !pr.reservationId)) return;
     this.paymentClaimInFlight = true;
     this.processedPaymentIds.add(this.paymentRequestKey(pr));
@@ -716,7 +804,8 @@ export class AppComponent implements OnInit, OnDestroy {
       },
     });
     const { body } = await restOp.response;
-    const json = JSON.parse(await body.text());
-    return json.secret;
+    const json: unknown = JSON.parse(await body.text());
+    if (!this.mode) throw new Error('Environnement non sélectionné.');
+    return checkedConnectionToken(json, this.mode);
   }
 }

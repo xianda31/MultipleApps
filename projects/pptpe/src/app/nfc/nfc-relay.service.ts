@@ -79,6 +79,7 @@ export class NfcRelayService {
   private answerTimer?: ReturnType<typeof setTimeout>;
   private feedbackTimer?: ReturnType<typeof setTimeout>;
   private pendingScanId: string | null = null;
+  private pendingPublications = 0;
   private collectorStatus: 'active' | 'paused' | 'stopped' | null = null;
   private collectorTournament = '';
   private collectorMessage = '';
@@ -90,6 +91,10 @@ export class NfcRelayService {
   readonly lastReading = signal<ScanFeedback | null>(null);
   readonly connected = signal(false);
   readonly buzzerEnabled = signal(readBuzzerSetting());
+
+  get hasPendingReads(): boolean {
+    return this.pendingPublications > 0 || this.pendingScanId !== null;
+  }
 
   setBuzzer(enabled: boolean): void {
     this.buzzerEnabled.set(enabled);
@@ -106,7 +111,12 @@ export class NfcRelayService {
 
     this.subscriptions.push(
       this.readerState$.subscribe(() => void this.publishReader()),
-      this.reader.scans$.subscribe((scan) => void this.publishScan(scan.uid)),
+      this.reader.scans$.subscribe((scan) => {
+        this.pendingPublications++;
+        void this.publishScan(scan.uid).catch(error => {
+          console.error('[ppTPE][NFC] Traitement de lecture impossible', error);
+        }).finally(() => { this.pendingPublications--; });
+      }),
       reconnectNfcSubscription(
         () => client.models.NfcScan.onUpdate({ filter: { sessionId: { eq: sessionId } } }), 'aux verdicts',
       ).subscribe((scan) => this.zone.run(() => this.applyVerdict(scan))),

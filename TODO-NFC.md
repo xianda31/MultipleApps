@@ -42,6 +42,32 @@ sa connexion ni ses réglages locaux. Ne pas utiliser les deux simultanément.
 La nouvelle clé de signature et ses paramètres doivent être sauvegardés hors
 du dépôt pour les futures mises à jour.
 
+L'APK ppBCSTO unique avec sélecteur Test / Production est en préparation.
+Le choix est conservé sur la tablette, Test est le choix initial et le
+changement exige la déconnexion puis la réouverture de l'application.
+Production utilise des paiements réels. La déconnexion est bloquée pendant
+un paiement, le démarrage du TPE, un pointage actif ou une lecture en cours ;
+ces contrôles locaux ne constituent pas le verrou global décrit ci-dessous.
+Le 30/11, la version de recette avec sélecteur en mode Test a établi la liaison
+avec l'admin sandbox et transmis une lecture de carte, confirmé par l'utilisateur.
+La bascule en Production et la liaison avec l'admin de production fonctionnent
+également d'après sa recette ; une lecture de carte en Production reste à vérifier.
+
+La construction nécessite les outputs de la sandbox choisie dans
+`amplify_outputs.json` et ceux de master dans `amplify_outputs.production.json`
+(fichiers générés, non versionnés). Le script
+`scripts/deploy-pptpe-local-install.ps1 -BuildApk` récupère les outputs master,
+construit puis installe l'APK ; ne l'exécuter sur une tablette qu'avec accord.
+Recompiler si la sandbox change. Déployer d'abord le backend
+`stripe-connection-token` mis à jour dans chaque environnement concerné :
+l'APK refuse un jeton dont le mode est absent ou incompatible. Les comptes
+et données Test et Production restent séparés.
+
+Sans carte physique de test, le WisePad permet de vérifier la connexion,
+l'affichage d'une demande et son annulation, mais pas un paiement accepté.
+Le simulateur WisePad a déjà échoué avec le SDK et n'est pas une solution de
+recette disponible actuellement. Ne pas confondre mode Test et lecteur simulé.
+
 En mode classique, il est possible de quitter le pointage ou de fermer le
 tournoi affiché sans le clôturer. En mode NFC, il faut suspendre le pointage
 avant de quitter, pour arrêter la lecture sur ce poste.

@@ -14,6 +14,22 @@ $accent: #6ea8fe;
   padding: 1.5rem;
 }
 
+.account-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+  color: rgba(255, 255, 255, 0.75);
+  font-size: 0.85rem;
+  text-align: center;
+}
+
+.account-actions__test {
+  color: #ffc107;
+}
+
 .state-card {
   display: flex;
   flex-direction: column;
@@ -299,14 +315,4 @@ $accent: #6ea8fe;
 
 .footer-actions {
   margin-top: 2rem;
-
-  .btn-link {
-    font-size: 0.8rem;
-    opacity: 0.5;
-    text-decoration: none;
-
-    &:hover {
-      opacity: 0.8;
-    }
-  }
 }

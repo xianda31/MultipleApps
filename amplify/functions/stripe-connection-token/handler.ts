@@ -19,6 +19,12 @@ const CORS = {
 
 const ALLOWED_GROUPS = ['Administrateur', 'Editeur', 'Systeme'];
 
+export function stripeKeyMode(key: string): 'test' | 'live' | 'unknown' {
+  if (/^(sk|rk)_test_/.test(key)) return 'test';
+  if (/^(sk|rk)_live_/.test(key)) return 'live';
+  return 'unknown';
+}
+
 /**
  * Vérifie que l'appelant est un staff via les claims Cognito JWT
  */
@@ -83,7 +89,7 @@ export async function handler(event: any): Promise<any> {
     return {
       statusCode: 200,
       headers: CORS,
-      body: JSON.stringify({ secret: connectionToken.secret }),
+      body: JSON.stringify({ secret: connectionToken.secret, mode: stripeKeyMode(STRIPE_SECRET_KEY) }),
     };
   } catch (err: any) {
     console.error('[connection-token] Stripe error:', err);
