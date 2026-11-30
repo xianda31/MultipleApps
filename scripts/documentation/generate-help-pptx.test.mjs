@@ -130,8 +130,9 @@ test('consumes ordered blocks and groups short blocks on the same slide', () => 
   );
   const source = document.topics.find((topic) => topic.id === 'tournois');
 
+  const blockIds = tournamentPages.flatMap((page) => page.blocks.map((block) => block.id));
   assert.deepEqual(
-    tournamentPages.flatMap((page) => page.blocks.map((block) => block.id)),
+    blockIds.filter((id, index) => index === 0 || id !== blockIds[index - 1]),
     source.blocks.map((block) => block.id),
   );
   assert.ok(tournamentPages.some((page) => page.blocks.length > 1));

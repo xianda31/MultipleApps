@@ -277,7 +277,7 @@
           "title": "Parcours conseillé",
           "steps": [
             "Sélectionner le tournoi concerné pour afficher les joueurs inscrits.",
-            "Choisir le mode du poste : classique pour le pointage manuel et les ventes, ou NFC pour le pointage par badgeuse. Le mode NFC nécessite l’autorisation du pointage par badgeuse dans la configuration et le lecteur connecté à la tablette ppTPE.",
+            "Choisir le mode du poste : classique pour le pointage manuel et les ventes, ou NFC pour le pointage par badgeuse. Le mode NFC nécessite l’autorisation du pointage par badgeuse dans la configuration et le lecteur connecté à la tablette ppBCSTO.",
             "Un pointage confirmé, classique ou NFC, affiche brièvement une grande fiche du joueur, même si sa ligne est hors écran ; en NFC, une carte déjà pointée est signalée comme telle.",
             "Pour chaque joueur présent, pointer le mode de règlement choisi (carte, espèces) ou utiliser le bouton NP pour non présent ou non payant.",
             "Quand tous les joueurs ont été pointés, accepter l’enregistrement des droits de table."
@@ -304,7 +304,8 @@
             "Lorsque le partage est activé, le TPE est réservé automatiquement pendant un paiement. Un autre poste voit son occupation et peut continuer les ventes sans carte bancaire.",
             "Après une interruption, ne pas relancer le paiement sans vérifier son résultat. Utiliser « Vérifier et libérer » lorsque ce bouton est proposé ; pour une opération encore en cours ou incertaine, contacter un responsable.",
             "Pour quitter le pointage sans clôturer le tournoi, utiliser « Suspendre le pointage » dans l’en-tête du tournoi puis confirmer. Les pointages sont conservés et le tournoi peut être repris.",
-            "Avec la tablette ppTPE, le pointage reprend automatiquement après reconnexion du lecteur, sauf s’il a été suspendu. Garder la page ouverte et attendre que la tablette détecte la reconnexion.",
+            "Avec la tablette ppBCSTO, le pointage reprend automatiquement après reconnexion du lecteur, sauf s’il a été suspendu. Garder la page ouverte et attendre que la tablette détecte la reconnexion.",
+            "Avant de lire ou modifier des cartes dans l’Espace NFC, suspendre ou arrêter le pointage NFC sur tous les postes concernés.",
             "Si une vente est interrompue, contacter un responsable avant toute nouvelle tentative, même sur un autre poste : le blocage est local au navigateur.",
             "Vérifier les cases dette et avoir avant de valider la vente."
           ]
@@ -489,7 +490,7 @@
               "title": "Payer par carte au club",
               "steps": [
                 "Préparer le panier sur le PC, vérifier que le lecteur est disponible, puis choisir « Carte ».",
-                "Cliquer sur « Confirmer le panier ». Sur la tablette Android, ouvrir ppTPE et confirmer le montant demandé.",
+                "Cliquer sur « Confirmer le panier ». Sur la tablette Android, ouvrir ppBCSTO et vérifier le montant demandé.",
                 "Faire régler l’adhérent sur le lecteur, puis attendre le résultat du paiement et la confirmation de la vente."
               ]
             },
@@ -688,6 +689,62 @@
         }
       ],
       "children": [
+        {
+          "id": "adherents-nfc",
+          "title": "Cartes NFC / badgeuse",
+          "summary": "Identifier et gérer les cartes NFC utilisées pour le pointage.",
+          "routeKey": "Nfc",
+          "nav": {
+            "menuTitle": "Adherents",
+            "subMenuTitle": "cartes NFC / badgeuse",
+            "icon": "bi-people",
+            "groupLevel": "Administrateur",
+            "adminOnly": true
+          },
+          "blocks": [
+            {
+              "id": "tablette-ppbcsto",
+              "type": "procedure",
+              "title": "Préparer la tablette",
+              "steps": [
+                "Ouvrir ppBCSTO sur la tablette et se connecter avec un compte autorisé. Vérifier la connexion du lecteur NFC et la liaison avec l’application admin.",
+                "Vérifier que la tablette et l’application admin utilisent le même environnement. Production utilise les données et paiements réels ; Test utilise des données de test.",
+                "Pour changer d’environnement, terminer les opérations en cours, toucher « Déconnexion », puis choisir Test ou Production dans l’écran de connexion. Confirmer le changement, rouvrir ppBCSTO et se connecter dans l’environnement choisi."
+              ]
+            },
+            {
+              "id": "parc-et-lecture",
+              "type": "procedure",
+              "title": "Consulter ou affecter une carte",
+              "steps": [
+                "Dans Adhérents > cartes NFC / badgeuse, afficher les cartes blanches ou nominatives et rechercher par nom, licence ou UID.",
+                "Pour identifier une carte physique, cliquer sur « Lire une carte », puis la présenter au lecteur de la tablette. Retirer puis représenter une carte déjà posée. La lecture seule ne modifie pas la carte et ne pointe pas l’adhérent.",
+                "Pour consulter une carte enregistrée, utiliser « Consulter ». Selon son état, les actions permettent notamment de l’affecter à un adhérent actif, de la désactiver, de la remettre en stock ou hors service.",
+                "Un adhérent ne peut avoir qu’une seule carte active : désactiver l’ancienne avant d’en affecter une autre."
+              ]
+            },
+            {
+              "id": "import-csv",
+              "type": "procedure",
+              "title": "Importer des cartes nominatives",
+              "steps": [
+                "Télécharger le modèle CSV dans la zone d’import. Le fichier contient les colonnes prenom, nom, licence et uid, dans cet ordre : 500 cartes et 2 Mo maximum.",
+                "Sélectionner le fichier et attendre les vérifications. Les numéros de licence ne doivent pas être complétés artificiellement par des zéros ; conserver les valeurs présentes dans le fichier fournisseur.",
+                "Corriger les anomalies signalées puis recharger le fichier. Lorsque toutes les lignes sont valides, confirmer et lancer l’import ; le rapport présente les résultats.",
+                "Un lot interrompu peut être repris depuis « Lots enregistrés », sans rejouer les lignes déjà traitées."
+              ]
+            },
+            {
+              "id": "nfc-vigilance",
+              "type": "attention",
+              "title": "Points de vigilance",
+              "messages": [
+                "Avant toute lecture ou modification dans l’Espace NFC, suspendre ou arrêter le pointage NFC sur tous les postes concernés : les opérations concurrentes ne sont pas verrouillées.",
+                "Terminer le paiement, le pointage ou la lecture en cours avant de déconnecter le compte sur la tablette."
+              ]
+            }
+          ]
+        },
         {
           "id": "adherents-repertoire",
           "title": "Répertoire",

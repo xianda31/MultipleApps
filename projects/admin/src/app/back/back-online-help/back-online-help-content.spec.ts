@@ -123,6 +123,14 @@ describe('back online help content', () => {
     expect(topic?.nav.adminOnly).toBeTrue();
   });
 
+  it('documents the NFC workspace for administrators', () => {
+    const topic = topics.find((candidate) => candidate.id === 'adherents-nfc');
+
+    expect(topic?.routeKey).toBe('Nfc');
+    expect(topic?.nav.groupLevel).toBe('Administrateur');
+    expect(topic?.nav.adminOnly).toBeTrue();
+  });
+
   it('preserves the member controls topic identity and access metadata', () => {
     const topic = topics.find((candidate) => candidate.id === 'adherents-controles');
 

@@ -50,8 +50,9 @@ un paiement, le démarrage du TPE, un pointage actif ou une lecture en cours ;
 ces contrôles locaux ne constituent pas le verrou global décrit ci-dessous.
 Le 30/11, la version de recette avec sélecteur en mode Test a établi la liaison
 avec l'admin sandbox et transmis une lecture de carte, confirmé par l'utilisateur.
-La bascule en Production et la liaison avec l'admin de production fonctionnent
-également d'après sa recette ; une lecture de carte en Production reste à vérifier.
+La bascule en Production, la liaison NFC avec l'admin de production et la
+connexion du WisePad en Production fonctionnent également d'après sa recette.
+Une lecture de carte NFC en Production et un paiement accepté restent à vérifier.
 
 La construction nécessite les outputs de la sandbox choisie dans
 `amplify_outputs.json` et ceux de master dans `amplify_outputs.production.json`
