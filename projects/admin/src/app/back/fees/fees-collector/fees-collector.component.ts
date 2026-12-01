@@ -23,7 +23,7 @@ import { canSelectGameCard, feeModeFromConfiguration, membershipPaymentWarningAc
 import { SettlementProgressComponent } from './settlement-progress.component';
 import { GamerPair, gamerPairs, rosterSignature } from './fees-pairs.util';
 import { FeesNfcControlComponent } from './fees-nfc-control.component';
-import { CheckInConfirmation, FeesCheckInConfirmationComponent } from './fees-check-in-confirmation.component';
+import { CHECK_IN_CONFIRMATION_DURATION_MS, CheckInConfirmation, FeesCheckInConfirmationComponent } from './fees-check-in-confirmation.component';
 import { PaymentMode } from '../../shop/cart/cart.interface';
 import { CartService } from '../../shop/cart/cart.service';
 import { BuyerContextService } from '../../shop/services/buyer-context.service';
@@ -109,7 +109,7 @@ export class FeesCollectorComponent implements OnDestroy, AfterViewInit {
   operationalMode: OperationalMode = 'classic';
   changingOperationalMode = false;
   readonly operationalModes: { value: OperationalMode; label: string }[] = [
-    { value: 'classic', label: 'Classique' },
+    { value: 'classic', label: 'Manuel' },
     { value: 'nfc', label: 'NFC' },
   ];
   banks: Bank[] = [];
@@ -389,6 +389,13 @@ export class FeesCollectorComponent implements OnDestroy, AfterViewInit {
     void this.changeOperationalMode(mode);
   }
 
+  onNfcLockBusy(message: string): void {
+    if (this.operationalMode !== 'nfc') return;
+    this.operationalMode = 'classic';
+    this.saveOperationalSession();
+    this.toastService.showWarning('Pointage NFC', `${message} Ce poste reste en mode Manuel.`, true);
+  }
+
   get protectCollectorExit(): boolean {
     return this.nfcCheckInEnabled && this.operationalMode === 'nfc'
       && !!this.selected_tournament && this.selected_tournament.status !== Game_status.COMPLETED;
@@ -557,7 +564,7 @@ export class FeesCollectorComponent implements OnDestroy, AfterViewInit {
       this.manualConfirmationTimer = window.setTimeout(() => {
         this.manualCheckInConfirmation = null;
         this.manualConfirmationTimer = undefined;
-      }, 3000);
+      }, CHECK_IN_CONFIRMATION_DURATION_MS);
       this.check_status();
     } finally {
       this.pendingCheckIns.delete(gamer.license);

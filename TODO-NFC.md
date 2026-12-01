@@ -2,6 +2,17 @@
 
 ## Situation actuelle
 
+- Les encarts TPE / lecteur NFC et l'indication de liaison admin ont ete
+  simplifies dans le code ppBCSTO ; verifier leur lisibilite sur la tablette.
+- Le refus de pointage NFC affiche une fiche generique invitant le joueur a
+  se presenter a l'accueil pendant cinq secondes, ou jusqu'a la lecture suivante. Verifier sa lisibilite
+  sur l'ecran geant et le parcours en salle.
+- Regenerer la planche et son illustration apres fermeture du PowerPoint :
+  leur mention du grand refus a developper n'est pas encore actualisee.
+- Un verrou serveur atomique avec bail renouvelable est implemente dans le code
+  pour le pointage et l'Espace NFC. Le deploiement sandbox toto a reussi le
+  01/12 ; la recette multi-postes et tablette reste a faire.
+
 L'Espace NFC présente les pools de cartes en premier, puis la lecture unitaire
 et l'import CSV sur une même page. Les filtres Blanches et Nominatives peuvent
 être activés indépendamment ; le pool nominatif est masqué par défaut.
@@ -79,20 +90,31 @@ euros vérifiés avant l'effacement donnent lieu à un avertissement par joueur,
 fermé manuellement ; le tarif affiché n'atteste pas la somme réellement reçue.
 Ces avertissements disparaissent au rechargement de la page.
 
-**Protection entre pointage et Espace NFC non implémentée.** Pendant un
-pointage, ne pas utiliser l'Espace NFC pour lire ou modifier des cartes,
-commandes ou imports ; suspendre ou clôturer d'abord le pointage sur tous les
-postes concernés. Le mode classique ne fournit pas non plus de verrou.
-Un simple contrôle des boutons ou de l'état de la tablette ne suffit pas :
-les lectures, les verdicts et les écritures peuvent encore se concurrencer.
+**Protection entre pointage et Espace NFC implementee, mais non recettee.**
+Le code utilise un bail serveur de 45 secondes, renouvele toutes les
+12 secondes, et donne la priorite au pointage en attente sans interrompre une
+operation deja engagee. Les ecritures NFC verifient atomiquement le bail ;
+les publications de l'ancien titulaire sont egalement protegees. Le mode
+Manuel reste utilisable et l'Espace NFC affiche l'occupation.
 
-La protection attendue doit donner la priorité au pointage avec un bail court
-renouvelé, expirant après interruption, sans déblocage administratif. Une
-opération NFC déjà engagée doit finir avant l'activation du pointage. Le contrôle
-doit être atomique avec les écritures NFC et les pointages NFC, et préserver
-la transmission des états et verdicts à ppTPE. À recetter : concurrence entre
-postes, lecture déjà engagée, expiration et perte réseau, reprise d'un ancien
-poste, ainsi que propagation des verdicts.
+La sandbox toto a ete deployee le 01/12 ; les sorties generees incluent les
+mutations et abonnements du verrou. Une nouvelle APK ppBCSTO debug construite
+avec ces sorties a ete installee sur la tablette et le telephone ; la recette
+reste a faire. Un correctif du format d'evenement du verrou a ensuite ete
+deploye en sandbox. L'ancienne APK n'utilise pas les nouveaux
+abonnements. La nouvelle APK n'est pas compatible avec le relais NFC du backend
+de production non modifie : ne pas l'utiliser pour le NFC en Production.
+Avant validation, conserver la precaution de ne pas utiliser simultanement
+l'Espace NFC et le pointage.
+A recetter : concurrence entre postes, lecture deja engagee, expiration, perte
+reseau, reprise d'un ancien poste et propagation des etats et verdicts.
+Le 01/12, un essai avec Chrome et le navigateur integre VS Code a confirme le
+refus du second poste par le verrou. L'interface a ete corrigee pour revenir
+en mode Manuel avec un avertissement, sans tentatives automatiques en boucle.
+Apres rechargement de developpement, le navigateur integre a obtenu le verrou
+et Chrome est revenu en Manuel ; les autres scenarios restent a recetter.
+Un essai sandbox a confirme que « Lire une carte » est desactive dans l'Espace
+NFC pendant le pointage, avec indication du tournoi occupant le lecteur.
 
 Les sections Windows ci-dessous décrivent des essais et décisions historiques ;
 elles ne constituent plus des instructions d'installation ou de développement.
@@ -284,6 +306,88 @@ Ordre de reprise historique du 09/11/2026 :
   La lecture du firmware a retourne 1.03.02, mais la lecture du reglage de
   veille a renvoye `41`, valeur absente du tableau documente. Aucun reglage
   n'a ete modifie ; ne pas supposer que la veille est desactivee.
+- Essai Windows du 01/12/2026 : pilote ACS BLE PC/SC 1.0.3.1 et Bluetooth
+  Reader Management Tool 1.1.1 installes ; lecteur enregistre et Online apres
+  liberation de sa liaison avec ppBCSTO. Sans authentification, le firmware
+  repond 1.03.02 et `Get Standby Mode` renvoie `E1 00 00 00 01 41` : `41`
+  reste hors des valeurs documentees et ne permet pas de determiner la veille.
+  Le manuel ACS v2.02 ne classe pas cette commande parmi celles executables
+  sans authentification mutuelle. Aucune authentification ni modification du
+  lecteur n'a ete effectuee.
+- Controle complementaire du 01/12/2026 : sans authentification, la reponse
+  de `Get Standby Mode` reprend le premier octet de la reponse precedente :
+  `01` apres `Get PCD/PICC Status`, `00` apres lecture du mode BLE, puis `41`
+  apres lecture du firmware. Ces valeurs ne permettent donc pas d'identifier
+  le reglage de veille ; ne pas interpreter `00` comme 60 secondes.
+- Essai Android BLETest du 01/12/2026 : `Get Standby Mode` renvoie d'abord
+  `00`, puis `41` lorsqu'il suit immediatement `Get Firmware Version` dans
+  la meme session. L'anomalie est donc aussi reproductible avec BLETest ;
+  la valeur `00` ne suffit pas a etablir une veille de 60 secondes. Aucun
+  reglage ni aucune option de cle n'ont ete modifies pendant cet essai.
+- Le 01/12/2026 a 11:19, avec accord de l'utilisateur, commande BLETest
+  `E0 00 00 48 04` envoyee une fois pour demander la desactivation de la
+  veille ; reponse `E1 00 00 00 01 04`. Le reglage initial est inconnu et
+  l'effet reel reste a verifier sur batterie, sans supposer que la reponse
+  prouve a elle seule la modification.
+- Sur batterie, sans carte ni manipulation, voyant vert toujours allume apres
+  trois minutes suivant cette commande, selon l'utilisateur. BLETest est
+  reste ouvert ; aucune nouvelle commande au lecteur pendant l'observation.
+  Ce constat ne prouve pas l'absence de veille ou d'extinction a plus long
+  terme, ni le comportement apres fermeture ou deconnexion de BLETest.
+- Le meme essai s'est termine vers 11:24 : l'utilisateur a observe tous les
+  voyants eteints, puis vert fixe et bleu clignotant apres appui sur POWER.
+  Le journal Android signale la deconnexion BLE a 11:24:06, soit environ
+  cinq minutes apres la commande de 11:19:03. Une extinction automatique
+  reglable, de cinq minutes par defaut sur les appareils RR662, est
+  documentee separement de la veille ; le numero de serie et la cause exacte
+  de cette deconnexion restent a verifier.
+- Essai sur batterie via Python et le pilote Windows ACS, le 01/12/2026 de
+  11:34:47 a 11:46:46 : sept commandes `E0 00 00 52 00`, espacees de deux
+  minutes, ont toutes recu une reponse au format attendu. L'octet de niveau
+  etait `64` au depart, puis `5A` pour les six mesures suivantes. Le lecteur
+  repondait encore apres 12 minutes, au-dela des cinq minutes observees sous
+  BLETest sans commande ; la fiabilite du niveau et la continuite effective
+  de la liaison BLE ne sont pas etablies par cet essai. Reste notamment a
+  verifier une lecture de carte, le comportement Android et la tenue une heure.
+- A 11:48:18, apres la fin du test batterie, Windows PC/SC a signale le
+  passage de l'etat sans carte a carte presente. Il s'agit d'une detection,
+  sans lecture de donnees de la carte, et non d'une validation sous Android.
+- L'utilisateur a constate l'extinction apparente vers 11:53:31, apres retrait
+  de la carte et sans nouvelle commande intentionnelle : environ cinq minutes
+  apres sa detection. Cela renforce la piste d'un delai d'inactivite, sans
+  distinguer avec certitude veille et extinction ni etablir leur reglage.
+- Test Python sur PC du 01/12/2026 termine a 14:06:11 : interrogation
+  batterie toutes les deux minutes pendant 60 minutes, reponse `50` (80 %)
+  de la 38e minute a la fin d'apres la sortie communiquee. L'utilisateur
+  confirme un bip ou une detection lors de la presentation d'une carte apres
+  le test. La veille automatique du PC a ete inhibee pendant ce test et
+  retablie ensuite par le script. Reste a reproduire sous ppBCSTO / Android ;
+  cet essai ne prouve pas une connexion BLE ininterrompue ni le niveau minimal
+  de batterie necessaire pour une heure.
+- ppBCSTO interroge le niveau de batterie a la connexion, puis toutes les
+  deux minutes tant que son lecteur est actif, meme hors session NFC. La
+  mesure datee ou une erreur est affichee sur la tablette ; les commandes
+  passent par le fil de lecture et cessent a l'arret du lecteur dans l'app.
+  Les motifs de verdict retenus sont un bip de 500 ms pour l'acceptation,
+  100/100/500 ms pour le refus et 100/100/100 ms sans reponse. A valider sur
+  Android avec lecture de carte en fin de seance et suivi de la batterie.
+- Le 01/12/2026, hors pointage et avec ppBCSTO au premier plan, le lecteur est
+  reste pret entre 14:56 et 15:02, avec une mesure de batterie actualisee a
+  15:02 (80 %). La lecture d'une carte en fin d'essai n'a pas ete verifiee.
+  ppBCSTO demande maintenant le maintien de l'ecran allume tant que son activite
+  est visible ; cela ne couvre pas l'extinction manuelle de l'ecran ni l'arriere-
+  plan. La tenue d'une heure et le maintien de l'ecran restent a valider avec la
+  nouvelle APK.
+- Avec l'APK 15:03, la tablette debranchee et ppBCSTO au premier plan depuis
+  15:07, l'utilisateur confirme l'ecran toujours allume apres 15:18 et une
+  mesure NFC a 80 % actualisee a 15:20. Son delai de veille est de 10 minutes.
+  Le miroir scrcpy et la liaison ADB Wi-Fi se sont interrompus pendant l'essai.
+- Apres environ une heure sans pointage actif, l'utilisateur confirme que
+  l'ecran est reste allume, que ppBCSTO fonctionne et qu'une carte est detectee.
+  A 16:06, la batterie NFC affiche 70 % (80 % au depart), le TPE 40 % (41 %
+  au depart). La confirmation de lecture est recue a 16:07 ; l'heure exacte de
+  presentation n'a pas ete relevee. Ces observations ne prouvent pas une
+  liaison BLE ininterrompue ni une autonomie minimale pour une autre charge.
 
 ### Espace NFC - evolution du 14/11/2026
 

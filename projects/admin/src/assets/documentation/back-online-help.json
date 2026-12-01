@@ -1,5 +1,5 @@
 {
-  "version": "2026-11-20.1",
+  "version": "2026-12-01.7",
   "topics": [
     {
       "id": "architecture",
@@ -272,6 +272,24 @@
           ]
         },
         {
+          "id": "configuration-postes-nfc",
+          "type": "list",
+          "title": "Configuration des postes au club",
+          "items": [
+            "En faible demande, un opérateur utilise un seul PC en mode Manuel ou NFC pour le pointage, les espèces et les ventes rapides de cartes. Son écran peut être dupliqué ou projeté sur l’écran géant.",
+            "La tablette ppBCSTO, connectée au même environnement BCSTO, sert de passerelle Bluetooth pour le lecteur NFC ACR1555U et le TPE WisePad 3. Les échanges avec les postes passent par Internet et le backend BCSTO.",
+            "En affluence, le PC1 reste ouvert en mode NFC sur l’écran géant. Sur le PC2, un opérateur utilise deux onglets : Boutique pour les ventes en présentiel et le même tournoi en mode Manuel pour les espèces, les ventes rapides et les exceptions.",
+            "Un pointage NFC non confirmé affiche pendant cinq secondes une fiche invitant le joueur à se présenter à l’accueil, remplacée dès la lecture suivante. Sa lisibilité sur l’écran géant reste à vérifier. Si la charge augmente, prévoir un second opérateur.",
+            "Les pointages sont synchronisés entre les postes. Lorsque le partage TPE est activé, une réservation commune limite son utilisation à un paiement à la fois."
+          ]
+        },
+        {
+          "id": "illustration-configuration-postes-nfc",
+          "type": "illustration",
+          "illustrationId": "configuration-postes-nfc",
+          "caption": "Un opérateur sur un poste en faible demande ; en affluence, un poste NFC et un poste manuel / Boutique. La mention du grand refus à développer dans l’illustration n’est pas encore actualisée."
+        },
+        {
           "id": "parcours-conseille",
           "type": "procedure",
           "title": "Parcours conseillé",
@@ -300,15 +318,28 @@
           "type": "attention",
           "title": "Points de vigilance",
           "messages": [
-            "Le paiement TPE en vente rapide reste désactivé tant que son partage entre postes n’est pas validé.",
+            "Le partage TPE doit être activé sur l’admin et la tablette dans le même environnement. Sa recette doit être terminée avant utilisation opérationnelle.",
             "Lorsque le partage est activé, le TPE est réservé automatiquement pendant un paiement. Un autre poste voit son occupation et peut continuer les ventes sans carte bancaire.",
             "Après une interruption, ne pas relancer le paiement sans vérifier son résultat. Utiliser « Vérifier et libérer » lorsque ce bouton est proposé ; pour une opération encore en cours ou incertaine, contacter un responsable.",
             "Pour quitter le pointage sans clôturer le tournoi, utiliser « Suspendre le pointage » dans l’en-tête du tournoi puis confirmer. Les pointages sont conservés et le tournoi peut être repris.",
             "Avec la tablette ppBCSTO, le pointage reprend automatiquement après reconnexion du lecteur, sauf s’il a été suspendu. Garder la page ouverte et attendre que la tablette détecte la reconnexion.",
+            "Un seul poste peut piloter le NFC à la fois. Si le lecteur est occupé, le poste demandeur revient en mode Manuel et affiche un avertissement ; réessayer après la fin de l’autre opération.",
             "Avant de lire ou modifier des cartes dans l’Espace NFC, suspendre ou arrêter le pointage NFC sur tous les postes concernés.",
+            "Ne pas engager simultanément la même vente sur plusieurs postes : le marqueur de protection d’une vente rapide est local au navigateur.",
             "Si une vente est interrompue, contacter un responsable avant toute nouvelle tentative, même sur un autre poste : le blocage est local au navigateur.",
+            "La lecture d’une carte après une vente réalisée sur un autre poste recharge les crédits avant le pointage NFC ; l’actualisation immédiate de tous les soldes affichés sur les autres postes ne doit pas être supposée.",
+            "La configuration multi-postes, le paiement TPE accepté et les reprises après interruption restent à recetter avant utilisation opérationnelle.",
             "Vérifier les cases dette et avoir avant de valider la vente."
           ]
+        }
+      ],
+      "illustrations": [
+        {
+          "id": "configuration-postes-nfc",
+          "path": "/assets/documentation/images/configuration-postes-nfc.png",
+          "alt": "Deux configurations : un poste de pointage manuel ou NFC en faible demande ; en affluence, un poste NFC projeté sur écran géant et un poste manuel et Boutique. La tablette ppBCSTO est reliée en Bluetooth au lecteur NFC et au TPE ; les postes communiquent avec le backend par Internet.",
+          "caption": "Configuration cible : un seul poste NFC et, en affluence, un poste manuel et Boutique.",
+          "source": "docs/documentation/sources/BCSTO_configuration_pointage.pptx"
         }
       ],
       "children": [
@@ -579,9 +610,12 @@
                 "Créer le produit de l’événement. Le prix habituel s’applique aux adhérents ; renseigner éventuellement un prix non-adhérent pour la billetterie. Si ce champ est vide, le prix habituel s’applique à tous ; les deux tarifs utilisent le même compte comptable. Cocher « Vendu en billetterie » (et « Caisse » ou « En ligne » selon les canaux souhaités), puis choisir le pilote « Régler la réservation billetterie ».",
                 "Créer le sondage, renseigner « Code Produit » et marquer « Paiement » sur la réponse qui vaut inscription. Ajouter les choix de menu comme questions du sondage.",
                 "Dans Mailing, choisir le sondage associé et l’envoyer. Chaque destinataire reçoit son lien « Je réponds ». Ajouter les invités sans fiche membre comme destinataires externes.",
-                "Dans Billetterie, choisir l’événement : ses réservations et règlements sont actualisés automatiquement à partir des sondages rattachés et des paiements enregistrés. Cliquer sur « Rafraîchir » pour récupérer les changements intervenus depuis l’ouverture ; les réservations déjà payées ne changent pas.",
-                "Privilégier Shop pour les adhérents. Pour encaisser en billetterie, déverrouiller la caisse événement dans le bandeau « Finaliser les encaissements » et confirmer son ouverture : cette autorisation concerne uniquement la page et revient à désactivé lors de sa réouverture ou d’un changement d’événement. L’ouverture ne clôture ni ne comptabilise la caisse. Les espèces et chèques reçus en billetterie sont conservés dans une caisse événement distincte de la caisse habituelle. Sélectionner les réservations non réglées puis cliquer sur « Encaisser », vérifier les noms et le total, choisir le mode et confirmer. La croix retire un nom ; fermer la fenêtre sans confirmer conserve la sélection et ne déclenche aucun paiement.",
-                "Les paiements sont normalement enregistrés via Boutique / Vente à adhérent ou en ligne. Cette page sert à finaliser les derniers encaissements, notamment en espèces et chèques. Chaque clôture conserve les montants attendus et constatés ainsi que la liste des réservations impayées à cette date ; les écritures correspondent aux montants constatés. Après clôture, la billetterie bloque les modifications. Si nécessaire, utiliser « Rouvrir la billetterie » et confirmer : les fiches et écritures précédentes restent inchangées et les paiements déjà comptabilisés ne peuvent pas être annulés. La nouvelle clôture ne doit compter que les fonds complémentaires ; un montant retrouvé sans nouvel encaissement apparaît comme un écart positif, à commenter. Le dépôt est rapproché ultérieurement avec le relevé bancaire. Les ventes en caisse ou en ligne ne figurent pas dans la liste des encaissements de cette page et sont déjà comptabilisées.",
+                "Dans Billetterie, choisir l’événement. Les réservations et paiements sont actualisés automatiquement ; cliquer sur « Rafraîchir » après de nouvelles réponses. Les réservations déjà payées ne changent pas.",
+                "Privilégier Boutique / Vente à adhérent ou la vente en ligne pour les adhérents. Ces paiements mettent à jour les réservations et sont déjà comptabilisés ; ils ne figurent pas dans la liste des encaissements de la billetterie.",
+                "Pour encaisser en billetterie, ouvrir la caisse événement dans « Finaliser les encaissements » et confirmer. Cette autorisation ne concerne que la page et doit être renouvelée après sa fermeture ou un changement d’événement ; elle ne comptabilise rien.",
+                "Sélectionner les réservations à régler, puis cliquer sur « Encaisser ». Vérifier les noms et le total, choisir le mode et confirmer. La croix retire un nom ; fermer la fenêtre sans confirmer conserve la sélection et ne déclenche aucun paiement. Garder les espèces et chèques de l’événement séparés de la caisse habituelle.",
+                "Après comptage des espèces et chèques, cliquer sur « Clôture espèces et chèques », saisir les montants comptés et commenter tout écart. La fiche conserve les montants attendus et comptés ainsi que les réservations impayées ; les écritures correspondent aux montants comptés. Le dépôt est rapproché plus tard avec le relevé bancaire.",
+                "Après clôture, la page bloque les encaissements et modifications. Pour des règlements supplémentaires, confirmer « Rouvrir la billetterie » : les fiches et écritures précédentes restent inchangées et les paiements déjà comptabilisés ne peuvent pas être annulés. À la clôture suivante, compter uniquement les fonds supplémentaires ; un montant retrouvé sans nouvel encaissement apparaît comme un écart positif à commenter.",
                 "Consulter les résultats du sondage pour connaître le décompte par menu."
               ]
             },
@@ -739,7 +773,7 @@
               "type": "attention",
               "title": "Points de vigilance",
               "messages": [
-                "Avant toute lecture ou modification dans l’Espace NFC, suspendre ou arrêter le pointage NFC sur tous les postes concernés : les opérations concurrentes ne sont pas verrouillées.",
+                "Quand un pointage NFC est actif, « Lire une carte » est désactivé dans l’Espace NFC. Suspendez le pointage pour libérer le lecteur ; les modifications de cartes utilisent aussi le verrou commun. La recette des interruptions et reprises reste à terminer.",
                 "Terminer le paiement, le pointage ou la lecture en cours avant de déconnecter le compte sur la tablette."
               ]
             }

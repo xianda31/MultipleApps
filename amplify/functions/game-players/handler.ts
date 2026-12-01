@@ -4,6 +4,8 @@ import { DynamoDBDocumentClient, GetCommand, TransactWriteCommand } from '@aws-s
 import type { Schema } from '../../data/resource';
 import type { Gamer, GameCheckIn, GamePlayersAction } from '../../../projects/admin/src/app/back/fees/fees.interface';
 import { changePairPlayers, decodeGamePlayers, gamerPairs, rosterSignature, isStoredGamer } from '../../../projects/admin/src/app/back/fees/fees-collector/fees-pairs.util';
+import { lockCondition } from '../nfc-lock/handler';
+import { z } from 'zod';
 
 export const documentClient = DynamoDBDocumentClient.from(new DynamoDBClient({}), {
   marshallOptions: { removeUndefinedValues: true },
@@ -33,6 +35,7 @@ function isAction(value: unknown): value is GamePlayersAction {
     case 'check-in': return typeof value['license'] === 'string'
       && ['card', 'euro', 'none', 'unpointed'].includes(String(value['mode']))
       && ['manual', 'nfc'].includes(String(value['source']))
+      && (value['source'] !== 'nfc' || z.string().uuid().safeParse(value['lockToken']).success)
       && (value['expectedVersion'] === null || typeof value['expectedVersion'] === 'string');
     default: return false;
   }
@@ -43,11 +46,12 @@ export const handler: Schema['mutateGamePlayers']['functionHandler'] = async eve
     ? JSON.parse(event.arguments.action) : event.arguments.action;
   if (!isAction(action)) throw new Error('Modification de liste invalide.');
   const user = event.identity && 'username' in event.identity ? event.identity.username : 'unknown';
-  return mutatePlayers(event.arguments.gameId, action, event.arguments.expectedRoster, user);
+  const owner = event.identity && 'sub' in event.identity ? event.identity.sub : undefined;
+  return mutatePlayers(event.arguments.gameId, action, event.arguments.expectedRoster, user, owner);
 };
 
 export async function mutatePlayers(
-  gameId: string, action: GamePlayersAction, expectedRoster: string | null | undefined, user: string,
+  gameId: string, action: GamePlayersAction, expectedRoster: string | null | undefined, user: string, owner?: string,
 ): Promise<Schema['Game']['type']> {
   const gameTable = process.env['GAME_TABLE_NAME'];
   const checkInTable = process.env['GAME_CHECK_IN_TABLE_NAME'];
@@ -137,6 +141,12 @@ export async function mutatePlayers(
           ...(stored['playersVersion'] == null ? {} : { ':previous': version }) },
       } },
     ];
+    if (action.type === 'check-in' && action.source === 'nfc') {
+      if (!owner || !action.lockToken || !z.string().uuid().safeParse(action.lockToken).success) {
+        throw new Error('Verrou de pointage NFC requis.');
+      }
+      items.push({ ConditionCheck: lockCondition(action.lockToken, owner, 'checkin') });
+    }
     for (const [license, previous] of checkIns) {
       const condition = previous ? 'updatedAt = :stamp' : 'attribute_not_exists(gameId)';
       const values = previous ? { ':stamp': previous.updatedAt } : undefined;

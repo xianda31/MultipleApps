@@ -1,9 +1,10 @@
-import { TestBed } from '@angular/core/testing';
+import { fakeAsync, flushMicrotasks, TestBed, tick } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap } from '@angular/router';
 import { of } from 'rxjs';
 import { NfcWorkspaceComponent } from './nfc-workspace.component';
 import { NfcWorkspaceService } from '../../common/services/nfc-workspace.service';
 import { TabletNfcBridgeService } from '../../common/services/tablet-nfc-bridge.service';
+import { NfcLockService } from '../../common/services/nfc-lock.service';
 import { ToastService } from '../../common/services/toast.service';
 import { MembersService } from '../../common/services/members.service';
 import { MemberSettingsService } from '../../common/services/member-settings.service';
@@ -24,12 +25,21 @@ describe('NFC workspace', () => {
     service.history.and.resolveTo([]);
     const tablet = jasmine.createSpyObj<TabletNfcBridgeService>('TabletNfcBridgeService', ['readOnce', 'status']);
     const toast = jasmine.createSpyObj<ToastService>('ToastService', ['showInfo']);
+    const lock = jasmine.createSpyObj<NfcLockService>('NfcLockService', ['acquire', 'status']);
+    lock.acquire.and.resolveTo({ token: 'test-token', release: async () => {} });
+    lock.status.and.resolveTo({ occupied: false });
     tablet.readOnce.and.resolveTo(snapshot.cards[0].uid);
+    tablet.status.and.resolveTo({
+      sessionId: 'tablet-1', version: 'ppTPE', readerStatus: 'Ready', readerName: 'ACR1555U',
+      message: 'Lecteur prêt', capturing: false,
+      hardwareProbe: { state: 'Responsive', pcdPiccStatus: 1, message: 'Lecteur connecté à la tablette.', checkedAt: '' },
+    });
     await TestBed.configureTestingModule({
       imports: [NfcWorkspaceComponent],
       providers: [
         { provide: NfcWorkspaceService, useValue: service },
         { provide: TabletNfcBridgeService, useValue: tablet },
+        { provide: NfcLockService, useValue: lock },
         { provide: ToastService, useValue: toast },
         { provide: ActivatedRoute, useValue: { queryParamMap: of(convertToParamMap({ license: '00123456' })) } },
         { provide: MembersService, useValue: {} },
@@ -40,7 +50,7 @@ describe('NFC workspace', () => {
     fixture.detectChanges();
     await fixture.whenStable();
     fixture.detectChanges();
-    return { fixture, service, tablet, toast };
+    return { fixture, service, tablet, toast, lock };
   }
 
   it('uses the ppTPE tablet even when the previous preference was PC', async () => {
@@ -48,11 +58,100 @@ describe('NFC workspace', () => {
     const { fixture, tablet, service } = await setup();
     await fixture.componentInstance.readCard();
     fixture.detectChanges();
-    expect(tablet.readOnce).toHaveBeenCalledOnceWith(jasmine.any(AbortSignal), jasmine.any(String), jasmine.any(String));
+    expect(tablet.readOnce).toHaveBeenCalledOnceWith(jasmine.any(AbortSignal), jasmine.any(String), jasmine.any(String), 'test-token');
     expect(fixture.nativeElement.textContent).toContain('Alex Exemple');
     expect(service.commit).not.toHaveBeenCalled();
     localStorage.removeItem('fees-nfc-source');
   });
+
+  it('shows the shared reader indicator in the single-card panel', async () => {
+    const { fixture, tablet } = await setup();
+    const indicator = fixture.nativeElement.querySelector('#nfc-unit-card h3 + app-nfc-reader-indicator img') as HTMLImageElement;
+    expect(indicator.getAttribute('src')).toBe('/ACR1555.jpg');
+    expect(indicator.classList.contains('state-connected')).toBeTrue();
+    expect(indicator.title).toContain('Lecteur connecté');
+    expect(fixture.nativeElement.querySelector('#nfc-unit-card').textContent).not.toContain('Lecteur : tablette avec ppBCSTO');
+    expect(tablet.status).toHaveBeenCalled();
+    fixture.destroy();
+  });
+
+  it('disables reading while NFC is occupied and enables it after release', fakeAsync(() => {
+    let context!: Awaited<ReturnType<typeof setup>>;
+    void setup().then(result => context = result);
+    tick();
+    const { fixture, tablet, lock } = context;
+    lock.status.and.resolveTo({ occupied: true, kind: 'checkin', label: 'Tournoi' });
+    tick(5000);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('NFC occupé : Tournoi');
+    const readButton = fixture.nativeElement.querySelector('#nfc-unit-card button.btn-primary') as HTMLButtonElement;
+    expect(readButton.disabled).toBeTrue();
+    expect(readButton.title).toContain('NFC occupé : Tournoi');
+    readButton.click();
+    expect(tablet.readOnce).not.toHaveBeenCalled();
+    lock.status.and.resolveTo({ occupied: false });
+    tick(5000);
+    fixture.detectChanges();
+    expect(readButton.disabled).toBeFalse();
+    fixture.destroy();
+  }));
+
+  it('still rejects a read if another post acquires NFC after the status check', fakeAsync(() => {
+    let context!: Awaited<ReturnType<typeof setup>>;
+    void setup().then(result => context = result);
+    tick();
+    const { fixture, tablet, lock } = context;
+    lock.acquire.and.rejectWith(new Error('Lecteur NFC occupé : Tournoi.'));
+    spyOn(console, 'error');
+    void fixture.componentInstance.readCard();
+    flushMicrotasks();
+    fixture.detectChanges();
+    expect(tablet.readOnce).not.toHaveBeenCalled();
+    expect(fixture.nativeElement.textContent).toContain('Lecteur NFC occupé : Tournoi');
+    fixture.destroy();
+  }));
+
+  it('updates reader health after a disconnect and reconnection without starting a scan', fakeAsync(() => {
+    let context!: Awaited<ReturnType<typeof setup>>;
+    void setup().then(result => context = result);
+    tick();
+    flushMicrotasks();
+    const { fixture, tablet } = context;
+    const indicator = fixture.nativeElement.querySelector('#nfc-unit-card app-nfc-reader-indicator img') as HTMLImageElement;
+    const readButton = fixture.nativeElement.querySelector('#nfc-unit-card button.btn-primary') as HTMLButtonElement;
+    expect(readButton.disabled).toBeFalse();
+    tablet.status.and.rejectWith(new Error('Tablette indisponible'));
+    tick(5_000);
+    flushMicrotasks();
+    fixture.detectChanges();
+    expect(indicator.classList.contains('state-disconnected')).toBeTrue();
+    expect(indicator.title).toContain('Tablette indisponible');
+    expect(readButton.disabled).toBeTrue();
+    expect(readButton.title).toContain('Tablette indisponible');
+    readButton.click();
+    expect(tablet.readOnce).not.toHaveBeenCalled();
+    tablet.status.and.resolveTo({
+      sessionId: 'tablet-1', version: 'ppTPE', readerStatus: 'Ready', readerName: 'ACR1555U',
+      message: 'Lecteur prêt', capturing: false,
+      hardwareProbe: { state: 'Responsive', pcdPiccStatus: 1, message: 'Lecteur connecté à la tablette.', checkedAt: '' },
+    });
+    tick(5_000);
+    flushMicrotasks();
+    fixture.detectChanges();
+    expect(indicator.classList.contains('state-connected')).toBeTrue();
+    expect(readButton.disabled).toBeFalse();
+    expect(tablet.readOnce).not.toHaveBeenCalled();
+    tablet.status.and.returnValue(new Promise(() => {}));
+    tick(10_000);
+    fixture.detectChanges();
+    expect(indicator.classList.contains('state-disconnected')).toBeTrue();
+    expect(readButton.disabled).toBeTrue();
+    expect(readButton.title).toContain('expirée');
+    fixture.destroy();
+    const count = tablet.status.calls.count();
+    tick(10_000);
+    expect(tablet.status.calls.count()).toBe(count);
+  }));
 
   it('identifies a presented card without opening a member or modifying its attribution', async () => {
     const { fixture, service, toast } = await setup();

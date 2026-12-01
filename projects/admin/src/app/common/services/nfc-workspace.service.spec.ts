@@ -3,6 +3,7 @@ import type { ImportBatch, NfcSnapshot, NfcChange } from '../../../../../common/
 import { changeCard } from '../../back/nfc/nfc-domain';
 
 describe('NFC import persistence', () => {
+  const token = 'b814482e-3c45-4df4-a3ef-b7a4ec0446e7';
   const now = '2026-11-14T10:00:00.000Z';
   const row = { uid: '04E50142E37384', licenseNumber: '00123456', firstname: 'Alex', lastname: 'Exemple' };
   const snapshot: NfcSnapshot = {
@@ -35,7 +36,7 @@ describe('NFC import persistence', () => {
   it('commits a new attribution and its batch progress together', async () => {
     const service = new NfcWorkspaceService();
     const commit = spyOn(service, 'commit').and.callFake(async (_action, changes) => changes);
-    const saved = await service.importNext(batch, snapshot);
+    const saved = await service.importNext(batch, snapshot, token);
     expect(saved.cursor).toBe(1);
     const changes = commit.calls.mostRecent().args[1];
     expect(changes.map(change => change.entity)).toEqual(['card', 'batch']);
@@ -48,10 +49,10 @@ describe('NFC import persistence', () => {
     const service = new NfcWorkspaceService();
     const commit = spyOn(service, 'commit').and.callFake(async (_action, changes) => changes);
     const active = changeCard('ASSIGN', row.uid, undefined, row.licenseNumber, snapshot.members, 'operator', now);
-    await expectAsync(service.card('ASSIGN', '04E50142E37385', { ...snapshot, cards: [active] }, row.licenseNumber))
+    await expectAsync(service.card('ASSIGN', '04E50142E37385', { ...snapshot, cards: [active] }, row.licenseNumber, token))
       .toBeRejectedWithError(/autre carte active/);
     expect(commit).not.toHaveBeenCalled();
-    await service.card('ASSIGN', '04E50142E37385', { ...snapshot, cards: [{ ...active, status: 'DISABLED' }] }, row.licenseNumber);
+    await service.card('ASSIGN', '04E50142E37385', { ...snapshot, cards: [{ ...active, status: 'DISABLED' }] }, row.licenseNumber, token);
     expect(commit).toHaveBeenCalled();
   });
 
@@ -59,10 +60,10 @@ describe('NFC import persistence', () => {
     const service = new NfcWorkspaceService();
     const commit = spyOn(service, 'commit').and.callFake(async (_action, changes) => changes);
     const card = changeCard('ASSIGN', row.uid, undefined, row.licenseNumber, snapshot.members, 'operator', now);
-    const saved = await service.importNext(batch, { ...snapshot, cards: [card] });
+    const saved = await service.importNext(batch, { ...snapshot, cards: [card] }, token);
     expect(saved.results[0].outcome).toBe('SKIP');
-    expect(commit.calls.mostRecent().args[2]).toEqual([{ uid: card.uid, updatedAt: card.updatedAt }]);
-    const failed = await service.importNext(batch, { ...snapshot, cards: [{ ...card, status: 'DISABLED' }] });
+    expect(commit.calls.mostRecent().args[3]).toEqual([{ uid: card.uid, updatedAt: card.updatedAt }]);
+    const failed = await service.importNext(batch, { ...snapshot, cards: [{ ...card, status: 'DISABLED' }] }, token);
     expect(failed.results[0].outcome).toBe('ERROR');
     expect(commit.calls.mostRecent().args[1].map(change => change.entity)).toEqual(['batch']);
   });
@@ -70,7 +71,7 @@ describe('NFC import persistence', () => {
   it('does not advance the local cursor when an atomic write fails', async () => {
     const service = new NfcWorkspaceService();
     spyOn(service, 'commit').and.rejectWith(new Error('Concurrent update'));
-    await expectAsync(service.importNext(batch, snapshot)).toBeRejectedWithError('Concurrent update');
+    await expectAsync(service.importNext(batch, snapshot, token)).toBeRejectedWithError('Concurrent update');
     expect(batch.cursor).toBe(0);
     expect(batch.results).toEqual([]);
   });
@@ -79,7 +80,7 @@ describe('NFC import persistence', () => {
     const service = new NfcWorkspaceService();
     spyOn(service, 'snapshot').and.resolveTo(snapshot);
     const commit = spyOn(service, 'commit');
-    await expectAsync(service.createBatch('cards.csv', [row, row])).toBeRejectedWithError(/anomalies/);
+    await expectAsync(service.createBatch('cards.csv', [row, row], token)).toBeRejectedWithError(/anomalies/);
     expect(commit).not.toHaveBeenCalled();
   });
 
@@ -87,8 +88,8 @@ describe('NFC import persistence', () => {
     const service = new NfcWorkspaceService();
     spyOn(service, 'snapshot').and.resolveTo(snapshot);
     const commit = spyOn(service, 'commit').and.callFake(async (_action, changes) => changes);
-    const created = await service.createBatch('cards.csv', [{ ...row, licenseNumber: '123456' }]);
-    const completed = await service.importNext(created, snapshot);
+    const created = await service.createBatch('cards.csv', [{ ...row, licenseNumber: '123456' }], token);
+    const completed = await service.importNext(created, snapshot, token);
 
     expect(created.rows[0].licenseNumber).toBe('00123456');
     expect(completed.results[0].outcome).toBe('CREATE');
@@ -103,7 +104,7 @@ describe('NFC import persistence', () => {
     Object.defineProperty(service, 'client', { get: () => ({
       mutations: { manageNfc: async () => ({ errors: [{ message: 'Conflict' }] }) },
     }) });
-    await expectAsync(service.commit('IMPORT_START', [] as NfcChange[])).toBeRejectedWithError('Conflict');
+    await expectAsync(service.commit('IMPORT_START', [] as NfcChange[], token)).toBeRejectedWithError('Conflict');
   });
 
   it('confirms an attribution when AWSJSON wraps the serialized Lambda result', async () => {
@@ -114,7 +115,7 @@ describe('NFC import persistence', () => {
       mutations: { manageNfc: async () => ({ data: JSON.stringify(JSON.stringify(changes)) }) },
     }) });
 
-    await expectAsync(service.commit('ASSIGN', changes)).toBeResolvedTo(changes);
+    await expectAsync(service.commit('ASSIGN', changes, token)).toBeResolvedTo(changes);
   });
 
   it('keeps an incomplete acknowledgement visibly unconfirmed', async () => {
@@ -124,6 +125,6 @@ describe('NFC import persistence', () => {
       mutations: { manageNfc: async () => ({ data: '[]' }) },
     }) });
 
-    await expectAsync(service.commit('IMPORT_START', changes)).toBeRejectedWithError(/non confirmé.*Actualisez/);
+    await expectAsync(service.commit('IMPORT_START', changes, token)).toBeRejectedWithError(/non confirmé.*Actualisez/);
   });
 });

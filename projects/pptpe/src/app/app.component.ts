@@ -30,6 +30,7 @@ type AppState = 'checking-auth' | 'login' | 'scanning' | 'connecting' | 'connect
 const modeKey = 'ppbcsto-environment';
 const runtimeEnvironment = registerPlugin<{
   getMode(): Promise<{ mode: string }>;
+  getBuildInfo(): Promise<{ version: string; versionCode: number; buildType: string }>;
   selectModeAndExit(options: { mode: DeploymentMode }): Promise<void>;
 }>('RuntimeEnvironment');
 
@@ -56,6 +57,7 @@ export class AppComponent implements OnInit, OnDestroy {
   changingMode = false;
   signingOut = false;
   readerLabel = '';
+  tpeBattery: { level: number; charging: boolean } | null = null;
   firmwareProgress = 0;
   currentMemberName = '';
   currentAmountCents = 0;
@@ -64,7 +66,7 @@ export class AppComponent implements OnInit, OnDestroy {
   loginEmail = '';
   loginPassword = '';
   showLoginPassword = false;
-  readonly appVersion = environment.buildDate;
+  appVersion = environment.buildDate;
   loginError = '';
   loginLoading = false;
   readonly nfcState = this.nfcReader.state;
@@ -73,15 +75,10 @@ export class AppComponent implements OnInit, OnDestroy {
   readonly acrState = this.acrReader.state;
   readonly acrScans = this.acrReader.scans;
   readonly acrReadError = this.acrReader.readError;
+  readonly acrBattery = this.acrReader.battery;
   readonly relayConnected = this.nfcRelay.connected;
   readonly relayCollector = this.nfcRelay.collector;
   readonly relayLastReading = this.nfcRelay.lastReading;
-  readonly buzzerEnabled = this.nfcRelay.buzzerEnabled;
-
-  onBuzzerToggle(enabled: boolean): void {
-    this.nfcRelay.setBuzzer(enabled);
-  }
-
   readonly relayActivity = computed(() => {
     const { status, tournament } = this.relayCollector();
     if (status !== 'active' && status !== 'paused') return 'Aucune fonction active';
@@ -122,7 +119,10 @@ export class AppComponent implements OnInit, OnDestroy {
   private cachedToken: string | null = null;
   private cachedTokenAt = 0;
   private readonly TOKEN_TTL_MS = 4 * 60 * 1000;
-  private readonly BLE_SETTLE_MS = 1500;
+  private readonly BLE_SETTLE_MS = 650;
+  private readonly TPE_SCAN_TIMEOUT_MS = 12_000;
+  private readonly TPE_CONNECT_TIMEOUT_MS = 90_000;
+  private readonly TPE_RETRY_DELAY_MS = 12_000;
 
   private client!: ReturnType<typeof generateClient<Schema>>;
   private tpeSessionId: string | null = null;
@@ -133,6 +133,7 @@ export class AppComponent implements OnInit, OnDestroy {
   private latestPaymentRequests: any[] = [];
   private heartbeatInterval: any = null;
   private resumeWatchdog: any = null;
+  private tpeRetryTimer: ReturnType<typeof setTimeout> | null = null;
   private lastResumeTime = 0;
   private tpeStarting = false;
 
@@ -146,6 +147,10 @@ export class AppComponent implements OnInit, OnDestroy {
 
   private async initialize(): Promise<void> {
     try {
+      if (Capacitor.isNativePlatform()) {
+        const build = await runtimeEnvironment.getBuildInfo();
+        this.appVersion = `${build.version} · ${build.buildType} · code ${build.versionCode}`;
+      }
       const saved = Capacitor.isNativePlatform()
         ? (await runtimeEnvironment.getMode()).mode : localStorage.getItem(modeKey);
       this.mode = parseDeploymentMode(saved);
@@ -231,6 +236,7 @@ export class AppComponent implements OnInit, OnDestroy {
     this.nfcRelay.detach();
     this.stopHeartbeat();
     this.clearResumeWatchdog();
+    this.clearTpeRetry();
     // Fermeture propre : marquer la session comme déconnectée
     this.upsertTPESession('disconnected', '').catch(() => {});
   }
@@ -274,10 +280,12 @@ export class AppComponent implements OnInit, OnDestroy {
   async onSignOut(): Promise<void> {
     if (!this.canSignOut) return;
     this.signingOut = true;
+    this.tpeBattery = null;
     this.paymentRequestSub?.unsubscribe();
     this.paymentRequestSub = null;
     this.stopHeartbeat();
     this.clearResumeWatchdog();
+    this.clearTpeRetry();
     this.nfcRelay.detach();
     try {
       await this.upsertTPESession('disconnected', '');
@@ -309,8 +317,10 @@ export class AppComponent implements OnInit, OnDestroy {
 
   private async startTPE(): Promise<void> {
     if (this.tpeStarting || this.signingOut || !this.tpeSessionId) return;
+    this.clearTpeRetry();
     this.tpeStarting = true;
     this.state = 'scanning';
+    this.tpeBattery = null;
     this.errorMessage = '';
     try {
       await this.initCapacitor();
@@ -320,8 +330,9 @@ export class AppComponent implements OnInit, OnDestroy {
 
       const readers = await this.discoverReaders();
       if (readers.length === 0) {
-        this.errorMessage = 'Aucun lecteur trouvé (30s). Vérifiez que le WisePad 3 est allumé et à portée Bluetooth.';
+        this.errorMessage = 'Aucun lecteur trouvé (12 s). Vérifiez que le WisePad 3 est allumé et à portée Bluetooth.';
         this.state = 'error';
+        this.scheduleTpeRetry();
         await this.upsertTPESession('disconnected', '');
         return;
       }
@@ -333,16 +344,26 @@ export class AppComponent implements OnInit, OnDestroy {
       this.state = 'connecting';
       this.readerLabel = this.friendlyReaderLabel(readers[0]);
 
-      const connectTimeout = new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error('Timeout connexion lecteur (15 min)')), 900000)
-      );
-      await Promise.race([
-        StripeTerminal.connectReader({
-          reader: readers[0],
-          autoReconnectOnUnexpectedDisconnect: true,
-        }),
-        connectTimeout,
-      ]);
+      let connectTimeoutId: ReturnType<typeof setTimeout> | undefined;
+      try {
+        await Promise.race([
+          StripeTerminal.connectReader({
+            reader: readers[0],
+            autoReconnectOnUnexpectedDisconnect: true,
+          }),
+          new Promise<never>((_, reject) => {
+            connectTimeoutId = setTimeout(() => {
+              reject(new Error('Timeout connexion lecteur (90 s)'));
+              void StripeTerminal.disconnectReader().catch((error) => {
+                console.error('[ppTPE] Nettoyage après timeout de connexion impossible', error);
+              });
+            }, this.TPE_CONNECT_TIMEOUT_MS);
+          }),
+        ]);
+      } finally {
+        if (connectTimeoutId !== undefined) clearTimeout(connectTimeoutId);
+      }
+      this.clearTpeRetry();
       this.state = 'connected';
       await this.upsertTPESession('connected', this.readerLabel);
       this.startHeartbeat();
@@ -350,8 +371,10 @@ export class AppComponent implements OnInit, OnDestroy {
       this.cdr.detectChanges();
 
     } catch (e: any) {
+      this.tpeBattery = null;
       this.errorMessage = e.message || 'Erreur initialisation TPE';
       this.state = 'error';
+      this.scheduleTpeRetry();
       await this.upsertTPESession('disconnected', '');
       this.cdr.detectChanges();
     } finally {
@@ -362,6 +385,11 @@ export class AppComponent implements OnInit, OnDestroy {
   // Demande explicite des permissions BLE runtime (Android 12+)
   private async initCapacitor(): Promise<void> {
     if (this.capacitorInitialized) return;
+
+    await StripeTerminal.addListener(TerminalEventsEnum.BatteryLevel, ({ level, charging }) => {
+      if (!this.tpeSessionId || this.signingOut || !['connecting', 'connected', 'processing'].includes(this.state)) return;
+      this.updateTpeBattery(level, charging);
+    });
 
     await StripeTerminal.addListener(TerminalEventsEnum.RequestedConnectionToken, async () => {
       console.log('[ppTPE] RequestedConnectionToken fired — fetching token...');
@@ -382,26 +410,28 @@ export class AppComponent implements OnInit, OnDestroy {
     await StripeTerminal.addListener(TerminalEventsEnum.UnexpectedReaderDisconnect, async () => {
       if (this.signingOut || !this.tpeSessionId) return;
       console.warn('[ppTPE] UnexpectedReaderDisconnect');
+      this.tpeBattery = null;
       this.stopHeartbeat();
       this.readerLabel = '';
       this.paymentRequestSub?.unsubscribe();
       this.paymentRequestSub = null;
+      this.scheduleTpeRetry();
       await this.upsertTPESession('disconnected', '');
       this.state = 'scanning';
-      setTimeout(() => this.startTPE(), 3000);
     });
 
     // Auto-reconnect BLE échoué → reprendre le scan
     await StripeTerminal.addListener(TerminalEventsEnum.ReaderReconnectFailed, async () => {
       if (this.signingOut || !this.tpeSessionId) return;
       console.warn('[ppTPE] ReaderReconnectFailed — reprise du scan');
+      this.tpeBattery = null;
       this.stopHeartbeat();
       this.readerLabel = '';
       this.paymentRequestSub?.unsubscribe();
       this.paymentRequestSub = null;
+      this.scheduleTpeRetry();
       await this.upsertTPESession('disconnected', '');
       this.state = 'scanning';
-      setTimeout(() => this.startTPE(), 3000);
     });
 
     // Reconnect BLE lancé → stopper le heartbeat immédiatement
@@ -409,6 +439,8 @@ export class AppComponent implements OnInit, OnDestroy {
     await StripeTerminal.addListener(TerminalEventsEnum.ReaderReconnectStarted, async () => {
       if (this.signingOut || !this.tpeSessionId) return;
       console.warn('[ppTPE] ReaderReconnectStarted — heartbeat suspendu');
+      this.tpeBattery = null;
+      this.cdr.detectChanges();
       this.stopHeartbeat();
       await this.upsertTPESession('scanning', '');
     });
@@ -483,6 +515,7 @@ export class AppComponent implements OnInit, OnDestroy {
         this.resumeWatchdog = setTimeout(async () => {
           if (this.state === 'connected' || this.state === 'processing') {
             console.warn('[ppTPE] Watchdog: aucune confirmation BLE → forcer reconnexion');
+            this.tpeBattery = null;
             this.stopHeartbeat();
             this.readerLabel = '';
             this.paymentRequestSub?.unsubscribe();
@@ -509,6 +542,16 @@ export class AppComponent implements OnInit, OnDestroy {
     this.capacitorInitialized = true;
   }
 
+  private updateTpeBattery(level: number, charging: boolean): void {
+    if (!Number.isFinite(level) || level < 0 || level > 1 || typeof charging !== 'boolean') {
+      console.warn('[ppTPE] Niveau de batterie TPE invalide', level, charging);
+      this.tpeBattery = null;
+    } else {
+      this.tpeBattery = { level: Math.round(level * 100), charging };
+    }
+    this.cdr.detectChanges();
+  }
+
   private async discoverReaders(): Promise<ReaderInterface[]> {
     if (!this.mode) throw new Error('Environnement non sélectionné.');
     const stripeMode = stripeModes[this.mode];
@@ -517,10 +560,12 @@ export class AppComponent implements OnInit, OnDestroy {
 
       const timer = setTimeout(() => {
         handle?.remove();
-        StripeTerminal.cancelDiscoverReaders().catch(() => {});
-        console.warn('[ppTPE] discoverReaders: timeout 30s — aucun lecteur BLE détecté');
+        StripeTerminal.cancelDiscoverReaders().catch((error) => {
+          console.error('[ppTPE] Annulation du scan BLE impossible', error);
+        });
+        console.warn('[ppTPE] discoverReaders: timeout 12s — aucun lecteur BLE détecté');
         resolve([]);
-      }, 30000);
+      }, this.TPE_SCAN_TIMEOUT_MS);
 
       StripeTerminal.addListener(TerminalEventsEnum.DiscoveredReaders, ({ readers }) => {
         console.log('[ppTPE] DiscoveredReaders event reçu, lecteurs bruts:', JSON.stringify(readers));
@@ -703,8 +748,8 @@ export class AppComponent implements OnInit, OnDestroy {
             this.state = 'scanning';
             this.cdr.detectChanges();
             this.stopHeartbeat();
+            this.scheduleTpeRetry();
             await this.upsertTPESession('disconnected', '');
-            setTimeout(() => this.startTPE(), 3000);
           }
         } catch {
           // En cas d'erreur SDK, ne pas perturber — on garde l'état actuel
@@ -718,6 +763,26 @@ export class AppComponent implements OnInit, OnDestroy {
     if (this.heartbeatInterval !== null) {
       clearInterval(this.heartbeatInterval);
       this.heartbeatInterval = null;
+    }
+  }
+
+  private scheduleTpeRetry(): void {
+    if (this.tpeRetryTimer !== null || this.signingOut || !this.tpeSessionId) return;
+    console.info(`[ppTPE] Nouvelle tentative de connexion dans ${this.TPE_RETRY_DELAY_MS / 1000}s`);
+    this.tpeRetryTimer = setTimeout(() => {
+      this.tpeRetryTimer = null;
+      if (this.tpeStarting) {
+        this.scheduleTpeRetry();
+        return;
+      }
+      void this.startTPE();
+    }, this.TPE_RETRY_DELAY_MS);
+  }
+
+  private clearTpeRetry(): void {
+    if (this.tpeRetryTimer !== null) {
+      clearTimeout(this.tpeRetryTimer);
+      this.tpeRetryTimer = null;
     }
   }
 

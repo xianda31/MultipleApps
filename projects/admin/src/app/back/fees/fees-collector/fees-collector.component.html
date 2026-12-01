@@ -80,8 +80,8 @@
                     {{ checkedInCount }} / {{ game.gamers.length }} pointés
                 </span>
             </div>
-            <div class="col-auto" *ngIf="game.tournament && nfcCheckInEnabled">
-                <div class="small">Mode du poste</div>
+            <div class="col-auto fee-operational-mode" *ngIf="game.tournament && nfcCheckInEnabled">
+                <span class="small text-nowrap">Mode du poste</span>
                 <div class="btn-group" role="group" aria-label="Mode du poste">
                     <ng-container *ngFor="let mode of operationalModes">
                         <input class="btn-check" type="radio" name="operationalMode"
@@ -92,20 +92,11 @@
                     </ng-container>
                 </div>
             </div>
-            <div *ngIf="nfcCheckInEnabled && operationalMode !== 'classic' && game.tournament" class="col-auto">
+            <div *ngIf="nfcCheckInEnabled && operationalMode !== 'classic' && game.tournament"
+                class="col-auto fee-reader-pair">
                 <app-fees-nfc-control [game]="game" [paymentPreference]="paymentPreference"
-                    [blocked]="pairManagementDisabled" (checkedIn)="check_status()"></app-fees-nfc-control>
-            </div>
-            <div *ngIf="protectCollectorExit" class="col-auto">
-                <button type="button" class="btn btn-sm btn-outline-warning" (click)="suspendCollector()"
-                    [disabled]="quickSaleModalOpen || quickSaleSaving || changingOperationalMode || pairChangePending || pendingCheckIns.size > 0">
-                    <i class="bi bi-pause-circle-fill me-1" aria-hidden="true"></i>Suspendre le pointage
-                </button>
-            </div>
-            <div *ngIf="tpePaymentActive && quickSaleTpeEnabled" class="col-auto">
-                <app-tpe-reader-indicator [connected]="tpeReaderConnected" [scanning]="tpeReaderScanning"
-                    [label]="tpeReaderLabel"></app-tpe-reader-indicator>
-                <app-shared-tpe-status [connected]="tpeReaderConnected" [showAvailability]="false"></app-shared-tpe-status>
+                    [blocked]="pairManagementDisabled" (checkedIn)="check_status()"
+                    (lockBusy)="onNfcLockBusy($event)"></app-fees-nfc-control>
             </div>
 
             <div class="col-12 col-md d-flex flex-wrap justify-content-md-center align-items-center gap-2">
@@ -330,9 +321,16 @@
     </ng-template>
     <ng-template #quickSalePanel>
         <aside class="card quick-sale-panel" aria-labelledby="advanceTitle" *ngIf="quickSaleForm as form">
-            <div class="card-header d-flex align-items-center">
+            <div class="card-header quick-sale-panel-header d-flex align-items-center">
                 <h6 id="advanceTitle" class="mb-0"><i class="bi bi-cart-plus me-2"></i>Vente rapide de carte</h6>
-                <button type="button" class="btn-close ms-auto" aria-label="Fermer la vente"
+                <div *ngIf="tpePaymentActive && quickSaleTpeEnabled"
+                    class="fee-tpe-indicator quick-sale-tpe-indicator ms-auto me-3">
+                    <app-tpe-reader-indicator [connected]="tpeReaderConnected" [scanning]="tpeReaderScanning"
+                        [label]="tpeReaderLabel"></app-tpe-reader-indicator>
+                    <app-shared-tpe-status [connected]="tpeReaderConnected" [showAvailability]="false"></app-shared-tpe-status>
+                </div>
+                <button type="button" class="btn-close" [class.ms-auto]="!(tpePaymentActive && quickSaleTpeEnabled)"
+                    aria-label="Fermer la vente"
                     [disabled]="quickSaleSaving || !!quickSalePaidEntryId" (click)="cancelQuickSale()"></button>
             </div>
             <div class="card-body">
@@ -433,17 +431,16 @@
                             </label>
                             <ng-container *ngIf="tpePaymentActive && quickSaleTpeEnabled">
                                 <input type="radio" class="btn-check" name="quickSalePayment" id="quickSaleCard"
-                                    aria-label="Carte bancaire (TPE)" [value]="paymentModes.CARD" [(ngModel)]="form.mode">
+                                    aria-label="Carte bancaire (TPE)" [value]="paymentModes.CARD" [(ngModel)]="form.mode"
+                                    [attr.disabled]="quickSaleTpeAvailable ? null : true">
                                 <label class="btn btn-sm btn-outline-primary quick-sale-payment-option" for="quickSaleCard"
-                                    ngbTooltip="Carte bancaire (TPE)" container="body" placement="top">
+                                    [ngbTooltip]="quickSaleTpeAvailable ? 'Carte bancaire (TPE)' : 'TPE indisponible'"
+                                    container="body" placement="top">
                                     <i class="bi bi-calculator" aria-hidden="true"></i>
                                 </label>
                             </ng-container>
                         </div>
                     </fieldset>
-                    <div *ngIf="tpePaymentActive && quickSaleTpeEnabled" class="small mt-1" role="status">
-                        {{ tpeReaderConnected ? 'TPE connecté : ' + tpeReaderLabel : 'TPE indisponible' }}
-                    </div>
                     <div *ngIf="tpePaymentActive && !quickSaleTpeEnabled" class="small mt-1 text-muted">
                         Paiement TPE en vente rapide indisponible en attendant la validation du partage entre postes.
                     </div>

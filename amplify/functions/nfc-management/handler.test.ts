@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import { afterEach, test, mock } from 'node:test';
 import { GetCommand, ScanCommand, TransactWriteCommand } from '@aws-sdk/lib-dynamodb';
-import { client, commitNfc } from './handler';
+import { client, commitNfc as persistNfc } from './handler';
+
+process.env['NFC_LOCK_TABLE'] = 'NfcLock';
+const token = 'b814482e-3c45-4df4-a3ef-b7a4ec0446e7';
+const commitNfc = (input: unknown, actor: string) => persistNfc(input, actor, token);
 
 for (const model of ['Member', 'MemberNfcCard', 'NfcCardRequest', 'NfcHistory', 'NfcImportBatch']) {
   process.env[`${model}_TABLE`] = model;
@@ -25,12 +29,16 @@ test('writes card and audit atomically with a member activation guard and server
   const saved = await commitNfc({ action: 'ASSIGN', changes: [{ entity: 'card', expectedVersion: null, record: card }] }, 'trusted');
   assert.equal(saved[0].entity, 'card');
   const writes = transaction!.input.TransactItems!;
-  assert.equal(writes.length, 3);
+  assert.equal(writes.length, 4);
   assert.equal(writes[0].Put?.Item?.['assignedBy'], 'trusted');
   assert.equal(writes[0].Put?.ConditionExpression, 'attribute_not_exists(#key)');
   assert.equal(writes[1].Put?.Item?.['actor'], 'trusted');
   assert.equal(writes[2].Update?.TableName, 'Member');
   assert.match(writes[2].Update!.ConditionExpression!, /attribute_not_exists\(#revision\)/);
+  assert.equal(writes[3].ConditionCheck?.TableName, 'NfcLock');
+  assert.equal(writes[3].ConditionCheck?.ExpressionAttributeValues?.[':token'], token);
+  assert.equal(writes[3].ConditionCheck?.ExpressionAttributeValues?.[':owner'], 'trusted');
+  assert.equal(writes[3].ConditionCheck?.ExpressionAttributeValues?.[':kind'], 'workspace');
 });
 
 test('rejects stale versions and a disabled white-card transfer before any write', async () => {

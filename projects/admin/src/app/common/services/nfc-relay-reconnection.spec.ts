@@ -1,10 +1,26 @@
 import { fakeAsync, flushMicrotasks, tick } from '@angular/core/testing';
+import { signal } from '@angular/core';
 import { Observable, Subject } from 'rxjs';
 import { NfcRelayService, reconnectNfcSubscription } from '../../../../../pptpe/src/app/nfc/nfc-relay.service';
 import { NfcCaptureTimeoutError } from './member-nfc-card.service';
 import { TabletNfcBridgeService } from './tablet-nfc-bridge.service';
+import type { Schema } from '../../../../../../amplify/data/resource';
 
 describe('NFC relay reconnection', () => {
+  it('uses the selected buzzer patterns for each verdict', fakeAsync(() => {
+    const relay = Object.create(NfcRelayService.prototype) as NfcRelayService;
+    const beep = jasmine.createSpy('beep');
+    Object.assign(relay, {
+      reader: { beep }, feedback: signal(null), lastReading: signal(null),
+      zone: { run: (fn: () => void) => fn() },
+    });
+    relay['showFeedback']({ uid: '1234', result: 'accepted', message: '' });
+    relay['showFeedback']({ uid: '1234', result: 'refused', message: '' });
+    relay['showFeedback']({ uid: '1234', result: 'unanswered', message: '' });
+    expect(beep.calls.allArgs()).toEqual([[[500]], [[100, 100, 500]], [[100, 100, 100]]]);
+    tick(3000);
+  }));
+
   it('resubscribes after an error and stops retrying after unsubscribe', fakeAsync(() => {
     const subjects: Subject<string>[] = [];
     const values: string[] = [];
@@ -46,11 +62,28 @@ describe('NFC relay reconnection', () => {
       sessionId: 'session', client, collectorRevision: 1,
       zone: { run: (fn: () => void) => fn() }, applyCollector: apply,
     });
+
     const pending = relay['syncCollector']();
     Object.assign(relay, { collectorRevision: 2 });
     resolve({ data: { collectorStatus: 'stopped' } });
     await pending;
     expect(apply).not.toHaveBeenCalled();
+  });
+
+  it('ignores a delayed state notification from an earlier NFC owner', () => {
+    const relay = Object.create(NfcRelayService.prototype) as NfcRelayService;
+    Object.assign(relay, {
+      collectorRevision: 0, collectorSequence: 10,
+      refreshCollector: jasmine.createSpy('refreshCollector'),
+    });
+    const session: Schema['NfcReaderSession']['type'] = {
+      id: 'tablet', createdAt: '', updatedAt: '', collectorSequence: 9, collectorStatus: 'stopped',
+    };
+    relay['applyCollector'](session);
+    expect(relay['refreshCollector']).not.toHaveBeenCalled();
+    relay['applyCollector']({ ...session, collectorSequence: 11, collectorStatus: 'active' });
+    expect(relay['collectorStatus']).toBe('active');
+    expect(relay['refreshCollector']).toHaveBeenCalledTimes(1);
   });
 
   it('checks the chosen tablet instead of switching to another session', async () => {
@@ -71,7 +104,7 @@ describe('NFC relay reconnection', () => {
     const scans = new Subject<{ uid: string; id: string }>();
     Object.defineProperty(bridge, 'client', { value: { models: { NfcScan: { onCreate: () => scans } } } });
     spyOn(console, 'error');
-    bridge.watch('tablet-1');
+    bridge.watch('tablet-1', 'test-token');
     let failure: unknown;
     void bridge.acquire(new AbortController().signal).catch(error => failure = error);
     scans.error(new Error('offline'));
@@ -84,7 +117,7 @@ describe('NFC relay reconnection', () => {
     const bridge = new TabletNfcBridgeService();
     const scans = new Subject<{ uid: string; id: string }>();
     Object.defineProperty(bridge, 'client', { value: { models: { NfcScan: { onCreate: () => scans } } } });
-    bridge.watch('tablet-1');
+    bridge.watch('tablet-1', 'test-token');
     let failure: unknown;
     void bridge.acquire(new AbortController().signal, 5000).catch(error => failure = error);
     tick(5000);

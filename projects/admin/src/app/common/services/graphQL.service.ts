@@ -1319,10 +1319,11 @@ export class DBhandler {
     })));
   }
 
-  async upsertGameCheckIn(checkIn: Omit<GameCheckIn, 'updatedAt'>, expectedVersion?: string | null): Promise<GameCheckIn> {
+  async upsertGameCheckIn(checkIn: Omit<GameCheckIn, 'updatedAt'>, expectedVersion?: string | null, lockToken?: string): Promise<GameCheckIn> {
     if (expectedVersion !== undefined) {
       const saved = await this.mutateGamePlayers(checkIn.gameId, {
         type: 'check-in', license: checkIn.license, mode: checkIn.mode, source: checkIn.source, expectedVersion,
+        ...(lockToken ? { lockToken } : {}),
       });
       const player = saved.gamers.find(candidate => candidate.license === checkIn.license);
       if (!player?.check_in_updated_at || !player.check_in_source || !player.check_in_updated_by) {

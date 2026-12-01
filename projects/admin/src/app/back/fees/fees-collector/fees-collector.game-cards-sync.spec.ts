@@ -152,4 +152,83 @@ describe('FeesCollectorService game-card synchronization', () => {
     expect(service.game.gamers[0].photo_url$).toBe(photo);
     expect(memberSettingsService.getAvatarUrl).toHaveBeenCalledTimes(1);
   });
+
+  it('rebinds credit updates when a player is replaced', () => {
+    const outgoing = {
+      id: 'old-member', firstname: 'Ancien', lastname: 'JOUEUR', license_number: '00000001',
+    } as Member;
+    const incoming = {
+      id: 'new-member', firstname: 'Christian', lastname: 'RENOUX', license_number: '02439752',
+    } as Member;
+    const playBooks$ = new BehaviorSubject<any[]>([]);
+    const membersService = jasmine.createSpyObj('MembersService', [
+      'listMembers', 'getMemberbyLicense', 'full_name',
+    ]);
+    membersService.listMembers.and.returnValue(of([outgoing, incoming]));
+    membersService.getMemberbyLicense.and.callFake((license: string) =>
+      [outgoing, incoming].find(member => member.license_number === license));
+    membersService.full_name.and.callFake((member: Member) => `${member.lastname} ${member.firstname}`);
+    const dbHandler = jasmine.createSpyObj('DBhandler', ['queryPlayBooks']);
+    dbHandler.queryPlayBooks.and.returnValue(playBooks$.asObservable());
+    const gameCardService = new GameCardService(
+      membersService,
+      jasmine.createSpyObj('ToastService', ['showError', 'showInfo', 'showSuccess', 'showWarning']),
+      jasmine.createSpyObj('MailingService', ['sendEmail']),
+      dbHandler,
+      jasmine.createSpyObj('BookService', ['get_customers_assets', 'get_debts']),
+    );
+    const systemDataService = jasmine.createSpyObj('SystemDataService', ['get_configuration']);
+    systemDataService.get_configuration.and.returnValue(of({ season: '2026', fee_rates: [] }));
+    const memberSettingsService = jasmine.createSpyObj('MemberSettingsService', ['getAvatarUrl']);
+    memberSettingsService.getAvatarUrl.and.returnValue(of('portrait-url'));
+    const bookService = jasmine.createSpyObj('BookService', ['get_customers_assets', 'get_debts']);
+    bookService.get_customers_assets.and.returnValue(new Map());
+    bookService.get_debts.and.returnValue(new Map());
+    const service = new FeesCollectorService(
+      jasmine.createSpyObj('ToastService', ['showError', 'showInfo', 'showSuccess', 'showWarning']),
+      membersService,
+      {} as any,
+      systemDataService,
+      gameCardService,
+      bookService,
+      memberSettingsService,
+      dbHandler,
+    );
+    service.game = {
+      season: '2026',
+      tournament: { id: 1, name: 'Test', date: '2026-11-30', time: '14:00' },
+      member_trn_price: 3,
+      non_member_trn_price: 5,
+      fees_doubled: false,
+      gamers: [{
+        license: outgoing.license_number, firstname: outgoing.firstname, lastname: outgoing.lastname,
+        is_member: true, game_credits: 0, debt: 0, credit: 0, price: 3, index: 0,
+        validated: false, enabled: true, in_euro: false, photo_url$: null,
+        member_id: outgoing.id, my_birthday: null,
+      }],
+    } as Game;
+
+    (service as any).update_members_assets();
+    (service as any).applyGamePlayers({
+      ...service.game,
+      playersVersion: 2,
+      gamers: [{
+        ...service.game.gamers[0],
+        license: incoming.license_number,
+        firstname: incoming.firstname,
+        lastname: incoming.lastname,
+      }],
+    });
+    playBooks$.next([{
+      id: 'replacement-card',
+      licenses: [incoming.license_number],
+      initial_qty: 12,
+      stamps: Array(10).fill('2026-11-01'),
+      createdAt: '2026-10-09T11:00:45.442Z',
+      updatedAt: '2026-10-09T11:00:45.442Z',
+    }]);
+
+    expect(service.game.gamers[0].license).toBe(incoming.license_number);
+    expect(service.game.gamers[0].game_credits).toBe(2);
+  });
 });

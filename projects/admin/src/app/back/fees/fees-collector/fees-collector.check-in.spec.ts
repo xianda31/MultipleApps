@@ -1,4 +1,4 @@
-import { BehaviorSubject } from 'rxjs';
+import { BehaviorSubject, of } from 'rxjs';
 import { FEE_RATE, Game, Gamer, GameCheckIn, GameFeeConfiguration } from '../fees.interface';
 import { FeesCollectorService } from './fees-collector.service';
 import { FeesCollectorComponent } from './fees-collector.component';
@@ -25,11 +25,19 @@ describe('shared check-in cancellation', () => {
     db.readGameCheckIn.and.resolveTo(current);
     db.upsertGameCheckIn.and.callFake(async (input: GameCheckIn) => ({ ...input, updatedAt: '2026-11-15T08:01:00.000Z' }));
     const toast = jasmine.createSpyObj('ToastService', ['showWarning', 'showInfo', 'showError']);
+    const gameCardService = jasmine.createSpyObj('GameCardService', [
+      'refreshCards',
+      'check_solvencies',
+      'get_member_credit',
+    ]);
+    gameCardService.refreshCards.and.resolveTo();
+    gameCardService.check_solvencies.and.returnValue(of(new Map([[gamer.license, gamer.game_credits]])));
+    gameCardService.get_member_credit.and.returnValue(gamer.game_credits);
     const service = Object.create(FeesCollectorService.prototype) as FeesCollectorService;
     service.game = game;
     service._game$ = new BehaviorSubject(game);
     Object.assign(service, {
-      DBhandler: db, toastService: toast, tournament: { id: 1 },
+      DBhandler: db, toastService: toast, gameCardService, members: [], tournament: { id: 1 },
       sys_conf: {
         nfc_check_in_active: true,
         fee_rates: [
@@ -190,6 +198,27 @@ describe('shared check-in cancellation', () => {
     gamer.game_credits = 2;
     expect(await service.setGamerPayment(gamer, 'card')).toBeTrue();
     expect(db.upsertGameCheckIn).toHaveBeenCalledWith(jasmine.objectContaining({ mode: 'card' }), stamp);
+  });
+
+  it('refreshes card credits before an NFC check-in rejects insufficient credit', async () => {
+    const { service, gamer, db } = setup();
+    const cards = (service as any).gameCardService;
+    db.readGameCheckIn.and.resolveTo({
+      gameId: '2026_1', license: gamer.license, mode: 'unpointed',
+      source: 'manual', updatedBy: 'operator', updatedAt: stamp,
+    });
+    gamer.validated = false;
+    gamer.game_credits = 0;
+    cards.check_solvencies.and.returnValue(of(new Map([[gamer.license, 14]])));
+    cards.get_member_credit.and.returnValue(14);
+
+    expect(await service.checkInByNfc(gamer.license, undefined, 'lease-token')).toBeTrue();
+
+    expect(cards.refreshCards).toHaveBeenCalledOnceWith(true);
+    expect(gamer.game_credits).toBe(14);
+    expect(db.upsertGameCheckIn).toHaveBeenCalledWith(
+      jasmine.objectContaining({ mode: 'card', source: 'nfc' }), stamp, 'lease-token',
+    );
   });
 
   it('uses the system fee-rate preference instead of the legacy tournament preference, without changing check-ins', async () => {

@@ -4,6 +4,7 @@
     <button class="btn btn-outline-secondary" [disabled]="busy" (click)="refresh()">Actualiser</button>
   </div>
   @if (error && !errorInCard) { <div class="alert alert-danger" role="alert">{{ error }}</div> }
+  <p class="small text-muted" role="status">{{ lockDescription }}</p>
   @if (busy && !acquiring && !importing) { <p role="status">Opération en cours…</p> }
   @if (!loaded && !busy) { <p>Les données NFC ne sont pas disponibles. Vérifiez le déploiement du backend puis actualisez.</p> }
 
@@ -54,10 +55,17 @@
   <ng-template #unitCard>
     <section id="nfc-unit-card" class="card h-100">
       <div class="card-body">
-        <h3 class="h5">Carte unitaire : lire et identifier</h3>
+        <div class="d-flex align-items-center gap-2 mb-2">
+          <h3 class="h5 mb-0">Carte unitaire : lire et identifier</h3>
+          <app-nfc-reader-indicator [state]="readerState" [description]="readerDescription"></app-nfc-reader-indicator>
+        </div>
         <p>Lisez une carte pour identifier son titulaire ou enregistrer une nouvelle carte blanche ou nominative.</p>
-        <p>Lecteur : tablette avec ppBCSTO.</p>
-        <button class="btn btn-primary" [disabled]="busy || !loaded" (click)="readCard()">Lire une carte</button>
+        <button class="btn btn-primary" [disabled]="busy || !loaded || readerState !== 'connected' || lockStatus?.occupied !== false"
+          [title]="readerState !== 'connected' ? readerDescription : (lockStatus?.occupied !== false ? lockDescription : '')"
+          (click)="readCard()">Lire une carte</button>
+        @if (lockStatus?.occupied !== false) {
+          <p class="small text-muted mt-2 mb-0" role="status">{{ lockDescription }} La lecture sera disponible après libération du lecteur.</p>
+        }
         @if (error && errorInCard) { <div class="alert alert-danger mt-3" role="alert">{{ error }}</div> }
         @if (acquiring) {
           <span class="ms-2" role="status">Présentez une carte (30 secondes maximum).</span>

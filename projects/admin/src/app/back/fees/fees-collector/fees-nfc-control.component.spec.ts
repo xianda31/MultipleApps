@@ -5,12 +5,14 @@ import {
 } from '../../../common/services/member-nfc-card.service';
 import { MembersService } from '../../../common/services/members.service';
 import { TabletNfcBridgeService } from '../../../common/services/tablet-nfc-bridge.service';
+import { NfcLockBusyError, NfcLockService } from '../../../common/services/nfc-lock.service';
 import { ToastService } from '../../../common/services/toast.service';
 import { FEE_RATE, Game, Gamer } from '../fees.interface';
 import { FeesCollectorService } from './fees-collector.service';
 import { FeesNfcControlComponent } from './fees-nfc-control.component';
 
 describe('FeesNfcControlComponent', () => {
+  const token = 'b814482e-3c45-4df4-a3ef-b7a4ec0446e7';
   const uid = '04E50142E37384';
   const card: MemberNfcCard = {
     uid, licenseNumber: '00000001', status: 'ACTIVE', kind: 'WHITE', stockState: 'ASSIGNED',
@@ -57,10 +59,14 @@ describe('FeesNfcControlComponent', () => {
       return waitingForAbort(signal);
     });
     tablet.report.and.resolveTo();
+    tablet.reportRead.and.resolveTo();
     tablet.publishCollector.and.resolveTo();
-    const component = new FeesNfcControlComponent(bridge, members, fees, toast, tablet);
+    const lock = jasmine.createSpyObj<NfcLockService>('NfcLockService', ['acquire']);
+    const lease = { token, release: jasmine.createSpy('release').and.resolveTo() };
+    lock.acquire.and.resolveTo(lease);
+    const component = new FeesNfcControlComponent(bridge, members, fees, toast, tablet, lock);
     component.game = game;
-    return { component, bridge, members, fees, game, gamer, member, toast, tablet };
+    return { component, bridge, members, fees, game, gamer, member, toast, tablet, lock, lease };
   }
 
   it('waits for an in-flight NFC check-in before completing a mode change', fakeAsync(() => {
@@ -81,8 +87,42 @@ describe('FeesNfcControlComponent', () => {
     expect(component.sessionPending).toBeFalse();
   }));
 
+  it('does not open a tablet session when another activity owns the NFC lock', fakeAsync(() => {
+    const { component, lock, tablet } = setup();
+    tablet.status.and.resolveTo({
+      version: 'ppTPE', readerStatus: 'Ready', readerName: 'ACR1555U', message: 'Lecteur prêt',
+      capturing: true, sessionId: 'tablet-1',
+    });
+    lock.acquire.and.rejectWith(new NfcLockBusyError('Lecteur NFC occupé : Espace NFC.'));
+    const occupied = jasmine.createSpy('occupied');
+    component.lockBusy.subscribe(occupied);
+    void component.startSession();
+    flushMicrotasks();
+    expect(component.active).toBeFalse();
+    expect(occupied).toHaveBeenCalledOnceWith('Lecteur NFC occupé : Espace NFC.');
+    expect(component.recovering).toBeFalse();
+    expect(tablet.watch).not.toHaveBeenCalled();
+    tick(10_000);
+    expect(lock.acquire).toHaveBeenCalledTimes(1);
+    component.stopSession();
+    flushMicrotasks();
+  }));
+
+  it('does not display a stale confirmation when the guarded verdict is rejected', fakeAsync(() => {
+    const { component, tablet } = setup();
+    tablet.report.and.rejectWith(new Error('Verrou expiré'));
+    spyOn(console, 'error');
+    void component.startSession();
+    flushMicrotasks();
+    expect(component.highlightedPlayer).toBeNull();
+    expect(component.error).toContain('verdict');
+    expect(component.active).toBeFalse();
+    component.stopSession();
+    flushMicrotasks();
+  }));
+
   it('keeps diagnostics and a read-only test available with euro priority', async () => {
-    const { bridge, members, fees, game, toast, tablet } = setup();
+    const { bridge, members, fees, game, toast, tablet, lock } = setup();
     localStorage.setItem('fees-nfc-source', 'pc');
     Object.assign(fees, { sys_conf: { trace_mode: true } });
     await TestBed.configureTestingModule({
@@ -93,6 +133,7 @@ describe('FeesNfcControlComponent', () => {
         { provide: FeesCollectorService, useValue: fees },
         { provide: ToastService, useValue: toast },
         { provide: TabletNfcBridgeService, useValue: tablet },
+        { provide: NfcLockService, useValue: lock },
       ],
     }).compileComponents();
     const fixture = TestBed.createComponent(FeesNfcControlComponent);
@@ -100,8 +141,8 @@ describe('FeesNfcControlComponent', () => {
     fixture.componentRef.setInput('paymentPreference', 'euro');
     fixture.detectChanges();
     const root: HTMLElement = fixture.nativeElement;
-    expect(root.querySelector('.nfc-reader-indicator')?.textContent).toContain('Non vérifié');
-    expect(root.querySelector('.nfc-checkin-indicator')?.textContent).toContain('Arrêté');
+    expect(root.querySelector('.nfc-reader-indicator img')?.getAttribute('src')).toBe('/ACR1555.jpg');
+    expect(root.querySelector('.nfc-reader-indicator')?.getAttribute('aria-label')).toContain('Pointage');
     root.style.height = '80px';
     root.style.overflow = 'hidden';
     fixture.nativeElement.querySelector('button').click();
@@ -121,12 +162,8 @@ describe('FeesNfcControlComponent', () => {
     expect(panel.textContent).toContain('aucun pointage effectué');
     const readerButton = root.querySelector<HTMLButtonElement>('button.nfc-reader-indicator')!;
     expect(root.querySelectorAll('.nfc-reader-indicator').length).toBe(1);
-    expect(readerButton.textContent).toContain('Prêt');
-    expect(readerButton.textContent).not.toContain('Éveil non vérifié');
-    expect(readerButton.querySelector('.nfc-status-light.text-warning')).toBeNull();
-    expect(readerButton.querySelector('.nfc-status-light.text-success')).not.toBeNull();
+    expect(readerButton.querySelector('.nfc-reader-img.state-paused')).not.toBeNull();
     expect(readerButton.getAttribute('aria-label')).toContain('Vérifiez la lecture avec une carte');
-    expect(root.querySelector('.nfc-checkin-indicator')?.textContent).toContain('Arrêté');
     const activate = Array.from(panel.querySelectorAll('button')).find(button => button.textContent?.includes('Activer le pointage'));
     expect(activate?.disabled).toBeTrue();
     expect(bridge.get).not.toHaveBeenCalled();
@@ -138,7 +175,7 @@ describe('FeesNfcControlComponent', () => {
   });
 
   for (const [accepted, alreadyCheckedIn] of [[true, false], [true, true], [false, false]] as const) {
-    it(`separates reader status from pointage and resets feedback after three seconds (accepted: ${accepted}, already checked in: ${alreadyCheckedIn})`, fakeAsync(() => {
+    it(`separates reader status from pointage and resets feedback after five seconds (accepted: ${accepted}, already checked in: ${alreadyCheckedIn})`, fakeAsync(() => {
       const { component, bridge, fees, gamer, tablet } = setup();
       gamer.validated = alreadyCheckedIn;
       let resolveUid!: (value: string) => void;
@@ -172,7 +209,7 @@ describe('FeesNfcControlComponent', () => {
       if (accepted) expect(component.highlightedPlayer?.alreadyCheckedIn).toBe(alreadyCheckedIn);
       expect(component.reader).toBe(reader);
       expect(component.readerIndicatorColor).toBe('success');
-      tick(2999);
+      tick(4999);
       expect(component.checkInState).toBe(accepted ? 'accepted' : 'refused');
       tick(1);
       expect(component.checkInState).toBe('ready');
@@ -206,7 +243,7 @@ describe('FeesNfcControlComponent', () => {
     expect(component.highlightedPlayer).not.toBe(firstHighlight);
     tick(1000);
     expect(component.checkInState).toBe('accepted');
-    tick(2000);
+    tick(4000);
     expect(component.checkInState).toBe('ready');
     component.ngOnDestroy();
     flushMicrotasks();
@@ -214,7 +251,7 @@ describe('FeesNfcControlComponent', () => {
   }));
 
   it('renders the confirmed player in a fixed, non-interactive overlay', fakeAsync(() => {
-    const { bridge, members, fees, game, toast, tablet } = setup();
+    const { bridge, members, fees, game, toast, tablet, lock } = setup();
     TestBed.configureTestingModule({
       imports: [FeesNfcControlComponent],
       providers: [
@@ -223,6 +260,7 @@ describe('FeesNfcControlComponent', () => {
         { provide: FeesCollectorService, useValue: fees },
         { provide: ToastService, useValue: toast },
         { provide: TabletNfcBridgeService, useValue: tablet },
+        { provide: NfcLockService, useValue: lock },
       ],
     });
     const fixture = TestBed.createComponent(FeesNfcControlComponent);
@@ -256,6 +294,45 @@ describe('FeesNfcControlComponent', () => {
     expect(layer.querySelector('.confirmation')).toBeNull();
     fixture.destroy();
   }));
+
+  for (const reason of ['unknown card', 'rejected check-in']) {
+    it(`shows an anonymous refusal for a ${reason} until feedback expires`, fakeAsync(() => {
+      const { bridge, members, fees, game, toast, tablet, lock } = setup();
+      if (reason === 'unknown card') bridge.get.and.resolveTo(null);
+      else fees.checkInByNfc.and.resolveTo(false);
+      TestBed.configureTestingModule({
+        imports: [FeesNfcControlComponent],
+        providers: [
+          { provide: MemberNfcCardService, useValue: bridge },
+          { provide: MembersService, useValue: members },
+          { provide: FeesCollectorService, useValue: fees },
+          { provide: ToastService, useValue: toast },
+          { provide: TabletNfcBridgeService, useValue: tablet },
+          { provide: NfcLockService, useValue: lock },
+        ],
+      });
+      const fixture = TestBed.createComponent(FeesNfcControlComponent);
+      fixture.componentInstance.game = game;
+      fixture.detectChanges();
+      void fixture.componentInstance.startSession();
+      flushMicrotasks();
+      fixture.detectChanges();
+      const refusal = fixture.nativeElement.querySelector('.confirmation--refused') as HTMLElement;
+      expect(refusal.textContent).toContain('Pointage non confirmé');
+      expect(refusal.textContent).toContain("Présentez-vous à l'accueil");
+      expect(refusal.textContent).not.toContain(uid);
+      expect(refusal.textContent).not.toContain('Jean');
+      tick(4999);
+      fixture.detectChanges();
+      expect(fixture.nativeElement.querySelector('.confirmation--refused')).not.toBeNull();
+      tick(1);
+      fixture.detectChanges();
+      expect(fixture.nativeElement.querySelector('.confirmation--refused')).toBeNull();
+      fixture.componentInstance.stopSession();
+      flushMicrotasks();
+      fixture.destroy();
+    }));
+  }
 
   it('does not infer reader sleep or disconnection from a read test timeout', fakeAsync(() => {
     const { component, bridge, fees, tablet } = setup();
@@ -301,7 +378,7 @@ describe('FeesNfcControlComponent', () => {
     void component.startSession();
     flushMicrotasks();
     expect(component.active).toBeTrue();
-    expect(fees.checkInByNfc).toHaveBeenCalledOnceWith('00000001', jasmine.any(AbortSignal));
+    expect(fees.checkInByNfc).toHaveBeenCalledOnceWith('00000001', jasmine.any(AbortSignal), token);
     expect(component.lastReading?.accepted).toBeTrue();
     expect(checkedIn).toHaveBeenCalledTimes(1);
     expect(tablet.acquire).toHaveBeenCalledTimes(2);
@@ -318,16 +395,16 @@ describe('FeesNfcControlComponent', () => {
       void component.startSession();
       flushMicrotasks();
       expect(tablet.status).toHaveBeenCalled();
-      expect(tablet.watch).toHaveBeenCalledOnceWith('tablet-1');
-      expect(tablet.publishCollector).toHaveBeenCalledWith('tablet-1', 'active', 'Tournoi test');
-      expect(fees.checkInByNfc).toHaveBeenCalledOnceWith('00000001', jasmine.any(AbortSignal));
+      expect(tablet.watch).toHaveBeenCalledOnceWith('tablet-1', token);
+      expect(tablet.publishCollector).toHaveBeenCalledWith('tablet-1', token, 'active', 'Tournoi test');
+      expect(fees.checkInByNfc).toHaveBeenCalledOnceWith('00000001', jasmine.any(AbortSignal), token);
       expect(tablet.report).toHaveBeenCalledOnceWith(true, 'Jean Exemple : pointage carte confirmé.');
       tick(15_000);
       expect(tablet.publishCollector).toHaveBeenCalledTimes(2);
       component.stopSession();
       flushMicrotasks();
       expect(tablet.unwatch).toHaveBeenCalled();
-      expect(tablet.publishCollector).toHaveBeenCalledWith('tablet-1', 'paused', 'Tournoi test', 'Pointage NFC suspendu.');
+      expect(tablet.publishCollector).toHaveBeenCalledWith('tablet-1', token, 'paused', 'Tournoi test', 'Pointage NFC suspendu.');
       tick(15_000);
       expect(tablet.publishCollector).toHaveBeenCalledTimes(3);
     }));
@@ -362,7 +439,7 @@ describe('FeesNfcControlComponent', () => {
       expect(component.active).toBeFalse();
       expect(component.error).toContain('ACR1555U introuvable');
       expect(tablet.publishCollector).toHaveBeenCalledWith(
-        'tablet-1', 'stopped', 'Tournoi test', 'Pointage NFC arrêté : ACR1555U introuvable');
+        'tablet-1', token, 'stopped', 'Tournoi test', 'Pointage NFC arrêté : ACR1555U introuvable');
       component.stopSession();
     }));
 
@@ -435,7 +512,7 @@ describe('FeesNfcControlComponent', () => {
     flushMicrotasks();
     expect(component.panelOpen).toBeFalse();
     expect(component.active).toBeTrue();
-    expect(fees.checkInByNfc).toHaveBeenCalledOnceWith('00000001', jasmine.any(AbortSignal));
+    expect(fees.checkInByNfc).toHaveBeenCalledOnceWith('00000001', jasmine.any(AbortSignal), token);
     component.stopSession();
     flushMicrotasks();
   }));
@@ -446,7 +523,7 @@ describe('FeesNfcControlComponent', () => {
     component.ngOnChanges();
     flushMicrotasks();
     expect(component.active).toBeTrue();
-    expect(tablet.watch).toHaveBeenCalledOnceWith('tablet-1');
+    expect(tablet.watch).toHaveBeenCalledOnceWith('tablet-1', token);
     component.stopSession();
     flushMicrotasks();
     localStorage.removeItem('fees-nfc-source');

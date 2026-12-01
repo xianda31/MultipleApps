@@ -128,10 +128,9 @@ describe('FeesCollectorComponent player cards', () => {
     const nfcSale = (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>('.quick-sale-btn')!;
     expect(nfcSale.disabled).toBeFalse();
     expect(nfcSale.querySelector('.bi-cart-fill')).not.toBeNull();
-    const headerSuspend = fixture.nativeElement.querySelector('.fees-collector-header button.btn-outline-warning') as HTMLButtonElement;
+    const headerSuspend = fixture.nativeElement.querySelector('.fees-collector-header button.btn-outline-warning') as HTMLButtonElement | null;
     const footerSuspend = fixture.nativeElement.querySelector('.fees-collector-footer button.btn-outline-warning') as HTMLButtonElement;
-    expect(headerSuspend.textContent).toContain('Suspendre le pointage');
-    expect(headerSuspend.disabled).toBeFalse();
+    expect(headerSuspend).toBeNull();
     expect(footerSuspend.parentElement!.querySelectorAll('button').length).toBe(1);
     expect(getComputedStyle(footerSuspend.closest('.fees-collector-footer')!).position).toBe('sticky');
     expect(getComputedStyle(footerSuspend.parentElement!).display).not.toBe('none');
@@ -242,7 +241,11 @@ describe('FeesCollectorComponent player cards', () => {
     const tpeImage = fixture.nativeElement.querySelector('app-tpe-reader-indicator img') as HTMLImageElement;
     expect(tpeImage.classList.contains('state-disconnected')).toBeTrue();
     expect(tpeImage.alt).toBe('TPE hors ligne');
+    expect(panel.querySelector('.quick-sale-panel-header app-tpe-reader-indicator')).not.toBeNull();
+    expect(panel.textContent).not.toContain('TPE indisponible');
     expect(panel.querySelectorAll('input[name="quickSalePayment"]').length).toBe(5);
+    const tpeRadio = panel.querySelector<HTMLInputElement>('#quickSaleCard')!;
+    expect(tpeRadio.disabled).toBeTrue();
     const paymentLabels = Array.from(panel.querySelectorAll<HTMLLabelElement>('.quick-sale-payment-option'));
     expect(paymentLabels.every(label => label.textContent!.trim() === '')).toBeTrue();
     expect(paymentLabels.every(label => label.getBoundingClientRect().top === paymentLabels[0].getBoundingClientRect().top)).toBeTrue();
@@ -252,15 +255,18 @@ describe('FeesCollectorComponent player cards', () => {
     paymentLabels[0].dispatchEvent(new Event('mouseleave'));
     fixture.detectChanges();
     expect(panel.querySelector('#quickSaleCredit + label .bi-journal-bookmark')).not.toBeNull();
-    panel.querySelector<HTMLInputElement>('#quickSaleCard')!.click();
+    tpeRadio.click();
     fixture.detectChanges();
-    expect(fixture.componentInstance.quickSaleForm!.mode).toBe(PaymentMode.CARD);
-    expect(validate.disabled).toBeTrue();
+    expect(fixture.componentInstance.quickSaleForm!.mode).toBe(PaymentMode.CREDIT);
     fixture.componentInstance.tpeReaderConnected = true;
     fixture.componentInstance.stripeTerminal.sharedRequest$.next(null);
     fixture.detectChanges();
     expect(tpeImage.classList.contains('state-connected')).toBeTrue();
     expect(fixture.nativeElement.querySelector('app-shared-tpe-status').textContent).not.toContain('TPE disponible');
+    expect(tpeRadio.disabled).toBeFalse();
+    tpeRadio.click();
+    fixture.detectChanges();
+    expect(fixture.componentInstance.quickSaleForm!.mode).toBe(PaymentMode.CARD);
     expect(validate.disabled).toBeFalse();
     fixture.componentInstance.stripeTerminal.sharedRequest$.next({
       id: 'shared-tpe-v1', reservationId: 'other', origin: 'shop', status: 'processing', paymentIntentId: 'pi_test',
@@ -271,7 +277,9 @@ describe('FeesCollectorComponent player cards', () => {
     fixture.detectChanges();
     expect(validate.disabled).toBeFalse();
     fixture.componentInstance.stripeTerminal.sharedRequest$.next(undefined);
-    panel.querySelector<HTMLInputElement>('#quickSaleCard')!.click();
+    fixture.detectChanges();
+    expect(tpeRadio.disabled).toBeTrue();
+    fixture.componentInstance.quickSaleForm!.mode = PaymentMode.CARD;
     fixture.detectChanges();
     expect(validate.disabled).toBeTrue();
     fixture.componentInstance.stripeTerminal.sharedRequest$.next(null);
@@ -407,7 +415,7 @@ describe('FeesCollectorComponent player cards', () => {
     fixture.destroy();
   });
 
-  it('only confirms successful manual payments and replaces the previous confirmation for three seconds', fakeAsync(() => {
+  it('only confirms successful manual payments and replaces the previous confirmation for five seconds', fakeAsync(() => {
     const gamer = { license: '1', firstname: 'Jean', lastname: 'TEST' } as Gamer;
     const other = { ...gamer, license: '2', firstname: 'Anne' };
     const fees = jasmine.createSpyObj('FeesCollectorService', ['setGamerPayment', 'cancelGamerCheckIn']);
@@ -431,7 +439,7 @@ describe('FeesCollectorComponent player cards', () => {
     expect(component.manualCheckInConfirmation?.gamer).toBe(other);
     tick(1000);
     expect(component.manualCheckInConfirmation?.gamer).toBe(other);
-    tick(2000);
+    tick(4000);
     expect(component.manualCheckInConfirmation).toBeNull();
     fees.setGamerPayment.and.resolveTo(true);
     void component.setGamerPayment(gamer, 'card');
@@ -445,7 +453,7 @@ describe('FeesCollectorComponent player cards', () => {
     resolveOther(true);
     flushMicrotasks();
     expect(component.manualCheckInConfirmation?.gamer).toBe(other);
-    tick(3000);
+    tick(5000);
     fees.setGamerPayment.and.resolveTo(false);
     void component.setGamerPayment(gamer, 'card');
     flushMicrotasks();
@@ -458,7 +466,9 @@ describe('FeesCollectorComponent player cards', () => {
     void component.setGamerPayment(gamer, 'card');
     flushMicrotasks();
     expect(component.manualCheckInConfirmation?.gamer).toBe(gamer);
-    tick(3000);
+    tick(4999);
+    expect(component.manualCheckInConfirmation?.gamer).toBe(gamer);
+    tick(1);
     expect(component.manualCheckInConfirmation).toBeNull();
   }));
 
@@ -834,6 +844,26 @@ describe('FeesCollectorComponent player cards', () => {
       await switching;
       expect(component.operationalMode).toBe('classic');
       expect(JSON.parse(sessionStorage.getItem('fees-collector.operational-session')!).mode).toBe('classic');
+    } finally {
+      if (previous === null) sessionStorage.removeItem('fees-collector.operational-session');
+      else sessionStorage.setItem('fees-collector.operational-session', previous);
+    }
+  });
+
+  it('returns to manual mode and explains when another activity owns NFC', () => {
+    const component = Object.create(FeesCollectorComponent.prototype) as FeesCollectorComponent;
+    const toast = jasmine.createSpyObj('ToastService', ['showWarning']);
+    Object.assign(component, {
+      operationalMode: 'nfc', selected_tournament: { id: 987 }, toastService: toast,
+    });
+    const previous = sessionStorage.getItem('fees-collector.operational-session');
+    try {
+      component.onNfcLockBusy('Lecteur NFC occupé : Tournoi.');
+      expect(component.operationalMode).toBe('classic');
+      expect(JSON.parse(sessionStorage.getItem('fees-collector.operational-session')!).mode).toBe('classic');
+      expect(toast.showWarning).toHaveBeenCalledOnceWith(
+        'Pointage NFC', 'Lecteur NFC occupé : Tournoi. Ce poste reste en mode Manuel.', true,
+      );
     } finally {
       if (previous === null) sessionStorage.removeItem('fees-collector.operational-session');
       else sessionStorage.setItem('fees-collector.operational-session', previous);

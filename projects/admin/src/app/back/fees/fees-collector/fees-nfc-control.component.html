@@ -1,18 +1,13 @@
 <div ngbDropdown class="d-inline-flex flex-wrap align-items-center gap-2" container="body"
   placement="bottom-end" autoClose="outside" (openChange)="panelOpened($event)">
-  <button type="button" class="btn btn-sm btn-outline-secondary nfc-indicator nfc-reader-indicator" ngbDropdownToggle
-    [attr.aria-label]="'Commandes de la badgeuse NFC : ' + readerIndicatorMessage"
+  <button type="button" class="nfc-indicator nfc-reader-indicator" ngbDropdownToggle
+    [attr.aria-label]="'Commandes de la badgeuse NFC : ' + compactIndicatorDescription"
     container="body" [disableTooltip]="panelOpen"
-    [ngbTooltip]="readerIndicatorMessage">
-    <i class="bi bi-broadcast-pin" aria-hidden="true"></i>
-    <span [class]="'nfc-status-light text-' + readerIndicatorColor" aria-hidden="true"></span>
-    <span class="text-start" role="status">NFC : {{ readerIndicatorLabel }}</span>
+    [ngbTooltip]="compactIndicatorDescription">
+    <app-nfc-reader-indicator [state]="compactIndicatorState"
+      [description]="compactIndicatorDescription"></app-nfc-reader-indicator>
+    <span class="visually-hidden" role="status">{{ compactIndicatorDescription }}</span>
   </button>
-  <span class="nfc-indicator nfc-checkin-indicator border rounded" role="status"
-    container="body" [ngbTooltip]="checkInIndicatorMessage">
-    <span [class]="'nfc-status-light text-' + checkInIndicatorColor" aria-hidden="true"></span>
-    <span>Pointage : {{ checkInIndicatorLabel }}</span>
-  </span>
   <div ngbDropdownMenu class="nfc-panel p-3">
     <section aria-label="Contrôle de la badgeuse NFC">
       <h6>Badgeuse NFC</h6>
@@ -67,4 +62,5 @@
     </section>
   </div>
 </div>
-<app-fees-check-in-confirmation [feedback]="highlightedPlayer"></app-fees-check-in-confirmation>
+<app-fees-check-in-confirmation [feedback]="highlightedPlayer"
+  [refused]="checkInState === 'refused'"></app-fees-check-in-confirmation>

@@ -6,6 +6,8 @@ import {
 } from '@aws-sdk/lib-dynamodb';
 import { nfcChangeSchema, nfcCommitSchema, type NfcChange } from '../../../projects/common/nfc-contract';
 import type { Schema } from '../../data/resource';
+import { z } from 'zod';
+import { lockCondition } from '../nfc-lock/handler';
 
 export const client = DynamoDBDocumentClient.from(new DynamoDBClient({}), {
   marshallOptions: { removeUndefinedValues: true },
@@ -24,7 +26,7 @@ function key(change: NfcChange): Record<string, string> {
   return { id: change.record.id };
 }
 
-export async function commitNfc(input: unknown, actor: string) {
+export async function commitNfc(input: unknown, actor: string, token: string) {
   const { changes, action, cardChecks } = nfcCommitSchema.parse(input);
   const writes: NonNullable<TransactWriteCommandInput['TransactItems']> = [];
   const activeLicenses = new Set<string>();
@@ -209,6 +211,7 @@ export async function commitNfc(input: unknown, actor: string) {
       } });
     }
   }
+  writes.push({ ConditionCheck: lockCondition(token, actor, 'workspace') });
   await client.send(new TransactWriteCommand({ TransactItems: writes }));
   return saved;
 }
@@ -223,7 +226,8 @@ export const handler: Schema['manageNfc']['functionHandler'] = async event => {
     }
     const input: unknown = typeof event.arguments.input === 'string'
       ? JSON.parse(event.arguments.input) : event.arguments.input;
-    return JSON.stringify(await commitNfc(input, identity.sub));
+    const { lockToken } = z.object({ lockToken: z.string().uuid() }).parse(input);
+    return JSON.stringify(await commitNfc(input, identity.sub, lockToken));
   } catch (error) {
     console.error('[NFC persistence]', error instanceof Error ? error.name : 'UnknownError');
     if (error instanceof Error && error.name === 'TransactionCanceledException') {

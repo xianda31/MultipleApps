@@ -1,9 +1,10 @@
 import { CommonModule } from '@angular/common';
-import { Component, OnDestroy, OnInit } from '@angular/core';
+import { Component, NgZone, OnDestroy, OnInit } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute } from '@angular/router';
-import { firstValueFrom, Subscription } from 'rxjs';
+import { catchError, defer, exhaustMap, finalize, firstValueFrom, from, interval, map, merge, of, Subscription, timeout, TimeoutError } from 'rxjs';
 import { TabletNfcBridgeService } from '../../common/services/tablet-nfc-bridge.service';
+import { NfcLockService, type NfcLockStatus } from '../../common/services/nfc-lock.service';
 import { ToastService } from '../../common/services/toast.service';
 import { NfcWorkspaceService } from '../../common/services/nfc-workspace.service';
 import {
@@ -15,11 +16,12 @@ import { cardLabel } from './nfc-labels';
 import { csvReport, readImportFile } from './nfc-import';
 import { MembersService } from '../../common/services/members.service';
 import { MemberSettingsService } from '../../common/services/member-settings.service';
+import { NfcReaderIndicatorComponent, type NfcIndicatorState } from './nfc-reader-indicator.component';
 
 @Component({
   selector: 'app-nfc-workspace',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, NfcReaderIndicatorComponent],
   templateUrl: './nfc-workspace.component.html',
 })
 export class NfcWorkspaceComponent implements OnInit, OnDestroy {
@@ -43,8 +45,14 @@ export class NfcWorkspaceComponent implements OnInit, OnDestroy {
   fileRows: ImportRow[] = [];
   checks: ImportCheck[] = [];
   reportBatch: ImportBatch | null = null;
+  readerState: NfcIndicatorState = 'checking';
+  readerDescription = 'Vérification du lecteur NFC ACR1555U…';
+  lockStatus: NfcLockStatus | null = null;
+  lockDescription = 'Vérification de la disponibilité NFC…';
   private abort?: AbortController;
   private routeSubscription?: Subscription;
+  private readerSubscription?: Subscription;
+  private lockSubscription?: Subscription;
   private destroyed = false;
 
   constructor(
@@ -54,9 +62,54 @@ export class NfcWorkspaceComponent implements OnInit, OnDestroy {
     private readonly memberSettings: MemberSettingsService,
     private readonly tablet: TabletNfcBridgeService,
     private readonly toast: ToastService,
+    private readonly zone: NgZone,
+    private readonly lock: NfcLockService,
   ) {}
 
   ngOnInit(): void {
+    this.zone.runOutsideAngular(() => {
+      this.readerSubscription = merge(of(0), interval(5_000)).pipe(
+        exhaustMap(() => {
+          const abort = new AbortController();
+          return defer(() => from(this.tablet.status(abort.signal))).pipe(
+            timeout(5_000),
+            map(reader => {
+              const state: NfcIndicatorState = reader.readerStatus === 'Starting' ? 'checking'
+                : reader.hardwareProbe?.state === 'Responsive' ? 'connected' : 'disconnected';
+              const description = reader.hardwareProbe?.message || reader.message || 'État du lecteur NFC non vérifié.';
+              return { state, description };
+            }),
+            catchError(error => {
+              console.warn('[Espace NFC] État du lecteur indisponible', error);
+              return of({
+                state: 'disconnected' as NfcIndicatorState,
+                description: error instanceof TimeoutError ? 'Vérification du lecteur NFC expirée.'
+                  : error instanceof Error ? error.message : 'État du lecteur NFC indisponible.',
+              });
+            }),
+            finalize(() => abort.abort()),
+          );
+        }),
+      ).subscribe(({ state, description }) => {
+        this.zone.run(() => {
+          this.readerState = state;
+          this.readerDescription = description;
+        });
+      });
+      this.lockSubscription = merge(of(0), interval(5_000)).pipe(
+        exhaustMap(() => defer(() => from(this.lock.status())).pipe(
+          catchError(error => {
+            console.warn('[Espace NFC] État du verrou indisponible', error);
+            return of(null);
+          }),
+        )),
+      ).subscribe(status => this.zone.run(() => {
+        this.lockStatus = status;
+        this.lockDescription = !status ? 'Disponibilité NFC non vérifiée.'
+          : status.occupied ? `NFC occupé : ${status.label || (status.kind === 'checkin' ? 'Pointage' : 'Espace NFC')}.`
+            : 'NFC disponible.';
+      }));
+    });
     this.routeSubscription = this.route.queryParamMap.subscribe(params => {
       this.license = params.get('license') ?? '';
       this.query = this.license;
@@ -70,6 +123,8 @@ export class NfcWorkspaceComponent implements OnInit, OnDestroy {
     this.stopImport = true;
     this.abort?.abort();
     this.routeSubscription?.unsubscribe();
+    this.readerSubscription?.unsubscribe();
+    this.lockSubscription?.unsubscribe();
   }
 
   get selectedCard(): NfcCard | undefined { return this.data.cards.find(card => card.uid === this.selectedUid); }
@@ -182,8 +237,9 @@ export class NfcWorkspaceComponent implements OnInit, OnDestroy {
     this.abort = abort;
     const timeout = window.setTimeout(() => abort.abort('timeout'), 35000);
     await this.run(async () => {
-      const uid = await this.tablet.readOnce(abort.signal, 'Espace NFC — identification d’une carte',
-        'Carte lue par l’espace NFC : aucun pointage.');
+      const uid = await this.withLease('Identification d’une carte', token =>
+        this.tablet.readOnce(abort.signal, 'Espace NFC — identification d’une carte',
+          'Carte lue par l’espace NFC : aucun pointage.', token), abort);
       if (abort.signal.aborted || this.destroyed) return;
       await this.load();
       this.selectedUid = uid;
@@ -216,7 +272,8 @@ export class NfcWorkspaceComponent implements OnInit, OnDestroy {
     };
     if (!window.confirm(`${description[action]} (${this.selectedUid}) ?`)) return;
     await this.run(async () => {
-      await this.service.card(action, this.selectedUid, this.data, this.license);
+      await this.withLease('Modification de carte', token =>
+        this.service.card(action, this.selectedUid, this.data, this.license, token));
       await this.load();
       this.history = await this.service.history(`card:${this.selectedUid}`);
       const message = action === 'ASSIGN' ? 'Attribution de la carte enregistrée.'
@@ -262,29 +319,33 @@ export class NfcWorkspaceComponent implements OnInit, OnDestroy {
       : '';
     if (!window.confirm(`Importer ${summary.create} ${cards} du fichier ${this.filename} ?${skipped}`)) return;
     await this.run(async () => {
-      this.reportBatch = await this.service.createBatch(this.filename, this.fileRows);
-      await this.processImport(this.reportBatch);
+      await this.withLease('Import de cartes', async token => {
+        this.reportBatch = await this.service.createBatch(this.filename, this.fileRows, token);
+        await this.processImport(this.reportBatch, token);
+      });
     });
   }
 
   async resumeImport(batch: ImportBatch): Promise<void> {
     if (this.busy) return;
     await this.run(async () => {
-      await this.load();
-      const fresh = this.data.batches.find(candidate => candidate.id === batch.id);
-      if (!fresh) throw new Error('Lot introuvable.');
-      await this.processImport(fresh);
+      await this.withLease('Import de cartes', async token => {
+        await this.load();
+        const fresh = this.data.batches.find(candidate => candidate.id === batch.id);
+        if (!fresh) throw new Error('Lot introuvable.');
+        await this.processImport(fresh, token);
+      });
     });
   }
 
-  private async processImport(batch: ImportBatch): Promise<void> {
+  private async processImport(batch: ImportBatch, token: string): Promise<void> {
     this.importing = true;
     this.stopImport = false;
     this.reportBatch = batch;
     try {
       await this.load();
       while (this.reportBatch.cursor < this.reportBatch.rows.length && !this.stopImport && !this.destroyed) {
-        this.reportBatch = await this.service.importNext(this.reportBatch, this.data);
+        this.reportBatch = await this.service.importNext(this.reportBatch, this.data, token);
         const result = this.reportBatch.results[this.reportBatch.cursor - 1];
         if (result.outcome === 'CREATE') {
           // Reload after writes so subsequent checks include cards created by this import.
@@ -331,5 +392,25 @@ export class NfcWorkspaceComponent implements OnInit, OnDestroy {
           : error instanceof Error ? error.message : 'Opération NFC impossible.';
       }
     } finally { this.busy = false; }
+  }
+
+  private async withLease<T>(label: string, operation: (token: string) => Promise<T>, abort?: AbortController): Promise<T> {
+    let lost: Error | undefined;
+    const lease = await this.lock.acquire('workspace', label, error => {
+      lost = error;
+      this.stopImport = true;
+      abort?.abort('lock-lost');
+    });
+    try {
+      if (this.destroyed || abort?.signal.aborted) throw new Error('Opération NFC annulée.');
+      const result = await operation(lease.token);
+      if (lost) throw lost;
+      return result;
+    } catch (error) {
+      if (lost) throw new Error(`Liaison NFC interrompue : ${lost.message}`);
+      throw error;
+    } finally {
+      await lease.release();
+    }
   }
 }

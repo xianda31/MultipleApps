@@ -4,6 +4,7 @@
     <span [class.account-actions__test]="mode === 'test'">
       {{ mode === 'production' ? 'Production · paiements réels' : 'Test · aucun paiement réel' }}
     </span>
+    <span class="account-actions__version">v{{ appVersion }}</span>
     <button class="btn btn-outline-light btn-sm" type="button" [disabled]="!canSignOut" (click)="onSignOut()">
       Déconnexion
     </button>
@@ -83,7 +84,6 @@
     <div class="spinner-border text-warning mb-3" style="width:2.5rem;height:2.5rem;"></div>
     <h5 class="text-warning">Recherche du lecteur…</h5>
     <p class="text-muted small">Bluetooth en cours (30 s)</p>
-    <p style="font-size:0.6rem;color:#aaa;margin-top:8px;">v{{ appVersion }}</p>
     @if (tokenError) {
       <p class="text-danger small mt-2">{{ tokenError }}</p>
     }
@@ -111,14 +111,24 @@
 
   <!-- Connecté — en attente d'une vente -->
   @if (state === 'connected') {
-  <div class="state-card connected-card">
-    <i class="bi bi-credit-card-2-front-fill text-success display-3 mb-3"></i>
-    <h5 class="text-success mb-1">Prêt à encaisser</h5>
-    <p class="reader-label">{{ readerLabel }}</p>
-    <p style="font-size:0.6rem;color:#aaa;margin-top:4px;">v{{ appVersion }}</p>
-    <div class="status-badge mt-3">
-      <i class="bi bi-broadcast-pin me-1"></i> En attente d'une vente PC
+  <div class="nfc-diagnostic device-card" aria-live="polite">
+    <div class="nfc-diagnostic__heading">
+      <i class="bi bi-credit-card-2-front-fill" aria-hidden="true"></i>
+      <strong>Terminal TPE</strong>
+      <span class="nfc-diagnostic__light" role="status">
+        <span class="mirror-light__dot mirror-light__dot--success" aria-hidden="true"></span>
+        Prêt
+      </span>
     </div>
+    <p class="nfc-diagnostic__message">Prêt à encaisser<span *ngIf="readerLabel"> : {{ readerLabel }}</span></p>
+    <p class="nfc-diagnostic__message">
+      @if (tpeBattery; as battery) {
+      Batterie : {{ battery.level }} %{{ battery.charging ? ' · en charge' : '' }}
+      } @else {
+      Batterie : en attente
+      }
+    </p>
+    <p class="nfc-diagnostic__message">En attente d'une vente PC</p>
   </div>
   }
 
@@ -152,43 +162,15 @@
 <section class="pane pane--nfc" aria-label="Badgeuse NFC">
 
   @if (acrState().status !== 'unsupported') {
-  <div class="checkin-card" aria-live="polite">
-    <h6 class="checkin-card__heading">
-      <i class="bi bi-broadcast-pin me-1" aria-hidden="true"></i> Liaison admin ↔ ppBCSTO
-    </h6>
-    <p class="checkin-card__message">{{ relayActivity() }}</p>
-    <div class="mirror-light" role="status">
-      <span [class]="'mirror-light__dot mirror-light__dot--' + relayLight().color" aria-hidden="true"></span>
-      <span>Liaison : {{ relayLight().label }}</span>
-    </div>
-    @if (relayCollector().message && relayCollector().status !== 'active') {
-    <p class="checkin-card__message checkin-card__message--muted">{{ relayCollector().message }}</p>
-    }
-    @if (relayLastReading(); as reading) {
-    <div class="checkin-card__last" [class.checkin-card__last--accepted]="reading.result === 'accepted'"
-      [class.checkin-card__last--refused]="reading.result === 'refused'">
-      <small>{{ reading.at | date:'HH:mm:ss' }} — {{ reading.uid }}</small>
-      <div>{{ reading.message }}</div>
-    </div>
-    }
-    <div class="checkin-card__buzzer">
-      <div class="form-check form-switch mb-0">
-        <input class="form-check-input" type="checkbox" role="switch" id="acr-buzzer"
-          [checked]="buzzerEnabled()" (change)="onBuzzerToggle($any($event.target).checked)">
-        <label class="form-check-label" for="acr-buzzer">Bip du lecteur selon le verdict</label>
-      </div>
-    </div>
-  </div>
-  }
-
-  @if (acrState().status !== 'unsupported') {
   <ng-container *ngTemplateOutlet="readerDiagnostic; context: {
     title: 'Lecteur ACR1555U',
     state: acrState(),
     light: readerLight(),
     scans: acrScans(),
     error: acrReadError(),
-    canRetry: ['permission', 'error', 'stopped'].includes(acrState().status)
+    battery: acrBattery(),
+    canRetry: ['permission', 'error', 'stopped'].includes(acrState().status),
+    relay: true
   }"></ng-container>
   }
 
@@ -207,8 +189,8 @@
 </div>
 
   <ng-template #readerDiagnostic let-title="title" let-state="state" let-scans="scans" let-error="error"
-    let-canRetry="canRetry" let-light="light">
-  <aside class="nfc-diagnostic" aria-live="polite">
+    let-canRetry="canRetry" let-light="light" let-battery="battery" let-relay="relay">
+  <aside class="nfc-diagnostic device-card" aria-live="polite">
     <div class="nfc-diagnostic__heading">
       <i class="bi bi-wifi" aria-hidden="true"></i>
       <strong>{{ title }}</strong>
@@ -225,6 +207,13 @@
       }
     </div>
     <p class="nfc-diagnostic__message">{{ state.message }}</p>
+    @if (battery?.level !== null && battery?.level !== undefined) {
+    <p class="nfc-diagnostic__message">Batterie : {{ battery.level }} % (mesurée à {{ battery.measuredAt | date:'HH:mm' }})</p>
+    } @else if (battery?.error) {
+    <p class="nfc-diagnostic__error">{{ battery.error }}</p>
+    } @else if (battery) {
+    <p class="nfc-diagnostic__message">Batterie : en attente</p>
+    }
     @if (error) {
     <p class="nfc-diagnostic__error">{{ error }}</p>
     }
@@ -232,6 +221,22 @@
     <button class="btn btn-outline-light btn-sm mt-2" (click)="onAcrRetry()">
       <i class="bi bi-arrow-clockwise me-1"></i> Réessayer
     </button>
+    }
+    @if (relay) {
+    <details class="nfc-diagnostic__relay"
+      [open]="relayCollector().status === 'active' || !!relayCollector().message || relayLight().color === 'danger' || relayLight().color === 'warning'">
+      <summary>Liaison admin : {{ relayLight().label }} · {{ relayActivity() }}</summary>
+      @if (relayCollector().message && relayCollector().status !== 'active') {
+      <p class="nfc-diagnostic__message">{{ relayCollector().message }}</p>
+      }
+      @if (relayLastReading(); as reading) {
+      <div class="checkin-card__last" [class.checkin-card__last--accepted]="reading.result === 'accepted'"
+        [class.checkin-card__last--refused]="reading.result === 'refused'">
+        <small>{{ reading.at | date:'HH:mm:ss' }} — {{ reading.uid }}</small>
+        <div>{{ reading.message }}</div>
+      </div>
+      }
+    </details>
     }
     @if (scans.length > 0) {
     <div class="nfc-diagnostic__last-scan">
@@ -242,12 +247,5 @@
     }
   </aside>
   </ng-template>
-
-  <!-- Version -->
-  @if (state !== 'checking-auth' && state !== 'login') {
-  <div class="footer-actions">
-    <span class="text-muted" style="font-size:0.6rem;">v{{ appVersion }}</span>
-  </div>
-  }
 
 </div>

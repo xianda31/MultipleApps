@@ -30,6 +30,11 @@ $accent: #6ea8fe;
   color: #ffc107;
 }
 
+.account-actions__version {
+  color: rgba(255, 255, 255, 0.5);
+  font-size: 0.7rem;
+}
+
 .state-card {
   display: flex;
   flex-direction: column;
@@ -75,23 +80,6 @@ $accent: #6ea8fe;
       box-shadow: 0 0 0 0.2rem rgba($accent, 0.25);
     }
   }
-}
-
-// ── Connecté ───────────────────────────────────────────────
-
-.reader-label {
-  font-size: 0.9rem;
-  color: rgba(255, 255, 255, 0.5);
-  margin: 0;
-}
-
-.status-badge {
-  font-size: 0.8rem;
-  padding: 0.4rem 1rem;
-  border-radius: 2rem;
-  background: rgba(25, 135, 84, 0.15);
-  border: 1px solid rgba(25, 135, 84, 0.4);
-  color: #75b798;
 }
 
 // ── Traitement ────────────────────────────────────────────
@@ -153,33 +141,7 @@ $accent: #6ea8fe;
 
 // ── Liaison NFC ────────────────────────────────────────────
 
-.checkin-card {
-  display: flex;
-  flex-direction: column;
-  gap: 0.6rem;
-  width: 100%;
-  padding: 1.25rem;
-  color: rgba(255, 255, 255, 0.85);
-  background: $card-bg;
-  border: 1px solid $card-border;
-  border-radius: 1.25rem;
-}
-
-.checkin-card__heading {
-  margin: 0;
-  font-size: 0.8rem;
-  color: rgba(255, 255, 255, 0.5);
-}
-
 // Couleurs alignées sur les voyants Bootstrap de fees-collector.
-.mirror-light {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  font-size: 1.15rem;
-  font-weight: 600;
-}
-
 .mirror-light__dot {
   flex: 0 0 1.5rem;
   width: 1.5rem;
@@ -196,15 +158,6 @@ $accent: #6ea8fe;
   &--secondary { color: #6c757d; }
 }
 
-.checkin-card__message {
-  margin: 0;
-  font-size: 0.9rem;
-
-  &--muted {
-    color: rgba(255, 255, 255, 0.55);
-  }
-}
-
 .checkin-card__last {
   padding: 0.5rem 0.75rem;
   font-size: 0.85rem;
@@ -219,12 +172,6 @@ $accent: #6ea8fe;
   &--refused div { color: #ea868f; }
 }
 
-.checkin-card__buzzer {
-  padding-top: 0.6rem;
-  font-size: 0.85rem;
-  border-top: 1px solid $card-border;
-}
-
 // ── Diagnostic NFC ─────────────────────────────────────────
 
 .nfc-diagnostic {
@@ -236,6 +183,23 @@ $accent: #6ea8fe;
   background: rgba(13, 110, 253, 0.08);
   border: 1px solid rgba(110, 168, 254, 0.3);
   border-radius: 0.85rem;
+}
+
+.device-card {
+  margin-top: 0;
+  background: $card-bg;
+  border-color: $card-border;
+}
+
+.nfc-diagnostic__relay {
+  margin-top: 0.7rem;
+  padding-top: 0.6rem;
+  border-top: 1px solid $card-border;
+  font-size: 0.78rem;
+}
+
+.nfc-diagnostic__relay summary {
+  cursor: pointer;
 }
 
 .nfc-diagnostic__heading {
@@ -309,10 +273,4 @@ $accent: #6ea8fe;
   small {
     color: rgba(255, 255, 255, 0.4);
   }
-}
-
-// ── Footer ────────────────────────────────────────────────
-
-.footer-actions {
-  margin-top: 2rem;
 }

@@ -1,7 +1,28 @@
+import { fakeAsync, tick } from '@angular/core/testing';
 import { Revenue } from '../../../common/interfaces/accounting.interface';
 import { ShopInitializationService } from './shop-initialization.service';
 
 describe('ShopInitializationService', () => {
+  it('observes the remote TPE without displaying a startup reminder when it is offline', fakeAsync(() => {
+    const toast = jasmine.createSpyObj('ToastService', ['showInfo']);
+    const terminal = jasmine.createSpyObj('StripeTerminalService', ['observeSharedTpe'],
+      { isNativeAndroid: false, sharedTpeEnabled: false });
+    const service = new ShopInitializationService(
+      jasmine.createSpyObj('SystemDataService', ['get_season']),
+      jasmine.createSpyObj('GroupService', ['getUserAccreditation']),
+      jasmine.createSpyObj('BookService', ['get_operations']),
+      toast,
+      terminal,
+    );
+    const subscribe = jasmine.createSpy('subscribeTPESession');
+    Object.defineProperty(service, 'subscribeTPESession', { value: subscribe });
+    void service.initTPE(true);
+    tick(5000);
+    expect(terminal.observeSharedTpe).toHaveBeenCalledOnceWith();
+    expect(subscribe).toHaveBeenCalledOnceWith();
+    expect(toast.showInfo).not.toHaveBeenCalled();
+  }));
+
   it('waits for book entries before exposing accounting operations', async () => {
     let finishLoading!: () => void;
     const loadingPromise = new Promise<void>((resolve) => {

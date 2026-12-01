@@ -2,6 +2,8 @@ import { CommonModule } from '@angular/common';
 import { Component, Input, OnChanges } from '@angular/core';
 import { Gamer } from '../fees.interface';
 
+export const CHECK_IN_CONFIRMATION_DURATION_MS = 5_000;
+
 export interface CheckInConfirmation {
   gamer: Gamer;
   alreadyCheckedIn: boolean;
@@ -32,6 +34,15 @@ export interface CheckInConfirmation {
             {{ item.alreadyCheckedIn ? 'Déjà pointé par carte' : 'Pointage confirmé' }}
           </div>
           <div class="confirmation-name">{{ item.gamer.firstname }} {{ item.gamer.lastname }}</div>
+        </div>
+      </div>
+      <div *ngIf="refused" class="confirmation confirmation--refused">
+        <div class="confirmation-details">
+          <div class="confirmation-status">
+            <i class="bi bi-exclamation-circle-fill" aria-hidden="true"></i>
+            Pointage non confirmé
+          </div>
+          <div class="confirmation-name">Présentez-vous à l'accueil</div>
         </div>
       </div>
     </div>
@@ -91,6 +102,15 @@ export interface CheckInConfirmation {
       line-height: 1.25;
     }
     .confirmation-status .bi { font-size: 1.15em; line-height: 1; }
+    .confirmation--refused {
+      border-color: #efb5bb;
+      border-left-color: #dc3545;
+      background: linear-gradient(135deg, #fff 45%, #fff0f1);
+    }
+    .confirmation--refused .confirmation-status {
+      background: #fbe2e4;
+      color: #842029;
+    }
     .confirmation-name {
       margin-top: .65rem;
       font-size: clamp(1.6rem, 3.5vw, 2.6rem);
@@ -112,6 +132,7 @@ export interface CheckInConfirmation {
 })
 export class FeesCheckInConfirmationComponent implements OnChanges {
   @Input() feedback: CheckInConfirmation | null = null;
+  @Input() refused = false;
   photoFailed = false;
 
   ngOnChanges(): void {

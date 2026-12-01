@@ -20,6 +20,16 @@ Run `ng generate component component-name` to generate a new component. You can 
 
 Run `ng build` to build the project. The build artifacts will be stored in the `dist/` directory.
 
+### ppBCSTO tablet APK
+
+From PowerShell, run `.\scripts\deploy-ppbcsto-tablet.ps1 -DeviceId <adresse:port>`
+to build a debug APK and copy it over ADB Wi-Fi to the tablet's Downloads folder.
+Wake and unlock the tablet with wireless debugging enabled; open the copied APK
+on the tablet to install it. If exactly one device is already connected, `-DeviceId`
+can be omitted. The script uses the existing local Test and Production Amplify
+outputs and verifies that they are distinct. Run `npx cap sync android` separately
+after changing Capacitor plugins.
+
 ### Shared tournament check-ins
 
 The `unpointed` check-in mode is distinct from `none` (offered). Older clients

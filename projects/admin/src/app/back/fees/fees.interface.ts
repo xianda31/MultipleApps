@@ -67,7 +67,7 @@ export type GamePlayersAction =
     | { type: 'add'; players: Gamer[] }
     | { type: 'remove'; pairId: string }
     | { type: 'replace'; license: string; player: Gamer }
-    | { type: 'check-in'; license: string; mode: GameCheckInStoredMode; source: GameCheckInSource; expectedVersion: string | null };
+    | { type: 'check-in'; license: string; mode: GameCheckInStoredMode; source: GameCheckInSource; expectedVersion: string | null; lockToken?: string };
 
 export interface GameCheckIn {
     gameId: string;

@@ -8,6 +8,7 @@ import type { Gamer, GameCheckIn, GamePlayersAction } from '../../../projects/ad
 process.env['GAME_TABLE_NAME'] = 'Game';
 process.env['GAME_CHECK_IN_TABLE_NAME'] = 'GameCheckIn';
 process.env['GAME_SETTLEMENT_TABLE_NAME'] = 'GameSettlement';
+process.env['NFC_LOCK_TABLE'] = 'NfcLock';
 
 function player(index: number): Gamer {
   return {
@@ -16,6 +17,35 @@ function player(index: number): Gamer {
     game_credits: 0, debt: 0, credit: 0, price: 5, photo_url$: null, member_id: null, my_birthday: null,
   };
 }
+
+test('NFC check-in transaction is fenced by its holder while manual check-in does not require the lock', async context => {
+  const token = 'b814482e-3c45-4df4-a3ef-b7a4ec0446e7';
+  const gamer = player(0);
+  const transactions: TransactWriteCommand[] = [];
+  context.mock.method(documentClient, 'send', async (command: unknown) => {
+    if (command instanceof GetCommand) {
+      if (command.input.TableName === 'Game') return { Item: {
+        gameId: 'game', season: '2026', fee_rate: 'standard', member_trn_price: 3, non_member_trn_price: 5,
+        alphabetic_sort: false, fees_doubled: false, gamers: [gamer], playersVersion: 1,
+        createdAt: '2026-11-15T10:00:00.000Z', updatedAt: '2026-11-15T10:00:00.000Z',
+      } };
+      return {};
+    }
+    if (command instanceof TransactWriteCommand) { transactions.push(command); return {}; }
+    throw new Error('Unexpected database command');
+  });
+  const checkIn: GamePlayersAction = {
+    type: 'check-in', license: gamer.license, mode: 'card', source: 'nfc', expectedVersion: null, lockToken: token,
+  };
+  await mutatePlayers('game', checkIn, null, 'operator', 'owner');
+  const guard = transactions[0].input.TransactItems?.find(item => item.ConditionCheck?.TableName === 'NfcLock')?.ConditionCheck;
+  assert.equal(guard?.ExpressionAttributeValues?.[':token'], token);
+  assert.equal(guard?.ExpressionAttributeValues?.[':owner'], 'owner');
+  assert.equal(guard?.ExpressionAttributeValues?.[':kind'], 'checkin');
+  await assert.rejects(mutatePlayers('game', { ...checkIn, lockToken: undefined }, null, 'operator', 'owner'), /verrou/i);
+  await mutatePlayers('game', { ...checkIn, source: 'manual', lockToken: undefined }, null, 'operator');
+  assert.equal(transactions[1].input.TransactItems?.some(item => item.ConditionCheck?.TableName === 'NfcLock'), false);
+});
 
 for (const scenario of ['add', 'remove', 'replace', 'legacy-string', 'closing', 'closing-race', 'stale-roster', 'check-in', 'stale-check-in', 'pointage-race', 'removal-race'] as const) {
   test(`atomic tournament players: ${scenario}`, async context => {

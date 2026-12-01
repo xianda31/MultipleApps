@@ -69,8 +69,8 @@ export class NfcWorkspaceService {
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }
 
-  async commit(action: string, changes: NfcChange[], cardChecks: { uid: string; updatedAt: string }[] = []): Promise<NfcChange[]> {
-    const result = await this.client.mutations.manageNfc({ input: JSON.stringify({ action, changes, cardChecks }) });
+  async commit(action: string, changes: NfcChange[], lockToken: string, cardChecks: { uid: string; updatedAt: string }[] = []): Promise<NfcChange[]> {
+    const result = await this.client.mutations.manageNfc({ input: JSON.stringify({ action, changes, cardChecks, lockToken }) });
     if (result.errors?.length) throw new Error(result.errors.map(error => error.message).join('; '));
     try {
       // AWSJSON peut encapsuler la chaîne JSON déjà renvoyée par la Lambda.
@@ -83,31 +83,31 @@ export class NfcWorkspaceService {
     }
   }
 
-  async card(action: CardAction, uid: string, snapshot: NfcSnapshot, license?: string): Promise<void> {
+  async card(action: CardAction, uid: string, snapshot: NfcSnapshot, license: string | undefined, lockToken: string): Promise<void> {
     uid = normalizeUid(uid);
     const previous = snapshot.cards.find(card => card.uid === uid);
     if (action === 'ASSIGN' && license && activeCardForMember(snapshot.cards, license, uid)) {
       throw new Error('Cet adhérent possède déjà une autre carte active.');
     }
     const record = changeCard(action, uid, previous, license, snapshot.members, '', new Date().toISOString());
-    await this.commit(action, [{ entity: 'card', expectedVersion: previous?.updatedAt ?? null, record }]);
+    await this.commit(action, [{ entity: 'card', expectedVersion: previous?.updatedAt ?? null, record }], lockToken);
   }
 
   async request(
-    license: string, stage: CardRequest['stage'], snapshot: NfcSnapshot,
+    license: string, stage: CardRequest['stage'], snapshot: NfcSnapshot, lockToken: string,
     orderReference?: string, orderQuantity?: number, uid?: string,
   ): Promise<void> {
     const previous = snapshot.requests.find(request => request.licenseNumber === license);
     const record = changeRequest(previous, license, stage, snapshot.members, new Date().toISOString(),
       orderReference, orderQuantity, snapshot.cards.find(card => card.uid === uid));
-    await this.commit(`REQUEST_${stage}`, [{ entity: 'request', expectedVersion: previous?.updatedAt ?? null, record }]);
+    await this.commit(`REQUEST_${stage}`, [{ entity: 'request', expectedVersion: previous?.updatedAt ?? null, record }], lockToken);
   }
 
   preview(rows: ImportRow[], snapshot: NfcSnapshot): ImportCheck[] {
     return validateImport(rows, snapshot.members, snapshot.cards);
   }
 
-  async createBatch(filename: string, rows: ImportRow[]): Promise<ImportBatch> {
+  async createBatch(filename: string, rows: ImportRow[], lockToken: string): Promise<ImportBatch> {
     const snapshot = await this.snapshot();
     const checked = this.preview(rows, snapshot);
     if (checked.some(row => row.outcome === 'ERROR')) throw new Error('Le lot contient des anomalies. Relancez les vérifications.');
@@ -118,12 +118,12 @@ export class NfcWorkspaceService {
     const record: ImportBatch = {
       id: crypto.randomUUID(), filename, rows: checked, results: [], cursor: 0, actor: '', createdAt: now, updatedAt: now,
     };
-    const [saved] = await this.commit('IMPORT_START', [{ entity: 'batch', expectedVersion: null, record }]);
+    const [saved] = await this.commit('IMPORT_START', [{ entity: 'batch', expectedVersion: null, record }], lockToken);
     if (saved.entity !== 'batch') throw new Error('Réponse de création du lot invalide.');
     return saved.record;
   }
 
-  async importNext(batch: ImportBatch, snapshot: NfcSnapshot): Promise<ImportBatch> {
+  async importNext(batch: ImportBatch, snapshot: NfcSnapshot, lockToken: string): Promise<ImportBatch> {
     if (batch.cursor >= batch.rows.length) throw new Error('Import déjà terminé.');
     const row = batch.rows[batch.cursor];
     const result = { ...this.preview([row], snapshot)[0], line: row.line };
@@ -137,7 +137,7 @@ export class NfcWorkspaceService {
     changes.push({ entity: 'batch', expectedVersion: batch.updatedAt, record: next });
     const existing = snapshot.cards.find(card => card.uid === result.uid);
     const checks = result.outcome === 'SKIP' && existing ? [{ uid: existing.uid, updatedAt: existing.updatedAt }] : [];
-    const saved = await this.commit('IMPORT_ROW', changes, checks);
+    const saved = await this.commit('IMPORT_ROW', changes, lockToken, checks);
     const updated = saved.find(change => change.entity === 'batch');
     if (!updated || updated.entity !== 'batch') throw new Error('Progression de l’import non confirmée.');
     return updated.record;

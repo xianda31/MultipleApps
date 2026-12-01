@@ -36,7 +36,6 @@ export class ShopInitializationService implements OnDestroy {
   private tpeSessionSub: any = null;
   private sharedTpeSub: { unsubscribe(): void } | null = null;
   private tpeInitialized = false;
-  private tpeToastShown  = false;
   private lastKnownConnectedTtl = 0; // Unix s — utilisé par le staleness timer
   private stalenessTimer: any = null;
   private wakeGraceUntil = 0; // ms — staleness timer suspendu après réveil de veille
@@ -110,7 +109,7 @@ export class ShopInitializationService implements OnDestroy {
 
   /**
    * Initialise la gestion TPE (idempotent — sûr à appeler plusieurs fois).
-   * - Mode distant (PC) : souscrit au TPESession AppSync ; toast de rappel après 5s.
+   * - Mode distant (PC) : souscrit au TPESession AppSync.
    * - Mode local (Android) : lance la découverte BLE et connecte le premier reader trouvé.
    */
   async initTPE(tpePaymentActive: boolean): Promise<void> {
@@ -135,15 +134,6 @@ export class ShopInitializationService implements OnDestroy {
         });
       }
       this.subscribeTPESession();
-      setTimeout(() => {
-        if (!this.tpeReaderConnected$.value && !this.tpeToastShown) {
-          this.tpeToastShown = true;
-          this.toastService.showInfo(
-            'TPE distant',
-            'Lancez ppTPE sur la tablette Android pour activer le paiement par carte.',
-          );
-        }
-      }, 5000);
     } else {
       // ── Mode local (Android BLE) ──
       await this.autoDiscoverBLE();

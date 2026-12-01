@@ -15,6 +15,15 @@ const nowSeconds = (): number => Math.floor(Date.now() / 1000);
 
 const COLLECTOR_HEARTBEAT_MS = 15_000;
 
+async function relayDeadline<T>(request: Promise<T>): Promise<T> {
+  let timer: number | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = window.setTimeout(() => reject(new Error('Délai de réponse du relais NFC dépassé.')), 8_000);
+  });
+  try { return await Promise.race([request, timeout]); }
+  finally { window.clearTimeout(timer); }
+}
+
 export function isFreshReaderSession(session: ReaderSession, now = nowSeconds()): boolean {
   return !!session.readerUpdatedAt && now - session.readerUpdatedAt <= STALE_SECONDS;
 }
@@ -48,6 +57,8 @@ export class TabletNfcBridgeService {
   private queue: { uid: string; scanId: string; receivedAt: number }[] = [];
   private waiter?: () => void;
   private currentScanId: string | null = null;
+  private leaseToken: string | null = null;
+  private collectorGeneration = 0;
 
   private get client() {
     return generateClient<Schema>({ authMode: 'userPool' });
@@ -69,10 +80,12 @@ export class TabletNfcBridgeService {
     return { ...toNfcReaderStatus(session), sessionId: session.id };
   }
 
-  watch(sessionId: string): void {
-    if (this.sessionId === sessionId && this.subscription) return;
+  watch(sessionId: string, token: string): void {
+    if (this.sessionId === sessionId && this.leaseToken === token && this.subscription) return;
     this.unwatch();
     this.sessionId = sessionId;
+    this.leaseToken = token;
+    this.collectorGeneration = 0;
     this.subscription = this.client.models.NfcScan.onCreate({ filter: { sessionId: { eq: sessionId } } }).subscribe({
       next: scan => {
         this.queue.push({ uid: scan.uid, scanId: scan.id, receivedAt: Date.now() });
@@ -89,6 +102,7 @@ export class TabletNfcBridgeService {
     this.subscription?.unsubscribe();
     this.subscription = undefined;
     this.sessionId = null;
+    this.leaseToken = null;
     this.queue = [];
     this.currentScanId = null;
     this.waiter?.();
@@ -135,48 +149,52 @@ export class TabletNfcBridgeService {
    * Lit une seule carte sur la tablette hors session de pointage : annonce la lecture à ppTPE
    * (sans quoi la tablette ne transmet pas la carte), attend un UID puis libère la tablette.
    */
-  async readOnce(signal: AbortSignal, purpose: string, readMessage: string): Promise<string> {
+  async readOnce(signal: AbortSignal, purpose: string, readMessage: string, token: string): Promise<string> {
     const { sessionId, readerStatus, hardwareProbe } = await this.status(signal);
     if (readerStatus !== 'Ready') throw new Error(hardwareProbe?.message || 'Lecteur de la tablette indisponible.');
-    this.watch(sessionId);
-    const publish = () => void this.publishCollector(sessionId, 'active', purpose);
-    publish();
-    const heartbeat = window.setInterval(publish, COLLECTOR_HEARTBEAT_MS);
+    this.watch(sessionId, token);
+    let publication = Promise.resolve();
+    const publish = () => {
+      publication = publication.then(() => this.publishCollector(sessionId, token, 'active', purpose)).catch(error => {
+        console.error('[Espace NFC] État de lecture non transmis à la tablette', error);
+      });
+    };
+    let heartbeat: number | undefined;
     try {
+      await this.publishCollector(sessionId, token, 'active', purpose);
+      heartbeat = window.setInterval(publish, COLLECTOR_HEARTBEAT_MS);
       const uid = await this.acquire(signal);
       await this.reportRead(readMessage);
       return uid;
     } finally {
       window.clearInterval(heartbeat);
-      this.unwatch();
-      void this.publishCollector(sessionId, 'stopped', '', '');
+      await publication;
+      try { await this.publishCollector(sessionId, token, 'stopped', '', ''); }
+      finally { this.unwatch(); }
     }
   }
 
   private async sendResult(result: 'accepted' | 'refused' | 'read', message: string): Promise<void> {
     const id = this.currentScanId;
+    const sessionId = this.sessionId;
+    const token = this.leaseToken;
     this.currentScanId = null;
-    if (!id) return;
-    try {
-      await this.client.models.NfcScan.update({ id, result, message });
-    } catch (error) {
-      console.warn('[Pointage NFC] Verdict non transmis à la tablette', error);
-    }
+    if (!id) throw new Error('Lecture NFC à confirmer introuvable.');
+    if (!sessionId || !token) throw new Error('Verrou NFC ou session de tablette absent.');
+    const response = await relayDeadline(this.client.mutations.publishNfcVerdict({
+      input: JSON.stringify({ token, sessionId, scanId: id, result, message }),
+    }));
+    if (response.errors?.length) throw new Error(response.errors.map(error => error.message).join('; '));
+    if (!response.data) throw new Error('Verdict NFC non confirmé.');
   }
 
   async publishCollector(
-    sessionId: string, status: 'active' | 'paused' | 'stopped', tournament: string, message = '',
+    sessionId: string, token: string, status: 'active' | 'paused' | 'stopped', tournament: string, message = '',
   ): Promise<void> {
-    try {
-      await this.client.models.NfcReaderSession.update({
-        id: sessionId,
-        collectorStatus: status,
-        collectorTournament: tournament,
-        collectorMessage: message,
-        collectorUpdatedAt: nowSeconds(),
-      });
-    } catch (error) {
-      console.warn('[Pointage NFC] État du pointage non transmis à la tablette', error);
-    }
+    const response = await relayDeadline(this.client.mutations.publishNfcCollector({
+      input: JSON.stringify({ token, sessionId, status, tournament, message, generation: ++this.collectorGeneration }),
+    }));
+    if (response.errors?.length) throw new Error(response.errors.map(error => error.message).join('; '));
+    if (!response.data) throw new Error('État NFC non confirmé.');
   }
 }

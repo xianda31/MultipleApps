@@ -20,12 +20,19 @@ export interface AcrReaderState {
   terminal?: string;
 }
 
+export interface AcrBatteryState {
+  level: number | null;
+  measuredAt: Date | null;
+  error: string;
+}
+
 interface AcrReaderPlugin {
   start(): Promise<void>;
   stop(): Promise<void>;
   beep(options: { durations: number[] }): Promise<void>;
   addListener(event: 'status', listener: (state: AcrReaderState) => void): Promise<PluginListenerHandle>;
   addListener(event: 'uid', listener: (scan: { uid: string; terminal: string }) => void): Promise<PluginListenerHandle>;
+  addListener(event: 'battery', listener: (battery: { level?: number; error?: string }) => void): Promise<PluginListenerHandle>;
 }
 
 const AcrReader = registerPlugin<AcrReaderPlugin>('AcrReader');
@@ -46,6 +53,7 @@ export class AcrBleReaderService implements MemberTagReader {
   readonly state = signal<AcrReaderState>({ status: 'idle', message: 'Lecteur ACR1555U inactif.' });
   readonly scans = signal<readonly TagScan[]>([]);
   readonly readError = signal('');
+  readonly battery = signal<AcrBatteryState>({ level: null, measuredAt: null, error: '' });
 
   async start(): Promise<void> {
     if (!Capacitor.isNativePlatform()) {
@@ -57,6 +65,13 @@ export class AcrBleReaderService implements MemberTagReader {
         this.listeners = await Promise.all([
           AcrReader.addListener('status', (state) => this.zone.run(() => this.applyState(state))),
           AcrReader.addListener('uid', ({ uid }) => this.handleUid(uid)),
+          AcrReader.addListener('battery', (battery) => this.zone.run(() => {
+            if (typeof battery.level === 'number' && battery.level >= 0 && battery.level <= 100) {
+              this.battery.set({ level: battery.level, measuredAt: new Date(), error: '' });
+            } else {
+              this.battery.set({ level: null, measuredAt: null, error: battery.error || 'Niveau de batterie indisponible.' });
+            }
+          })),
         ]);
       }
       if (!this.resumeListenerAttached) {
@@ -79,6 +94,7 @@ export class AcrBleReaderService implements MemberTagReader {
 
   stop(): void {
     void AcrReader.stop().catch(() => undefined);
+    this.battery.set({ level: null, measuredAt: null, error: '' });
     this.listeners.forEach((listener) => void listener.remove());
     this.listeners = [];
     if (this.resumeListenerAttached) {
@@ -106,6 +122,9 @@ export class AcrBleReaderService implements MemberTagReader {
 
   private applyState(state: AcrReaderState): void {
     this.state.set(state);
+    if (state.status !== 'ready' && state.status !== 'read-error') {
+      this.battery.set({ level: null, measuredAt: null, error: '' });
+    }
     if (state.status === 'read-error') {
       this.readError.set(state.message);
     }

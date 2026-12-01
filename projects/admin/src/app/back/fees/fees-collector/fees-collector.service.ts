@@ -55,6 +55,7 @@ export class FeesCollectorService {
   private settlementProgressSubject?: BehaviorSubject<SettlementProgress>;
   private tournament: club_tournament_extended | null = null;
   private checkInSubscription: Subscription | null = null;
+  private cardSolvencySubscription: Subscription | null = null;
   private feeConfigurationSubscription: Subscription | null = null;
   private playersSubscription: Subscription | null = null;
   private playersSyncGeneration = 0;
@@ -365,7 +366,7 @@ export class FeesCollectorService {
     this.sortGamers();
     this.update_members_debts();
     this.update_members_credits();
-    this._game$.next(this.game);
+    this.update_members_assets();
   }
 
   async refreshGamePlayers(): Promise<void> {
@@ -448,8 +449,9 @@ export class FeesCollectorService {
     mode: GameCheckInMode,
     source: GameCheckInSource = 'manual',
     signal?: AbortSignal,
+    lockToken?: string,
   ): Promise<boolean> {
-    return this.writeGamerCheckIn(gamer, mode, source, signal);
+    return this.writeGamerCheckIn(gamer, mode, source, signal, lockToken);
   }
 
   async cancelGamerCheckIn(gamer: Gamer): Promise<boolean> {
@@ -461,6 +463,7 @@ export class FeesCollectorService {
     mode: GameCheckInStoredMode,
     source: GameCheckInSource,
     signal?: AbortSignal,
+    lockToken?: string,
   ): Promise<boolean> {
     const gameId = this.gameId;
     const game = this.game;
@@ -492,6 +495,18 @@ export class FeesCollectorService {
         return false;
       }
       if (mode === 'unpointed' && !gamer.validated) return true;
+      if (source === 'nfc' && mode === 'card' && this.currentMode(gamer) === 'card') return true;
+      if (source === 'nfc' && mode === 'card') {
+        await this.gameCardService.refreshCards(true);
+        if (cancelled()) return false;
+        const solvencies = await firstValueFrom(
+          this.gameCardService.check_solvencies(this.get_members()),
+        );
+        if (cancelled()) return false;
+        gamer.game_credits = solvencies.get(gamer.license)
+          ?? this.gameCardService.get_member_credit(gamer.license);
+        this._game$.next(this.game);
+      }
       if (mode === 'card' && !canSelectGameCard(gamer, this.game.fees_doubled)) {
         const requiredCredits = requiredGameCredits(this.game.fees_doubled);
         this.toastService.showWarning(
@@ -500,7 +515,6 @@ export class FeesCollectorService {
         );
         return false;
       }
-      if (source === 'nfc' && this.currentMode(gamer) === 'card') return true;
       const user = await safeGetCurrentUserPromise();
       if (cancelled()) return false;
       if (source === 'nfc' && !this.nfcCheckInAllowed()) return false;
@@ -513,7 +527,9 @@ export class FeesCollectorService {
       };
 
       if (remoteCheckIn && !remoteCheckIn.updatedAt) throw new Error('Version du pointage absente.');
-      const saved = await this.DBhandler.upsertGameCheckIn(checkIn, remoteCheckIn?.updatedAt ?? null);
+      const saved = source === 'nfc'
+        ? await this.DBhandler.upsertGameCheckIn(checkIn, remoteCheckIn?.updatedAt ?? null, lockToken)
+        : await this.DBhandler.upsertGameCheckIn(checkIn, remoteCheckIn?.updatedAt ?? null);
       if (this.game === game && this.gameId === gameId) this.applyCheckIns([saved]);
       return true;
     } catch (error) {
@@ -539,14 +555,14 @@ export class FeesCollectorService {
     return true;
   }
 
-  async checkInByNfc(license: string, signal?: AbortSignal): Promise<boolean> {
+  async checkInByNfc(license: string, signal?: AbortSignal, lockToken?: string): Promise<boolean> {
     const normalizedLicense = license.trim().padStart(8, '0');
     const gamer = this.game.gamers?.find(candidate => candidate.license.padStart(8, '0') === normalizedLicense);
     if (!gamer) {
       this.toastService.showWarning('Pointage NFC', 'Ce badge ne correspond à aucun joueur inscrit.');
       return false;
     }
-    return this.setGamerPayment(gamer, 'card', 'nfc', signal);
+    return this.setGamerPayment(gamer, 'card', 'nfc', signal, lockToken);
   }
 
   async refreshGameCheckIns(): Promise<void> {
@@ -755,9 +771,10 @@ export class FeesCollectorService {
   }
 
   private update_members_assets() {
+    this.cardSolvencySubscription?.unsubscribe();
     let members = this.get_members();
 
-    const subscription = this.gameCardService.check_solvencies(members).subscribe({
+    this.cardSolvencySubscription = this.gameCardService.check_solvencies(members).subscribe({
       next: (solvencies) => {
         this.game.gamers.forEach((gamer) => {
           if (gamer.is_member) {
@@ -777,9 +794,6 @@ export class FeesCollectorService {
 
         this._game$.next(this.game);
       },
-      complete: () => {
-        subscription.unsubscribe();
-      }
     });
   }
 

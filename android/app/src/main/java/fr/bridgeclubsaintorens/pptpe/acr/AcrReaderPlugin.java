@@ -3,6 +3,7 @@ package fr.bridgeclubsaintorens.pptpe.acr;
 import android.Manifest;
 import android.content.pm.PackageManager;
 import android.os.Build;
+import android.os.SystemClock;
 import android.util.Log;
 
 import androidx.core.content.ContextCompat;
@@ -45,12 +46,15 @@ public class AcrReaderPlugin extends Plugin {
     private static final int MIN_BEEP_MS = 10;
     private static final int MAX_BEEP_MS = 2_550;
     private static final long BEEP_GAP_MS = 120;
+    private static final long BATTERY_INTERVAL_MS = 120_000;
+    private static final byte[] GET_BATTERY_LEVEL = {(byte) 0xE0, 0x00, 0x00, 0x52, 0x00};
 
     private final Object lock = new Object();
     private final LinkedBlockingQueue<int[]> beeps = new LinkedBlockingQueue<>();
     private BluetoothTerminalManager manager;
     private Thread worker;
     private volatile CardTerminal terminal;
+    private long nextBatteryReadAt;
 
     @Override
     public void load() {
@@ -170,7 +174,10 @@ public class AcrReaderPlugin extends Plugin {
                     reader.isCardPresent();
                     emitStatus("ready", "Lecteur prêt : présentez une carte.", reader.getName());
                     announced = true;
+                    readBattery(reader);
+                    nextBatteryReadAt = SystemClock.elapsedRealtime() + BATTERY_INTERVAL_MS;
                 }
+                readBatteryIfDue(reader);
                 if (!reader.waitForCardPresent(CARD_WAIT_MS)) {
                     playPendingBeeps(reader);
                     consecutiveErrors = 0;
@@ -188,6 +195,7 @@ public class AcrReaderPlugin extends Plugin {
                 while (!reader.waitForCardAbsent(CARD_WAIT_MS)) {
                     if (Thread.currentThread().isInterrupted()) return;
                     playPendingBeeps(reader);
+                    readBatteryIfDue(reader);
                 }
                 consecutiveErrors = 0;
             } catch (CardException e) {
@@ -205,6 +213,47 @@ public class AcrReaderPlugin extends Plugin {
                 Thread.sleep(CARD_WAIT_MS);
             }
         }
+    }
+
+    private void readBatteryIfDue(CardTerminal reader) {
+        if (SystemClock.elapsedRealtime() >= nextBatteryReadAt) {
+            nextBatteryReadAt = SystemClock.elapsedRealtime() + BATTERY_INTERVAL_MS;
+            readBattery(reader);
+        }
+    }
+
+    private void readBattery(CardTerminal reader) {
+        Card card = null;
+        try {
+            card = reader.connect("direct");
+            byte[] response = card.transmitControlCommand(BluetoothTerminalManager.IOCTL_ESCAPE, GET_BATTERY_LEVEL);
+            int level = parseBatteryLevel(response);
+            JSObject event = new JSObject();
+            event.put("level", level);
+            notifyListeners("battery", event);
+        } catch (CardException e) {
+            Log.w(TAG, "Lecture de la batterie impossible", e);
+            JSObject event = new JSObject();
+            event.put("error", "Niveau de batterie du lecteur indisponible.");
+            notifyListeners("battery", event);
+        } finally {
+            if (card != null) {
+                try {
+                    card.disconnect(false);
+                } catch (CardException e) {
+                    Log.w(TAG, "Libération après lecture de la batterie impossible", e);
+                }
+            }
+        }
+    }
+
+    static int parseBatteryLevel(byte[] response) throws CardException {
+        if (response == null || response.length != 6 || (response[0] & 0xFF) != 0xE1
+                || response[1] != 0 || response[2] != 0 || response[3] != 0 || response[4] != 1
+                || (response[5] & 0xFF) > 100) {
+            throw new CardException("Réponse de batterie invalide.");
+        }
+        return response[5] & 0xFF;
     }
 
     /**

@@ -1,14 +1,16 @@
 import { Component, EventEmitter, Input, Output } from '@angular/core';
+import { NgbTooltipModule } from '@ng-bootstrap/ng-bootstrap';
 
 @Component({
   selector: 'app-tpe-reader-indicator',
   standalone: true,
+  imports: [NgbTooltipModule],
   template: `
     <img src="/wisepad-3.jpg" class="tpe-reader-img"
       [class.state-connected]="connected"
       [class.state-scanning]="!connected && scanning"
       [class.state-disconnected]="!connected && !scanning"
-      [title]="description" [alt]="description"
+      [ngbTooltip]="description" container="body" placement="top" [alt]="description"
       [style.cursor]="!remote && !connected && !scanning ? 'pointer' : 'default'"
       (click)="!remote && !connected && !scanning && retry.emit()">
     @if (!remote && connected) {
@@ -22,7 +24,8 @@ import { Component, EventEmitter, Input, Output } from '@angular/core';
     :host { display: inline-flex; align-items: center; gap: 0.25rem; }
     .tpe-reader-img {
       height: 36px;
-      width: auto;
+      width: 36px;
+      object-fit: cover;
       border-radius: 6px;
       transition: filter 0.3s, box-shadow 0.3s, opacity 0.3s;
     }
@@ -47,8 +50,8 @@ import { Component, EventEmitter, Input, Output } from '@angular/core';
       90% { opacity: 0.15; }
     }
     @keyframes tpe-scan-pulse {
-      0%, 100% { opacity: 0.75; box-shadow: 0 0 0 0 rgba(255, 193, 7, 0); }
-      50% { opacity: 1; box-shadow: 0 0 0 4px rgba(255, 193, 7, 0.3); }
+      0%, 100% { opacity: 0.85; box-shadow: 0 0 0 2px rgba(255, 193, 7, 0.55); }
+      50% { opacity: 1; box-shadow: 0 0 0 5px rgba(255, 193, 7, 0.7); }
     }
   `],
 })

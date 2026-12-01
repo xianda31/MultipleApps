@@ -127,6 +127,45 @@
   border-bottom: 1px solid #e6ecf3;
 }
 
+.fee-operational-mode {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.fee-reader-pair,
+.fee-tpe-indicator {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+}
+
+.fee-reader-pair {
+  gap: 0.4rem;
+}
+
+.fee-reader-pair > app-fees-nfc-control,
+.fee-reader-pair app-tpe-reader-indicator {
+  display: inline-flex;
+  align-items: center;
+  width: 36px;
+  height: 36px;
+  flex: 0 0 36px;
+}
+
+.fee-tpe-indicator {
+  position: relative;
+}
+
+.fee-tpe-indicator app-shared-tpe-status {
+  position: absolute;
+  z-index: 5;
+  top: 2.45rem;
+  right: 0;
+  width: max-content;
+}
+
 .fee-tournament-title {
   color: #17365b;
   font-weight: 700;

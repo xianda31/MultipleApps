@@ -23,20 +23,17 @@ export interface ScanFeedback {
 
 /** Motifs du buzzer ACR1555U (durées en ms) selon le verdict. */
 export const BUZZER_PATTERNS: Record<Exclude<ScanFeedback['result'], 'pending'>, number[]> = {
-  accepted: [120],
-  refused: [100, 100, 100],
+  accepted: [500],
+  refused: [100, 100, 500],
   read: [60],
-  unanswered: [500],
+  unanswered: [100, 100, 100],
 };
-
-const BUZZER_KEY = 'pptpe-acr-buzzer';
 
 const HEARTBEAT_MS = 15_000;
 const SUBSCRIPTION_RETRY_MS = 5_000;
 const STALE_SECONDS = 45;
 const TTL_SECONDS = 3600;
 const ANSWER_TIMEOUT_MS = 10_000;
-// Même durée que le voyant « Pointage » de fees-collector.
 const FEEDBACK_DISPLAY_MS = 3_000;
 
 const nowSeconds = (): number => Math.floor(Date.now() / 1000);
@@ -77,6 +74,7 @@ export class NfcRelayService {
   private subscriptions: Subscription[] = [];
   private heartbeat?: ReturnType<typeof setInterval>;
   private answerTimer?: ReturnType<typeof setTimeout>;
+  private answerPoll?: ReturnType<typeof setInterval>;
   private feedbackTimer?: ReturnType<typeof setTimeout>;
   private pendingScanId: string | null = null;
   private pendingPublications = 0;
@@ -85,20 +83,15 @@ export class NfcRelayService {
   private collectorMessage = '';
   private collectorUpdatedAt = 0;
   private collectorRevision = 0;
+  private collectorSequence = 0;
 
   readonly collector = signal<CollectorState>({ status: 'absent', tournament: '', message: '' });
   readonly feedback = signal<ScanFeedback | null>(null);
   readonly lastReading = signal<ScanFeedback | null>(null);
   readonly connected = signal(false);
-  readonly buzzerEnabled = signal(readBuzzerSetting());
 
   get hasPendingReads(): boolean {
     return this.pendingPublications > 0 || this.pendingScanId !== null;
-  }
-
-  setBuzzer(enabled: boolean): void {
-    this.buzzerEnabled.set(enabled);
-    try { localStorage.setItem(BUZZER_KEY, enabled ? 'on' : 'off'); } catch { /* stockage indisponible */ }
   }
 
   attach(sessionId: string): void {
@@ -118,10 +111,10 @@ export class NfcRelayService {
         }).finally(() => { this.pendingPublications--; });
       }),
       reconnectNfcSubscription(
-        () => client.models.NfcScan.onUpdate({ filter: { sessionId: { eq: sessionId } } }), 'aux verdicts',
+        () => client.subscriptions.onNfcVerdictPublished({ sessionId }), 'aux verdicts',
       ).subscribe((scan) => this.zone.run(() => this.applyVerdict(scan))),
       reconnectNfcSubscription(
-        () => client.models.NfcReaderSession.onUpdate({ filter: { id: { eq: sessionId } } }), 'à fees-collector',
+        () => client.subscriptions.onNfcCollectorPublished({ id: sessionId }), 'à fees-collector',
       ).subscribe((session) => this.zone.run(() => this.applyCollector(session))),
     );
     void this.syncCollector();
@@ -159,12 +152,14 @@ export class NfcRelayService {
     this.subscriptions = [];
     clearInterval(this.heartbeat);
     clearTimeout(this.answerTimer);
+    clearInterval(this.answerPoll);
     clearTimeout(this.feedbackTimer);
     this.sessionId = null;
     this.client = undefined;
     this.pendingScanId = null;
     this.collectorStatus = null;
     this.collectorUpdatedAt = 0;
+    this.collectorSequence = 0;
     this.connected.set(false);
     this.collector.set({ status: 'absent', tournament: '', message: '' });
     this.feedback.set(null);
@@ -240,11 +235,21 @@ export class NfcRelayService {
       if (errors?.length || !data) throw new Error(errors?.map((error) => error.message).join('; ') || 'Lecture non publiée.');
       this.pendingScanId = data.id;
       clearTimeout(this.answerTimer);
+      clearInterval(this.answerPoll);
       this.answerTimer = setTimeout(() => this.zone.run(() => {
         if (this.pendingScanId !== data.id) return;
         this.pendingScanId = null;
+        clearInterval(this.answerPoll);
         this.showFeedback({ uid, result: 'unanswered', message: 'Pas de réponse de fees-collector : vérifiez le pointage sur le PC.' });
       }), ANSWER_TIMEOUT_MS);
+      // La réponse peut arriver avant que la publication de la lecture soit confirmée.
+      const syncVerdict = () => void client.models.NfcScan.get({ id: data.id }).then(current => {
+        if (current.errors?.length) throw new Error(current.errors.map(error => error.message).join('; '));
+        const scan = current.data;
+        if (scan && this.client === client && this.sessionId === id) this.zone.run(() => this.applyVerdict(scan));
+      }).catch(error => console.warn('[ppTPE][NFC] Vérification du verdict impossible', error));
+      syncVerdict();
+      this.answerPoll = setInterval(syncVerdict, 2_000);
     } catch (error) {
       console.warn('[ppTPE][NFC] Publication de la lecture impossible', error);
       this.zone.run(() => this.showFeedback({ uid, result: 'unanswered', message: 'Lecture non transmise : vérifiez la connexion réseau.' }));
@@ -255,10 +260,13 @@ export class NfcRelayService {
     if (scan.id !== this.pendingScanId || !scan.result || scan.result === 'pending') return;
     this.pendingScanId = null;
     clearTimeout(this.answerTimer);
+    clearInterval(this.answerPoll);
     this.showFeedback({ uid: scan.uid, result: scan.result, message: scan.message ?? '' });
   }
 
   private applyCollector(session: Schema['NfcReaderSession']['type']): void {
+    if (session.collectorSequence != null && session.collectorSequence < this.collectorSequence) return;
+    if (session.collectorSequence != null) this.collectorSequence = session.collectorSequence;
     this.collectorRevision++;
     this.collectorStatus = session.collectorStatus ?? null;
     this.collectorTournament = session.collectorTournament ?? '';
@@ -288,18 +296,10 @@ export class NfcRelayService {
     this.feedback.set(shown);
     if (expires) {
       this.lastReading.set(shown);
-      if (this.buzzerEnabled() && feedback.result !== 'pending') {
+      if (feedback.result !== 'pending') {
         void this.reader.beep(BUZZER_PATTERNS[feedback.result]);
       }
       this.feedbackTimer = setTimeout(() => this.zone.run(() => this.feedback.set(null)), FEEDBACK_DISPLAY_MS);
     }
-  }
-}
-
-function readBuzzerSetting(): boolean {
-  try {
-    return localStorage.getItem(BUZZER_KEY) !== 'off';
-  } catch {
-    return true;
   }
 }

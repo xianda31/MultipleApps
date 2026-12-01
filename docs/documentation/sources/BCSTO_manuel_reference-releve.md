@@ -52,3 +52,10 @@ Ce relevé décrit, pour chaque diapositive source, le contenu conservé dans la
 | `projects/admin/src/assets/documentation/images/cms-structure-pages-articles.svg` et son export `cms-structure-pages-articles.png` | Diapositive 29 du PPTX de référence, actualisée selon le modèle courant | Source modifiable SVG et version PNG partagée par l’aide et le manuel, rubrique `site-pages-datas`. |
 
 Les exports PNG issus directement du PPTX sont recadrés sans redimensionnement. Le PPTX original reste la source modifiable des formes PowerPoint. Le SVG CMS est lui-même une source modifiable et conserve la signification du dessin d’origine avec les champs actuels ; son PNG est seulement une version de publication.
+
+La planche `BCSTO_configuration_pointage.pptx` décrit la configuration cible
+du pointage NFC et des postes de vente, avec ses précautions de recette. Ses
+formes et textes sont modifiables ; le script
+`scripts/documentation/generate-pointage-configuration.mjs` régénère la planche
+et l'illustration PNG publiée dans l'aide. Les régénérations écrasent ces deux
+fichiers : reporter toute modification durable dans le script.

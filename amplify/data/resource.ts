@@ -10,6 +10,7 @@ import { processBookEntryActions } from '../functions/process-book-entry-actions
 import { stripeWebhooks } from '../functions/stripe-webhooks/resource';
 import { sendWebPush } from '../functions/send-web-push/resource';
 import { nfcManagement } from '../functions/nfc-management/resource';
+import { nfcLock } from '../functions/nfc-lock/resource';
 import { gamePlayers } from '../functions/game-players/resource';
 import { gameCardAdvance } from '../functions/game-card-advance/resource';
 import { ticketingClose } from '../functions/ticketing-close/resource';
@@ -26,7 +27,7 @@ enum Group_names {
 
 
 
-const schema = a.schema({
+export const schema = a.schema({
   ticketingClose: a.mutation()
     .arguments({ input: a.json().required() })
     .returns(a.json())
@@ -68,6 +69,51 @@ const schema = a.schema({
     .authorization((allow) => [allow.group(Group_names.System), allow.group(Group_names.Admin)])
     .handler(a.handler.function(nfcManagement))
     .returns(a.json()),
+
+  controlNfcLock: a.mutation()
+    .arguments({ input: a.json().required() })
+    .returns(a.json())
+    .authorization(allow => [
+      allow.group(Group_names.System), allow.group(Group_names.Admin),
+      allow.group(Group_names.Editor), allow.group(Group_names.Support),
+    ])
+    .handler(a.handler.function(nfcLock)),
+
+  publishNfcCollector: a.mutation()
+    .arguments({ input: a.json().required() })
+    .returns(a.ref('NfcReaderSession'))
+    .authorization(allow => [
+      allow.group(Group_names.System), allow.group(Group_names.Admin),
+      allow.group(Group_names.Editor), allow.group(Group_names.Support),
+    ])
+    .handler(a.handler.function(nfcLock)),
+
+  onNfcCollectorPublished: a.subscription()
+    .arguments({ id: a.id().required() })
+    .for(a.ref('publishNfcCollector'))
+    .handler(a.handler.custom({ entry: './on-nfc-relay.js' }))
+    .authorization(allow => [
+      allow.group(Group_names.System), allow.group(Group_names.Admin),
+      allow.group(Group_names.Editor), allow.group(Group_names.Support),
+    ]),
+
+  publishNfcVerdict: a.mutation()
+    .arguments({ input: a.json().required() })
+    .returns(a.ref('NfcScan'))
+    .authorization(allow => [
+      allow.group(Group_names.System), allow.group(Group_names.Admin),
+      allow.group(Group_names.Editor), allow.group(Group_names.Support),
+    ])
+    .handler(a.handler.function(nfcLock)),
+
+  onNfcVerdictPublished: a.subscription()
+    .arguments({ sessionId: a.id().required() })
+    .for(a.ref('publishNfcVerdict'))
+    .handler(a.handler.custom({ entry: './on-nfc-relay.js' }))
+    .authorization(allow => [
+      allow.group(Group_names.System), allow.group(Group_names.Admin),
+      allow.group(Group_names.Editor), allow.group(Group_names.Support),
+    ]),
 
   // custom mutation
 
@@ -350,6 +396,8 @@ const schema = a.schema({
   NfcCardKind: a.enum(['WHITE', 'PERSONAL']),
   NfcStockState: a.enum(['AVAILABLE', 'ASSIGNED', 'LOST', 'RETIRED']),
   NfcRequestStage: a.enum(['REQUESTED', 'ORDERED', 'RECEIVED', 'DELIVERED', 'CANCELLED']),
+  NfcCollectorStatus: a.enum(['active', 'paused', 'stopped']),
+  NfcScanResult: a.enum(['pending', 'accepted', 'refused', 'read']),
 
 
   Member: a.model({
@@ -951,10 +999,26 @@ AssistanceRequest: a.model({
     status: a.enum(['scanning', 'ready', 'not_found', 'error', 'stopped']),
     message: a.string(),
     readerUpdatedAt: a.integer(),      // epoch seconds, heartbeat ppTPE
-    collectorStatus: a.enum(['active', 'paused', 'stopped']),
-    collectorTournament: a.string(),
-    collectorMessage: a.string(),      // motif d'arrêt ou de suspension affiché sur la tablette
-    collectorUpdatedAt: a.integer(),   // epoch seconds, heartbeat fees-collector
+    collectorStatus: a.ref('NfcCollectorStatus').authorization(allow => [
+      allow.group(Group_names.System).to(['read']), allow.group(Group_names.Admin).to(['read']),
+      allow.group(Group_names.Editor).to(['read']), allow.group(Group_names.Support).to(['read']),
+    ]),
+    collectorTournament: a.string().authorization(allow => [
+      allow.group(Group_names.System).to(['read']), allow.group(Group_names.Admin).to(['read']),
+      allow.group(Group_names.Editor).to(['read']), allow.group(Group_names.Support).to(['read']),
+    ]),
+    collectorMessage: a.string().authorization(allow => [
+      allow.group(Group_names.System).to(['read']), allow.group(Group_names.Admin).to(['read']),
+      allow.group(Group_names.Editor).to(['read']), allow.group(Group_names.Support).to(['read']),
+    ]),
+    collectorUpdatedAt: a.integer().authorization(allow => [
+      allow.group(Group_names.System).to(['read']), allow.group(Group_names.Admin).to(['read']),
+      allow.group(Group_names.Editor).to(['read']), allow.group(Group_names.Support).to(['read']),
+    ]),
+    collectorSequence: a.integer().authorization(allow => [
+      allow.group(Group_names.System).to(['read']), allow.group(Group_names.Admin).to(['read']),
+      allow.group(Group_names.Editor).to(['read']), allow.group(Group_names.Support).to(['read']),
+    ]),
     ttl: a.integer(),                  // purge auto DynamoDB (epoch seconds, ~1h)
   })
     .authorization((allow) => [
@@ -968,8 +1032,14 @@ AssistanceRequest: a.model({
     uid: a.string().required(),        // UID normalisé, hexadécimal majuscule
     readerName: a.string(),
     sessionId: a.string().required(),  // NfcReaderSession émettrice
-    result: a.enum(['pending', 'accepted', 'refused', 'read']), // read : lecture sans pointage
-    message: a.string(),               // retour affiché sur la tablette
+    result: a.ref('NfcScanResult').authorization(allow => [
+      allow.group(Group_names.System).to(['read', 'create']), allow.group(Group_names.Admin).to(['read', 'create']),
+      allow.group(Group_names.Editor).to(['read', 'create']), allow.group(Group_names.Support).to(['read', 'create']),
+    ]),
+    message: a.string().authorization(allow => [
+      allow.group(Group_names.System).to(['read']), allow.group(Group_names.Admin).to(['read']),
+      allow.group(Group_names.Editor).to(['read']), allow.group(Group_names.Support).to(['read']),
+    ]),
     ttl: a.integer(),                  // purge auto DynamoDB (epoch seconds, ~1h)
   })
     .authorization((allow) => [

@@ -30,6 +30,7 @@ import { processCmsImage } from "./functions/process-cms-image/resource";
 import { expireFeaturedSnippets } from "./functions/expire-featured-snippets/resource";
 import { sendWebPush } from "./functions/send-web-push/resource";
 import { nfcManagement } from "./functions/nfc-management/resource";
+import { nfcLock } from "./functions/nfc-lock/resource";
 import { gamePlayers } from "./functions/game-players/resource";
 import { gameCardAdvance } from "./functions/game-card-advance/resource";
 import { ticketingClose } from "./functions/ticketing-close/resource";
@@ -55,12 +56,30 @@ const backend = defineBackend({
   expireFeaturedSnippets,
   sendWebPush,
   nfcManagement,
+  nfcLock,
   gamePlayers,
   gameCardAdvance,
   ticketingClose,
 });
 
-configureGamePlayersSubscription(backend.data);
+configureGamePlayersSubscription(backend.data, ['onNfcCollectorPublished', 'onNfcVerdictPublished']);
+
+const nfcLockTable = new Table(Stack.of(backend.nfcLock.resources.lambda), 'NfcExclusiveLock', {
+  partitionKey: { name: 'id', type: AttributeType.STRING },
+  billingMode: BillingMode.PAY_PER_REQUEST,
+  removalPolicy: RemovalPolicy.RETAIN,
+});
+nfcLockTable.grantReadWriteData(backend.nfcLock.resources.lambda);
+backend.nfcLock.addEnvironment('NFC_LOCK_TABLE', nfcLockTable.tableName);
+for (const fn of [backend.nfcManagement, backend.gamePlayers]) {
+  nfcLockTable.grant(fn.resources.lambda, 'dynamodb:ConditionCheckItem');
+  fn.addEnvironment('NFC_LOCK_TABLE', nfcLockTable.tableName);
+}
+for (const model of ['NfcReaderSession', 'NfcScan'] as const) {
+  const table = backend.data.resources.tables[model];
+  table.grantReadWriteData(backend.nfcLock.resources.lambda);
+  backend.nfcLock.addEnvironment(`${model}_TABLE`, table.tableName);
+}
 
 for (const name of ['MemberNfcCard', 'NfcCardRequest', 'NfcImportBatch', 'NfcHistory'] as const) {
   const table = backend.data.resources.tables[name];

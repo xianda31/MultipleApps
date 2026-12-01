@@ -24,6 +24,23 @@ public class RuntimeEnvironmentPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void getBuildInfo(PluginCall call) {
+        JSObject result = new JSObject();
+        try {
+            var packageManager = getContext().getPackageManager();
+            var packageInfo = packageManager.getPackageInfo(getContext().getPackageName(), 0);
+            long versionCode = packageInfo.getLongVersionCode();
+            String buildType = getContext().getPackageName().endsWith(".debug") ? "debug" : "release";
+            result.put("version", packageInfo.versionName);
+            result.put("versionCode", versionCode);
+            result.put("buildType", buildType);
+            call.resolve(result);
+        } catch (Exception error) {
+            call.reject("Version ppBCSTO indisponible.", error);
+        }
+    }
+
+    @PluginMethod
     public void selectModeAndExit(PluginCall call) {
         String mode = call.getString("mode");
         if (!"test".equals(mode) && !"production".equals(mode)) {
