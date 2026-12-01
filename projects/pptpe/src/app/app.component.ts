@@ -21,7 +21,6 @@ import { environment } from '../environments/environment';
 import { checkedConnectionToken, parseDeploymentMode, stripeModes, type DeploymentMode } from '../environments/stripe-modes';
 import type { Schema } from '../../../../amplify/data/resource';
 import { SHARED_TPE_REQUEST_ID } from '../../../common/tpe-shared';
-import { NfcTagReaderService } from './nfc/nfc-tag-reader.service';
 import { AcrBleReaderService } from './nfc/acr-ble-reader.service';
 import { NfcRelayService } from './nfc/nfc-relay.service';
 
@@ -48,7 +47,6 @@ interface Light {
 })
 export class AppComponent implements OnInit, OnDestroy {
   private cdr = inject(ChangeDetectorRef);
-  private readonly nfcReader = inject(NfcTagReaderService);
   private readonly acrReader = inject(AcrBleReaderService);
   private readonly nfcRelay = inject(NfcRelayService);
   state: AppState = 'checking-auth';
@@ -69,9 +67,6 @@ export class AppComponent implements OnInit, OnDestroy {
   appVersion = environment.buildDate;
   loginError = '';
   loginLoading = false;
-  readonly nfcState = this.nfcReader.state;
-  readonly nfcScans = this.nfcReader.scans;
-  readonly nfcReadError = this.nfcReader.readError;
   readonly acrState = this.acrReader.state;
   readonly acrScans = this.acrReader.scans;
   readonly acrReadError = this.acrReader.readError;
@@ -188,7 +183,6 @@ export class AppComponent implements OnInit, OnDestroy {
       );
 
       this.client = generateClient<Schema>();
-      void this.nfcReader.start();
       void this.acrReader.start();
       await this.checkAuth();
     } catch (error) {
@@ -231,7 +225,6 @@ export class AppComponent implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.paymentRequestSub?.unsubscribe();
-    this.nfcReader.stop();
     this.acrReader.stop();
     this.nfcRelay.detach();
     this.stopHeartbeat();

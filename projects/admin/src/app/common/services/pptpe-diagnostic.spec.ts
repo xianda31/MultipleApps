@@ -2,11 +2,11 @@ import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { AppComponent } from '../../../../../pptpe/src/app/app.component';
 import { AcrBleReaderService } from '../../../../../pptpe/src/app/nfc/acr-ble-reader.service';
-import { NfcTagReaderService, TagScan } from '../../../../../pptpe/src/app/nfc/nfc-tag-reader.service';
+import { TagScan } from '../../../../../pptpe/src/app/nfc/nfc-tag-reader.service';
 import { NfcRelayService } from '../../../../../pptpe/src/app/nfc/nfc-relay.service';
 
 describe('ppTPE reader diagnostic', () => {
-  it('shows only the latest UID and time on one line for each reader', () => {
+  it('shows the latest ACR UID and time without the phone NFC diagnostic', () => {
     const scans = signal<readonly TagScan[]>([
       { uid: '04E50142E37384', scannedAt: '2026-01-01T12:34:56' },
       { uid: 'OLDUID', scannedAt: '2026-01-01T12:30:00' },
@@ -22,7 +22,6 @@ describe('ppTPE reader diagnostic', () => {
     TestBed.configureTestingModule({
       imports: [AppComponent],
       providers: [
-        { provide: NfcTagReaderService, useValue: reader },
         { provide: AcrBleReaderService, useValue: reader },
         { provide: NfcRelayService, useValue: relay },
       ],
@@ -32,7 +31,8 @@ describe('ppTPE reader diagnostic', () => {
     fixture.detectChanges();
 
     const rows = fixture.nativeElement.querySelectorAll('.nfc-diagnostic__last-scan') as NodeListOf<HTMLElement>;
-    expect(rows.length).toBe(2);
+    expect(rows.length).toBe(1);
+    expect(fixture.nativeElement.textContent).not.toContain('Test NFC');
     for (const row of Array.from(rows)) {
       expect(row.textContent).toContain('04E50142E37384');
       expect(row.textContent).toContain('12:34:56');
@@ -45,7 +45,6 @@ describe('ppTPE reader diagnostic', () => {
     }
 
     expect(rows[0].parentElement!.textContent).toContain('Batterie : 80 %');
-    expect(rows[1].parentElement!.textContent).not.toContain('Batterie :');
     battery.set({ level: null, measuredAt: null, error: 'Niveau de batterie indisponible.' });
     fixture.detectChanges();
     expect(rows[0].parentElement!.textContent).toContain('Niveau de batterie indisponible.');
@@ -69,7 +68,6 @@ describe('ppTPE reader diagnostic', () => {
     TestBed.configureTestingModule({
       imports: [AppComponent],
       providers: [
-        { provide: NfcTagReaderService, useValue: reader },
         { provide: AcrBleReaderService, useValue: reader },
         { provide: NfcRelayService, useValue: relay },
       ],
@@ -104,7 +102,6 @@ describe('ppTPE reader diagnostic', () => {
     TestBed.configureTestingModule({
       imports: [AppComponent],
       providers: [
-        { provide: NfcTagReaderService, useValue: reader },
         { provide: AcrBleReaderService, useValue: reader },
         { provide: NfcRelayService, useValue: relay },
       ],
@@ -113,7 +110,7 @@ describe('ppTPE reader diagnostic', () => {
     fixture.componentInstance.state = 'connected';
     fixture.detectChanges();
     const cards = fixture.nativeElement.querySelectorAll('.device-card') as NodeListOf<HTMLElement>;
-    expect(cards.length).toBe(3);
+    expect(cards.length).toBe(2);
     expect(cards[0].textContent).toContain('Terminal TPE');
     const details = cards[1].querySelector('details')!;
     expect(details.open).toBeTrue();

@@ -158,10 +158,9 @@
 
 </section>
 
-@if (acrState().status !== 'unsupported' || nfcState().status !== 'unsupported') {
+@if (acrState().status !== 'unsupported') {
 <section class="pane pane--nfc" aria-label="Badgeuse NFC">
 
-  @if (acrState().status !== 'unsupported') {
   <ng-container *ngTemplateOutlet="readerDiagnostic; context: {
     title: 'Lecteur ACR1555U',
     state: acrState(),
@@ -172,17 +171,6 @@
     canRetry: ['permission', 'error', 'stopped'].includes(acrState().status),
     relay: true
   }"></ng-container>
-  }
-
-  @if (nfcState().status !== 'unsupported') {
-  <ng-container *ngTemplateOutlet="readerDiagnostic; context: {
-    title: 'Test NFC',
-    state: nfcState(),
-    scans: nfcScans(),
-    error: nfcReadError(),
-    canRetry: false
-  }"></ng-container>
-  }
 
 </section>
 }
