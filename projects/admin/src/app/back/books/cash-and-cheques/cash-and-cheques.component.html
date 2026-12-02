@@ -1,0 +1,19 @@
+<main class="cash-and-cheques" *ngIf="activeTab$ | async as activeTab">
+  <h1>Espèces et chèques</h1>
+  <nav class="nav nav-tabs" aria-label="Espèces et chèques">
+    <a class="nav-link" routerLink="." [queryParams]="{tab: 'especes'}" queryParamsHandling="merge"
+      [class.active]="activeTab === 'especes'" [attr.aria-current]="activeTab === 'especes' ? 'page' : null">
+      Espèces
+    </a>
+    <a class="nav-link" routerLink="." [queryParams]="{tab: 'cheques'}" queryParamsHandling="merge"
+      [class.active]="activeTab === 'cheques'" [attr.aria-current]="activeTab === 'cheques' ? 'page' : null">
+      Chèques
+    </a>
+  </nav>
+  <div *ngIf="cashVisited" [hidden]="activeTab !== 'especes'">
+    <app-cash-box-status />
+  </div>
+  <div *ngIf="chequesVisited" [hidden]="activeTab !== 'cheques'">
+    <app-cheque-explorer />
+  </div>
+</main>

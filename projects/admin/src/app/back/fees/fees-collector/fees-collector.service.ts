@@ -889,7 +889,18 @@ export class FeesCollectorService {
       if (already_charged) {
         return Game_status.COMPLETED;
       }
-      return Game_status.RECOVERED;
+
+      const hasLegacyCheckIns = game.gamers.some(gamer => gamer.validated || gamer.enabled === false);
+      if ((game.playersVersion ?? 0) > 0 || hasLegacyCheckIns) return Game_status.RECOVERED;
+
+      const gameId = this.DBhandler.create_custom_key(season, tournament.id);
+      const [checkIns, feeConfiguration] = await Promise.all([
+        this.DBhandler.listGameCheckIns(gameId),
+        this.DBhandler.readGameFeeConfiguration(gameId),
+      ]);
+      return checkIns.length > 0 || !!feeConfiguration
+        ? Game_status.RECOVERED
+        : Game_status.INITIAL;
     } catch (error) {
       console.warn('Dependencies not fully initialized in check_tournament_status (expected in degraded mode); returning INITIAL', error);
       return Game_status.INITIAL;

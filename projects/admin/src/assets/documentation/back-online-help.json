@@ -1138,12 +1138,12 @@
       "children": [
         {
           "id": "compta-etat-caisse",
-          "title": "etat de caisse",
-          "summary": "Comparer la caisse physique aux encaissements enregistrés et préparer les dépôts.",
+          "title": "espèces et chèques : espèces",
+          "summary": "Comparer les espèces en caisse au montant enregistré et préparer les dépôts.",
           "routeKey": "CashBoxStatus",
           "nav": {
             "menuTitle": "Comptabilite",
-            "subMenuTitle": "etat de caisse",
+            "subMenuTitle": "espèces et chèques",
             "icon": "bi-calculator",
             "groupLevel": "Administrateur"
           },
@@ -1152,7 +1152,7 @@
               "id": "introduction",
               "type": "text",
               "paragraphs": [
-                "L’état de caisse présente les montants théoriques enregistrés et permet de déclarer le montant constaté, de préparer les retraits destinés à la banque et de référencer les remises de chèques."
+                "Dans la page Espèces et chèques, l’onglet Espèces présente le montant théorique des espèces, permet de déclarer le montant constaté et d’enregistrer les retraits destinés à la banque. Les chèques sont gérés dans l’onglet Chèques."
               ]
             },
             {
@@ -1160,8 +1160,7 @@
               "type": "procedure",
               "title": "Contrôler la caisse",
               "steps": [
-                "Tamponner les chèques reçus, puis compter séparément les espèces et les chèques présents.",
-                "Comparer les montants constatés aux encaissements théoriques affichés.",
+                "Compter les espèces présentes et les comparer au montant théorique affiché.",
                 "En cas d’écart de caisse, rechercher son origine avant d’utiliser l’action d’alignement."
               ]
             },
@@ -1171,9 +1170,7 @@
               "title": "Préparer les dépôts en banque",
               "steps": [
                 "Saisir le montant d’espèces à retirer de la caisse pour le dépôt.",
-                "Sélectionner les chèques à inclure, puis créer le dépôt de chèques.",
-                "Après la remise, compléter la référence réelle du bordereau dans la zone « Bordereaux à référencer ».",
-                "Ouvrir la consolidation bancaire lorsque les dépôts apparaissent comme restant à rapprocher."
+                "Ouvrir le rapprochement bancaire lorsque les dépôts apparaissent comme restant à rapprocher."
               ]
             },
             {
@@ -1182,19 +1179,19 @@
               "title": "Avant de valider",
               "messages": [
                 "Un alignement de caisse enregistre une correction : il ne remplace pas la recherche de la vente ou de l’écriture à l’origine de l’écart.",
-                "Ne valider un retrait ou un bordereau qu’à partir des montants et références réellement préparés."
+                "Ne valider un retrait qu’à partir du montant réellement préparé."
               ]
             }
           ]
         },
         {
           "id": "compta-cheques",
-          "title": "cheques",
-          "summary": "Explorer les remises de chèques, leurs références et les écarts associés.",
+          "title": "espèces et chèques : chèques",
+          "summary": "Gérer les chèques en caisse et suivre leurs remises et les écarts associés.",
           "routeKey": "Cheques",
           "nav": {
             "menuTitle": "Comptabilite",
-            "subMenuTitle": "cheques",
+            "subMenuTitle": "espèces et chèques",
             "icon": "bi-calculator",
             "groupLevel": "Administrateur"
           },
@@ -1203,7 +1200,17 @@
               "id": "introduction",
               "type": "text",
               "paragraphs": [
-                "L’écran Chèques regroupe les remises, les chèques tracés et les éventuels écarts entre le détail des chèques et l’écriture de dépôt."
+                "Dans la page Espèces et chèques, l’onglet Chèques permet de préparer les dépôts, de renseigner les bordereaux et de consulter les remises, les chèques tracés et les éventuels écarts avec l’écriture de dépôt."
+              ]
+            },
+            {
+              "id": "preparer-depots-cheques",
+              "type": "procedure",
+              "title": "Préparer une remise de chèques",
+              "steps": [
+                "Sélectionner les chèques en caisse remis à la banque et les marquer pour dépôt.",
+                "Dans les dépôts en attente de bordereau, saisir la référence reçue de la banque et valider le dépôt.",
+                "Ouvrir le rapprochement bancaire lorsque le dépôt apparaît comme restant à rapprocher."
               ]
             },
             {
@@ -1211,9 +1218,9 @@
               "type": "procedure",
               "title": "Consulter et contrôler une remise",
               "steps": [
-                "Rechercher par bordereau, chèque, banque ou adhérent, ou filtrer par état.",
-                "Déplier une remise pour consulter la date, la banque, le numéro, l’adhérent et le montant de chaque chèque.",
-                "Comparer le total détaillé au montant de l’écriture de remise.",
+                "Dans la liste des remises et chèques, rechercher par bordereau, chèque, banque ou adhérent, quel que soit l’état. Les sections d’action ne sont pas filtrées.",
+                "Une recherche ouvre les remises correspondantes. Par banque, numéro ou adhérent, seuls les chèques correspondants sont affichés ; par bordereau ou relevé, tous les chèques de la remise sont affichés.",
+                "Les montants et nombres de la remise restent calculés sur tous ses chèques, même si la recherche n’en affiche qu’une partie.",
                 "Utiliser l’icône œil pour ouvrir l’écriture concernée lorsqu’un contrôle complémentaire est nécessaire."
               ]
             },

@@ -1,5 +1,13 @@
 [
   {
+    "id": "2026-12-02-regroupement-des-fonctions-de-retrait-especes-ou",
+    "publishedOn": "2026-12-02",
+    "site": "BACK_OFFICE",
+    "area": "COMPTABILITE",
+    "kind": "IMPROVEMENT",
+    "summary": "regroupement des fonctions de retrait espèces ou chèques et de la consultation dépôt chèques"
+  },
+  {
     "id": "2026-11-29-meilleure-ui-et-explication-du-processus-de",
     "publishedOn": "2026-11-29",
     "site": "BACK_OFFICE",

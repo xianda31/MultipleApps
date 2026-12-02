@@ -3,6 +3,7 @@
     <div>
       <h1 class="h3 mb-1"><i class="bi bi-journal-code me-2"></i>Éditeur du change log</h1>
       <p class="text-muted mb-0">Les enregistrements modifient directement le fichier JSON versionné.</p>
+      <p class="text-muted mb-0">Service local : <code>npm run changelog:server</code> (127.0.0.1:4301). Il démarre aussi avec <code>npm start</code>.</p>
     </div>
     <button type="button" class="btn btn-outline-secondary" (click)="reload()" [disabled]="loading || saving">
       <i class="bi bi-arrow-clockwise me-1"></i>Recharger

@@ -4,7 +4,7 @@ import { ShopComponent } from './shop/shop.component';
 import { FeesCollectorComponent } from './fees/fees-collector/fees-collector.component';
 import { BooksOverviewComponent } from './books/books-overview/books-overview.component';
 import { BooksEditorComponent } from './books/books-edit/books-editor.component';
-import { CashBoxStatusComponent } from './books/cash-box-status/cash-box-status.component';
+import { CashAndChequesComponent } from './books/cash-and-cheques/cash-and-cheques.component';
 import { BankReconciliationComponent } from './bank-reconciliation/bank-reconciliation.component';
 import { BalanceComponent } from './balance/balance.component';
 import { ImportExcelComponent } from './books/import-excel/import-excel.component';
@@ -45,7 +45,6 @@ import { SondageEditorComponent } from './sondage/sondage-editor/sondage-editor.
 import { SondageResultatsComponent } from './sondage/sondage-resultats/sondage-resultats.component';
 import { BilletterieComponent } from './collecte/collecte-vente.component';
 import { ImageToolsComponent } from './image-tools/image-tools.component';
-import { ChequeExplorerComponent } from './books/cheque-explorer/cheque-explorer.component';
 import { devOnlyGuard } from '../dev-only.guard';
 
 function secureBackRoutes(childRoutes: Routes): Routes {
@@ -96,8 +95,8 @@ export const routes: Routes = [
       { path: BACK_ROUTE_PATHS.MemberSales, component: MemberSalesComponent, canActivate: [AuthGuard] },
 
 
-      { path: BACK_ROUTE_PATHS.CashBoxStatus, component: CashBoxStatusComponent, canActivate: [AuthGuard] },
-      { path: BACK_ROUTE_PATHS.Cheques, component: ChequeExplorerComponent, canActivate: [AuthGuard] },
+      { path: BACK_ROUTE_PATHS.CashBoxStatus, component: CashAndChequesComponent, data: { initialTab: 'especes' } },
+      { path: BACK_ROUTE_PATHS.Cheques, component: CashAndChequesComponent, data: { initialTab: 'cheques' } },
       { path: BACK_ROUTE_PATHS.BankReconciliation, component: BankReconciliationComponent, canActivate: [AuthGuard] },
       { path: BACK_ROUTE_PATHS.ExpenseAndRevenue, component: ExpenseAndRevenueComponent, canActivate: [AuthGuard] },
       { path: BACK_ROUTE_PATHS.BooksEditor, component: BooksEditorComponent, canActivate: [AuthGuard] },
