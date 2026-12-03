@@ -8,7 +8,6 @@
         <span class="shop-heading-icon"><i class="bi" [class.bi-shop]="!onlineMode" [class.bi-bag-heart]="onlineMode"></i></span>
         <div>
           <div class="shop-heading-title">{{onlineMode ? 'Boutique en ligne' : 'Vente aux adhérents'}}</div>
-          <div class="shop-heading-subtitle">{{onlineMode ? 'Choisissez vos produits et réglez en toute sécurité.' : 'Sélectionnez un adhérent, composez son panier puis encaissez.'}}</div>
         </div>
       </div>
 
@@ -20,15 +19,11 @@
       }
       @if (!onlineMode) {
       <div class="shop-header-buyer">
-        <div class="shop-step-heading mb-0" [class.completed]="buyer">
-          <span class="shop-step-number">{{ buyer ? '✓' : '1' }}</span>
-          <span>{{ buyer ? 'Acheteur' : 'Sélection acheteur' }}</span>
-        </div>
         <div class="shop-buyer-header mb-0" [class.awaiting-buyer]="!buyer" [formGroup]="buyerForm">
           <i class="bi" [class.bi-person-check-fill]="buyer" [class.bi-person-fill]="!buyer"></i>
           <app-input-member #buyerInput class="buyer-input" [members]="members" formControlName="buyer"
             [loading]="membersLoading"
-            placeholder="Rechercher un adhérent"></app-input-member>
+            placeholder="Sélection acheteur"></app-input-member>
           <button type="button" class="btn btn-sm btn-link p-0 text-secondary"
             [disabled]="isSaving || tpePaymentInProgress"
             (click)="clear_sale()" title="Nouvelle vente" aria-label="Réinitialiser et commencer une nouvelle vente">
@@ -38,13 +33,6 @@
       </div>
       }
 
-      @if (tpePaymentActive && !onlineMode) {
-      <div class="tpe-header-center">
-        <app-tpe-reader-indicator [connected]="tpeReaderConnected" [scanning]="tpeReaderScanning"
-          [label]="tpeReaderLabel" [remote]="tpeRemoteMode"
-          (retry)="onRetryConnect()" (disconnect)="onDisconnectReader()"></app-tpe-reader-indicator>
-      </div>
-      }
       <div *ngIf="!onlineMode" class="shop-date-control ms-auto">
         <i class="bi bi-calendar3" aria-hidden="true"></i>
         <input type="date" class="form-control form-control-sm"
@@ -52,10 +40,6 @@
           [disabled]="isSaving || tpePaymentInProgress">
       </div>
     </div>
-
-    @if (tpePaymentActive && !onlineMode) {
-    <app-shared-tpe-status [connected]="tpeReaderConnected" [showAvailability]="false"></app-shared-tpe-status>
-    }
 
     @if (accountingCheckoutBlocked) {
     <div class="alert alert-warning my-3" role="alert">
@@ -118,7 +102,7 @@
     }
 
     <!-- Main content: 2-panel layout -->
-    <div class="shop-panels">
+    <div class="shop-panels" [class.cart-hidden]="!buyer && !onlineMode">
 
       <!-- Panel: Product types -->
       <aside class="shop-panel-types" aria-label="Types de produits">
@@ -127,43 +111,18 @@
           <span>Catalogue</span>
           <span class="shop-type-count">{{ productTypes.length }}</span>
         </div>
-        <div class="shop-type-list">
-          @for (type of productTypes; track type.code) {
-          <button type="button" class="shop-type-button"
-            [class.active]="selectedProductType === type.code"
-            [style]="productTypeStyle(type)"
-            [attr.aria-pressed]="selectedProductType === type.code"
-            (click)="selectProductType(type.code)">
-            <span class="shop-type-glyph">
-              @if (type.glyph.startsWith('bi-')) {
-              <i [class]="'bi ' + type.glyph"></i>
-              } @else {
-              {{ type.glyph }}
-              }
-            </span>
-            <span class="shop-type-copy">
-              <strong>{{ productTypeDescription(type.code, type.products[0]?.account) }}</strong>
-              <small>{{ type.products.length }} {{ type.products.length > 1 ? 'offres' : 'offre' }}</small>
-            </span>
-            <i class="bi bi-chevron-right shop-type-arrow"></i>
-          </button>
-          }
-        </div>
+        <ng-container [ngTemplateOutlet]="catalogueTypes"></ng-container>
       </aside>
 
       <!-- Panel: Products (scrollable) -->
       <section class="shop-panel-products" [class.buyer-required]="!onlineMode && !buyer"
+        [class.mobile-hidden]="mobileView !== 'products'"
         [class.pe-none]="!buyerBalanceReady || buyerBalanceLoading || isSaving || tpePaymentInProgress || accountingCheckoutBlocked || (onlineMode && !onlinePaymentActive)"
         [class.opacity-50]="!buyerBalanceReady || buyerBalanceLoading || isSaving || tpePaymentInProgress || accountingCheckoutBlocked || (onlineMode && !onlinePaymentActive)">
-        @if (!onlineMode) {
-        <div class="shop-step-heading products-heading" [class.completed]="buyer">
-          <span class="shop-step-number">2</span>
+        <div class="shop-step-heading products-heading" [class.completed]="buyer"
+          [class.online-products-heading]="onlineMode">
           <span>{{ productTypeDescription(selectedProductType, selectedProducts[0]?.account) || 'Produits' }}</span>
-          @if (!buyer) {
-          <small class="fw-normal text-muted">— choisissez d’abord un acheteur</small>
-          }
         </div>
-        }
         <div class="shop-products-content" [attr.inert]="!onlineMode && !buyer ? '' : null"
           [attr.aria-disabled]="!onlineMode && !buyer">
           <div class="shop-product-grid">
@@ -210,7 +169,7 @@
       </section>
 
       <!-- Panel: Buyer + Cart (fixed panel — never scrolls away) -->
-      <div class="shop-panel-cart">
+      <div class="shop-panel-cart" [class.mobile-hidden]="mobileView !== 'cart'">
         <div *ngIf="buyer || onlineMode">
           <app-cart [message]="message" [onlineMode]="onlineMode" [canEditPrice]="canEditPrice" [members]="members"
             [onlinePaymentActive]="onlinePaymentActive" [tpePaymentActive]="tpePaymentActive"
@@ -219,14 +178,83 @@
             [checkoutDisabled]="checkoutBlocked || isSaving" [checkoutWarning]="checkoutWarning"
             (complete)="cart_confirmed()" (stripeCheckout)="on_stripe_checkout()" (tpePayment)="onPayByCard()"
             (assetUsableChange)="asset_amount = $event" (debtAmountChange)="debt_amount = $event">
+            @if (tpePaymentActive && !onlineMode) {
+            <div class="shop-cart-tpe-status" cart-title-end>
+              <app-tpe-reader-indicator [connected]="tpeReaderConnected" [scanning]="tpeReaderScanning"
+                [label]="tpeReaderLabel" [remote]="tpeRemoteMode"
+                (retry)="onRetryConnect()" (disconnect)="onDisconnectReader()"></app-tpe-reader-indicator>
+              <app-shared-tpe-status [connected]="tpeReaderConnected" [showAvailability]="false"></app-shared-tpe-status>
+            </div>
+            }
           </app-cart>
         </div>
 
       </div>
 
     </div>
+
+    @if (addedToCart) {
+    <div class="shop-add-feedback" role="status">Ajouté au panier</div>
+    }
+    <nav class="shop-mobile-tabs" aria-label="Vue de la boutique">
+      <button type="button" class="shop-catalogue-toggle" (click)="openCatalogue(catalogueDrawer)"
+        [attr.aria-expanded]="catalogueOpen"
+        [attr.aria-label]="'Rubriques : ' + (productTypeDescription(selectedProductType, selectedProducts[0]?.account) || 'Catalogue')">
+        <i class="bi bi-list me-1" aria-hidden="true"></i><span>Rubriques</span>
+      </button>
+      <button type="button" class="shop-mobile-view-toggle" [class.active]="mobileView === 'products'"
+        [attr.aria-pressed]="mobileView === 'products'"
+        (click)="mobileView = 'products'">
+        <i class="bi bi-grid me-1" aria-hidden="true"></i>Produits
+      </button>
+      <button type="button" class="shop-mobile-view-toggle" [class.active]="mobileView === 'cart'"
+        [attr.aria-pressed]="mobileView === 'cart'"
+        [attr.aria-label]="'Panier, ' + cartItemCount + (cartItemCount > 1 ? ' articles' : ' article')"
+        [disabled]="!buyer && !onlineMode" (click)="mobileView = 'cart'">
+        <span class="shop-cart-icon" aria-hidden="true">
+          <i class="bi bi-cart"></i>
+          @if (cartItemCount > 0) {
+          <span class="shop-cart-count">{{ cartItemCount }}</span>
+          }
+        </span> Panier
+      </button>
+    </nav>
   </div>
 </div>
+
+<ng-template #catalogueTypes let-offcanvas="offcanvas">
+  <div class="shop-type-list">
+    @for (type of productTypes; track type.code) {
+    <button type="button" class="shop-type-button"
+      [class.active]="selectedProductType === type.code"
+      [style]="productTypeStyle(type)"
+      [attr.aria-pressed]="selectedProductType === type.code"
+      (click)="selectProductType(type.code); offcanvas?.close(); mobileView = 'products'">
+      <span class="shop-type-glyph">
+        @if (type.glyph.startsWith('bi-')) {
+        <i [class]="'bi ' + type.glyph"></i>
+        } @else {
+        {{ type.glyph }}
+        }
+      </span>
+      <span class="shop-type-copy">
+        <strong>{{ productTypeDescription(type.code, type.products[0]?.account) }}</strong>
+      </span>
+      <i class="bi bi-chevron-right shop-type-arrow"></i>
+    </button>
+    }
+  </div>
+</ng-template>
+
+<ng-template #catalogueDrawer let-offcanvas>
+  <div class="offcanvas-header">
+    <h2 class="offcanvas-title fs-5" id="shop-catalogue-title">Rubriques</h2>
+    <button type="button" class="btn-close" aria-label="Fermer" (click)="offcanvas.dismiss()"></button>
+  </div>
+  <div class="offcanvas-body shop-catalogue-drawer">
+    <ng-container [ngTemplateOutlet]="catalogueTypes" [ngTemplateOutletContext]="{ offcanvas: offcanvas }"></ng-container>
+  </div>
+</ng-template>
 
 <!-- ===== Modal : sélection du 2e membre pour produit couplé ===== -->
 @if (showPairedModal && pendingPairedProduct) {

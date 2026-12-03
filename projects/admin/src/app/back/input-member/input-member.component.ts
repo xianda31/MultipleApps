@@ -23,6 +23,7 @@ export class InputMemberComponent implements ControlValueAccessor {
 
   @Input() members: Member[] = [];
   @Input() loading = false;
+  @Input() placeholder = 'Rechercher un membre';
   input!: string;
   searchInput: string = '';
 

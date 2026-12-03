@@ -1,5 +1,8 @@
 import { BehaviorSubject, EMPTY, Subject } from 'rxjs';
+import { TemplateRef } from '@angular/core';
+import { fakeAsync, tick } from '@angular/core/testing';
 import { Member } from '../../common/interfaces/member.interface';
+import { Product } from '../products/product.interface';
 import { ShopComponent } from './shop.component';
 import { SystemDataService } from '../../common/services/system-data.service';
 import { SystemConfiguration } from '../../common/interfaces/system-conf.interface';
@@ -60,6 +63,7 @@ describe('ShopComponent buyer list', () => {
     stripeCheckout.getPendingSessionId.and.returnValue(null);
     const eventTicketGuard = jasmine.createSpyObj('EventTicketGuardService', ['refusalReason']);
     eventTicketGuard.refusalReason.and.resolveTo(null);
+    const offcanvas = jasmine.createSpyObj('NgbOffcanvas', ['open']);
     const component = new ShopComponent(
       cartService,
       membersService,
@@ -83,9 +87,62 @@ describe('ShopComponent buyer list', () => {
       books,
       eventTicketGuard,
       jasmine.createSpyObj('CardSaleService', ['start']),
+      offcanvas,
     );
-    return { component, members$, membersService, toast, cartService, loggedMember$, buyerContext, stripeCheckout, eventTicketGuard, products, cart$, configuration };
+    return { component, members$, membersService, toast, cartService, loggedMember$, buyerContext, stripeCheckout, eventTicketGuard, products, cart$, configuration, offcanvas };
   }
+
+  it('opens only one catalogue and cleans it up on dismissal or destruction', () => {
+    const { component, offcanvas } = createComponent();
+    const hidden = new Subject<void>();
+    const ref = { hidden, dismiss: jasmine.createSpy('dismiss') };
+    const template = {} as TemplateRef<unknown>;
+    offcanvas.open.and.returnValue(ref);
+
+    component.openCatalogue(template);
+    component.openCatalogue(template);
+    expect(offcanvas.open).toHaveBeenCalledTimes(1);
+    expect(component.catalogueOpen).toBeTrue();
+
+    hidden.next();
+    expect(component.catalogueOpen).toBeFalse();
+    component.openCatalogue(template);
+    component.ngOnDestroy();
+    expect(ref.dismiss).toHaveBeenCalled();
+  });
+
+  it('only confirms a paired product after the second member is selected', fakeAsync(() => {
+    const { component, cartService } = createComponent();
+    const buyer = { id: 'buyer', lifecycleStatus: 'ACTIVE' } as Member;
+    const partner = { id: 'partner', lifecycleStatus: 'ACTIVE' } as Member;
+    component.buyerForm.setValue({ buyer });
+    component.buyerBalanceReady = true;
+    component.on_product_click({ paired: true } as Product);
+    expect(component.showPairedModal).toBeTrue();
+    expect(component.addedToCart).toBeFalse();
+    component.on_paired_confirmed();
+    expect(cartService.addToCart).not.toHaveBeenCalled();
+
+    component.pairedSecondMember = partner;
+    component.on_paired_confirmed();
+    expect(cartService.addToCart).toHaveBeenCalledTimes(1);
+    expect(component.addedToCart).toBeTrue();
+    tick(2000);
+    expect(component.addedToCart).toBeFalse();
+    component.ngOnDestroy();
+  }));
+
+  it('confirms an individual product after it is added', fakeAsync(() => {
+    const { component, cartService } = createComponent();
+    component.buyerForm.setValue({ buyer: { id: 'buyer', lifecycleStatus: 'ACTIVE' } as Member });
+    component.buyerBalanceReady = true;
+    component.on_product_click({ paired: false } as Product);
+    expect(cartService.addToCart).toHaveBeenCalledTimes(1);
+    expect(component.addedToCart).toBeTrue();
+    tick(2000);
+    expect(component.addedToCart).toBeFalse();
+    component.ngOnDestroy();
+  }));
 
   it('uses configured type descriptions, falls back to the account, and follows configuration updates', async () => {
     const { component, configuration } = createComponent(true);
@@ -159,7 +216,11 @@ describe('ShopComponent buyer list', () => {
     expect(component.onlineMode).toBeFalse();
     cart$.next({ items: [{ product: 'card' }] });
     expect(component.hasPendingSale).toBeTrue();
+    expect(component.cartItemCount).toBe(1);
+    cart$.next({ items: [{ product: 'card' }, { product: 'card' }] });
+    expect(component.cartItemCount).toBe(2);
     cart$.next({ items: [] });
+    expect(component.cartItemCount).toBe(0);
     component.tpePaymentInProgress = true;
     component.clear_sale();
     expect(cartService.clearCart).not.toHaveBeenCalled();

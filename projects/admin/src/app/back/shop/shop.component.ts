@@ -1,5 +1,6 @@
-import { AfterViewInit, Component, Input, OnDestroy, OnInit, ViewChild } from '@angular/core';
+import { AfterViewInit, Component, Input, OnDestroy, OnInit, TemplateRef, ViewChild } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
+import { NgbOffcanvas, NgbOffcanvasRef } from '@ng-bootstrap/ng-bootstrap';
 import { FormGroup, FormControl, Validators, ReactiveFormsModule, FormsModule } from '@angular/forms';
 import { LicenseStatus, Member } from '../../common/interfaces/member.interface';
 import { CartService } from './cart/cart.service';
@@ -94,6 +95,9 @@ export class ShopComponent implements OnInit, OnDestroy, AfterViewInit {
   products_array: Map<string, Product[]> = new Map();
   productTypes: ProductType[] = [];
   selectedProductType = '';
+  mobileView: 'products' | 'cart' = 'products';
+  catalogueOpen = false;
+  private catalogueRef?: NgbOffcanvasRef;
   private productTypeDescriptions = new Map<string, string>();
 
   logged_member: Member | null = null;
@@ -120,6 +124,12 @@ export class ShopComponent implements OnInit, OnDestroy, AfterViewInit {
   private bookEntriesReady = false;
   private shouldNotifyBuyerFlagsAfterSync = false;
   private cartItemsSnapshot: CartItem[] = [];
+  addedToCart = false;
+  private addedToCartTimer?: ReturnType<typeof setTimeout>;
+  get cartItemCount(): number {
+    return this.cartItemsSnapshot.length;
+  }
+
   get hasPendingSale(): boolean {
     return this.isSaving || this.tpePaymentInProgress || this.showPairedModal || this.cartItemsSnapshot.length > 0;
   }
@@ -206,6 +216,7 @@ export class ShopComponent implements OnInit, OnDestroy, AfterViewInit {
     private bookService: BookService,
     private eventTicketGuard: EventTicketGuardService,
     private cardSale: CardSaleService,
+    private offcanvas: NgbOffcanvas,
   ) {}
 
   ngAfterViewInit(): void {
@@ -347,6 +358,8 @@ export class ShopComponent implements OnInit, OnDestroy, AfterViewInit {
   }
 
   ngOnDestroy(): void {
+    this.catalogueRef?.dismiss();
+    clearTimeout(this.addedToCartTimer);
     this.checkoutStateSubscription?.unsubscribe();
     this.bookEntriesSubscription?.unsubscribe();
     this.bookEntriesLoadingSubscription?.unsubscribe();
@@ -471,6 +484,7 @@ export class ShopComponent implements OnInit, OnDestroy, AfterViewInit {
     } else {
       const item = this.cartService.build_cart_item(product, this.buyer!);
       this.cartService.addToCart(item);
+      this.showAddedToCart();
     }
   }
 
@@ -480,9 +494,19 @@ export class ShopComponent implements OnInit, OnDestroy, AfterViewInit {
     if (!this.ensureBuyerCanPurchase(this.buyer) || !this.ensureBuyerCanPurchase(this.pairedSecondMember)) return;
     const item = this.cartService.build_cart_item(this.pendingPairedProduct, this.buyer!, this.pairedSecondMember);
     this.cartService.addToCart(item);
+    this.showAddedToCart();
     this.showPairedModal = false;
     this.pendingPairedProduct = null;
     this.pairedSecondMember = null;
+  }
+
+  private showAddedToCart(): void {
+    this.addedToCart = true;
+    clearTimeout(this.addedToCartTimer);
+    this.addedToCartTimer = setTimeout(() => {
+      this.addedToCart = false;
+      this.addedToCartTimer = undefined;
+    }, 2000);
   }
 
   /**
@@ -570,8 +594,12 @@ export class ShopComponent implements OnInit, OnDestroy, AfterViewInit {
 
   clear_sale(): void {
     if (this.isSaving || this.tpePaymentInProgress) return;
+    clearTimeout(this.addedToCartTimer);
+    this.addedToCartTimer = undefined;
+    this.addedToCart = false;
     this.cartService.clearCart();
     this.buyerForm.reset();
+    this.mobileView = 'products';
     this.debt_amount = 0;
     this.asset_amount = 0;
     setTimeout(() => this.focusBuyerInput());
@@ -786,6 +814,19 @@ export class ShopComponent implements OnInit, OnDestroy, AfterViewInit {
 
   selectProductType(code: string): void {
     this.selectedProductType = code;
+  }
+
+  openCatalogue(content: TemplateRef<unknown>): void {
+    if (this.catalogueRef) return;
+    const ref = this.offcanvas.open(content, { position: 'start', ariaLabelledBy: 'shop-catalogue-title' });
+    this.catalogueRef = ref;
+    this.catalogueOpen = true;
+    ref.hidden.subscribe(() => {
+      if (this.catalogueRef === ref) {
+        this.catalogueRef = undefined;
+        this.catalogueOpen = false;
+      }
+    });
   }
 
   get selectedProducts(): Product[] {
