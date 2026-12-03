@@ -79,7 +79,7 @@
   }
 
   <!-- Scan BLE en cours -->
-  @if (state === 'scanning') {
+  @if (state === 'scanning' && !firmwareInstalling) {
   <div class="state-card">
     <div class="spinner-border text-warning mb-3" style="width:2.5rem;height:2.5rem;"></div>
     <h5 class="text-warning">Recherche du lecteur…</h5>
@@ -90,19 +90,24 @@
   </div>
   }
 
-  @if (state === 'connecting') {
+  @if (firmwareInstalling) {
+  <div class="state-card">
+    <div class="spinner-border text-info mb-3" style="width:2.5rem;height:2.5rem;"></div>
+    <h5 class="text-info">Mise à jour du WisePad 3…</h5>
+    <p class="text-warning small mb-1">Mise à jour firmware : {{ firmwareProgress }}%</p>
+    <div class="progress" style="height:6px;width:180px;margin:0 auto;">
+      <div class="progress-bar bg-warning" [style.width.%]="firmwareProgress"></div>
+    </div>
+    <p class="text-muted small mt-2">Ne pas éteindre le lecteur</p>
+    @if (firmwareWarning) { <p class="text-warning small" role="alert">{{ firmwareWarning }}</p> }
+  </div>
+  }
+
+  @if (state === 'connecting' && !firmwareInstalling) {
   <div class="state-card">
     <div class="spinner-border text-info mb-3" style="width:2.5rem;height:2.5rem;"></div>
     <h5 class="text-info">Connexion à {{ readerLabel || 'WisePad 3' }}…</h5>
-    @if (firmwareProgress > 0) {
-      <p class="text-warning small mb-1">Mise à jour firmware : {{ firmwareProgress }}%</p>
-      <div class="progress" style="height:6px;width:180px;margin:0 auto;">
-        <div class="progress-bar bg-warning" [style.width.%]="firmwareProgress"></div>
-      </div>
-      <p class="text-muted small mt-2">Ne pas éteindre le lecteur</p>
-    } @else {
-      <p class="text-muted small">Association Bluetooth en cours — veuillez patienter</p>
-    }
+    <p class="text-muted small">Association Bluetooth en cours — veuillez patienter</p>
     @if (tokenError) {
       <p class="text-danger small mt-2">{{ tokenError }}</p>
     }
@@ -110,7 +115,7 @@
   }
 
   <!-- Connecté — en attente d'une vente -->
-  @if (state === 'connected') {
+  @if (state === 'connected' && !firmwareInstalling) {
   <div class="nfc-diagnostic device-card" aria-live="polite">
     <div class="nfc-diagnostic__heading">
       <i class="bi bi-credit-card-2-front-fill" aria-hidden="true"></i>
@@ -145,7 +150,7 @@
   }
 
   <!-- Erreur (lecteur introuvable ou déconnexion) -->
-  @if (state === 'error') {
+  @if (state === 'error' && !firmwareInstalling) {
   <div class="state-card error-card">
     <i class="bi bi-exclamation-triangle-fill text-danger display-3 mb-3"></i>
     <h5 class="text-danger mb-2">Erreur TPE</h5>

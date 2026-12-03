@@ -47,6 +47,7 @@ interface Light {
 })
 export class AppComponent implements OnInit, OnDestroy {
   private cdr = inject(ChangeDetectorRef);
+  private readonly stripeTerminal = StripeTerminal;
   private readonly acrReader = inject(AcrBleReaderService);
   private readonly nfcRelay = inject(NfcRelayService);
   state: AppState = 'checking-auth';
@@ -56,6 +57,8 @@ export class AppComponent implements OnInit, OnDestroy {
   signingOut = false;
   readerLabel = '';
   tpeBattery: { level: number; charging: boolean } | null = null;
+  firmwareInstalling = false;
+  firmwareWarning = '';
   firmwareProgress = 0;
   currentMemberName = '';
   currentAmountCents = 0;
@@ -117,6 +120,7 @@ export class AppComponent implements OnInit, OnDestroy {
   private readonly BLE_SETTLE_MS = 650;
   private readonly TPE_SCAN_TIMEOUT_MS = 12_000;
   private readonly TPE_CONNECT_TIMEOUT_MS = 90_000;
+  private readonly FIRMWARE_WARNING_MS = 15 * 60_000;
   private readonly TPE_RETRY_DELAY_MS = 12_000;
 
   private client!: ReturnType<typeof generateClient<Schema>>;
@@ -129,6 +133,9 @@ export class AppComponent implements OnInit, OnDestroy {
   private heartbeatInterval: any = null;
   private resumeWatchdog: any = null;
   private tpeRetryTimer: ReturnType<typeof setTimeout> | null = null;
+  private tpeConnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private tpeConnectTimeoutReject: ((error: Error) => void) | null = null;
+  private firmwareWarningTimer: ReturnType<typeof setTimeout> | null = null;
   private lastResumeTime = 0;
   private tpeStarting = false;
 
@@ -216,6 +223,7 @@ export class AppComponent implements OnInit, OnDestroy {
 
   get signOutBlockReason(): string {
     if (this.signingOut) return 'Déconnexion du compte en cours…';
+    if (this.firmwareInstalling) return 'Attendez la fin de la mise à jour du lecteur de paiement.';
     if (this.tpeStarting) return 'Attendez la fin de la connexion au lecteur de paiement.';
     if (this.paymentClaimInFlight || this.state === 'processing') return 'Terminez ou annulez le paiement en cours.';
     if (this.relayCollector().status === 'active') return 'Arrêtez ou suspendez le pointage ou la lecture depuis l’application admin.';
@@ -230,6 +238,8 @@ export class AppComponent implements OnInit, OnDestroy {
     this.stopHeartbeat();
     this.clearResumeWatchdog();
     this.clearTpeRetry();
+    this.clearTpeConnectTimer();
+    this.clearFirmwareWarningTimer();
     // Fermeture propre : marquer la session comme déconnectée
     this.upsertTPESession('disconnected', '').catch(() => {});
   }
@@ -309,7 +319,7 @@ export class AppComponent implements OnInit, OnDestroy {
   // ──────────────────────────────────────────────────────────
 
   private async startTPE(): Promise<void> {
-    if (this.tpeStarting || this.signingOut || !this.tpeSessionId) return;
+    if (this.tpeStarting || this.firmwareInstalling || this.signingOut || !this.tpeSessionId) return;
     this.clearTpeRetry();
     this.tpeStarting = true;
     this.state = 'scanning';
@@ -318,7 +328,7 @@ export class AppComponent implements OnInit, OnDestroy {
     try {
       await this.initCapacitor();
       // Clean up any residual session -- SDK is guaranteed initialized here
-      await StripeTerminal.disconnectReader().catch(() => {});
+      await this.stripeTerminal.disconnectReader().catch(() => {});
       await this.upsertTPESession('scanning', '');
 
       const readers = await this.discoverReaders();
@@ -337,24 +347,21 @@ export class AppComponent implements OnInit, OnDestroy {
       this.state = 'connecting';
       this.readerLabel = this.friendlyReaderLabel(readers[0]);
 
-      let connectTimeoutId: ReturnType<typeof setTimeout> | undefined;
       try {
+        const connectTimeout = new Promise<never>((_, reject) => {
+          this.tpeConnectTimeoutReject = reject;
+          this.armTpeConnectTimer();
+        });
         await Promise.race([
-          StripeTerminal.connectReader({
+          this.stripeTerminal.connectReader({
             reader: readers[0],
             autoReconnectOnUnexpectedDisconnect: true,
           }),
-          new Promise<never>((_, reject) => {
-            connectTimeoutId = setTimeout(() => {
-              reject(new Error('Timeout connexion lecteur (90 s)'));
-              void StripeTerminal.disconnectReader().catch((error) => {
-                console.error('[ppTPE] Nettoyage après timeout de connexion impossible', error);
-              });
-            }, this.TPE_CONNECT_TIMEOUT_MS);
-          }),
+          connectTimeout,
         ]);
       } finally {
-        if (connectTimeoutId !== undefined) clearTimeout(connectTimeoutId);
+        this.clearTpeConnectTimer();
+        this.tpeConnectTimeoutReject = null;
       }
       this.clearTpeRetry();
       this.state = 'connected';
@@ -448,8 +455,7 @@ export class AppComponent implements OnInit, OnDestroy {
 
     await StripeTerminal.addListener(TerminalEventsEnum.StartInstallingUpdate, () => {
       console.log('[ppTPE] Mise à jour firmware WisePad 3 démarrée');
-      this.firmwareProgress = 0;
-      this.cdr.detectChanges();
+      this.onFirmwareUpdateStarted();
     });
 
     await StripeTerminal.addListener(TerminalEventsEnum.ReaderSoftwareUpdateProgress, ({ progress }) => {
@@ -465,7 +471,7 @@ export class AppComponent implements OnInit, OnDestroy {
       } else {
         console.log('[ppTPE] Mise à jour firmware WisePad 3 terminée');
       }
-      this.firmwareProgress = 0;
+      this.onFirmwareUpdateFinished();
     });
 
     // Motif de déconnexion BLE (diagnostic)
@@ -496,17 +502,17 @@ export class AppComponent implements OnInit, OnDestroy {
     // Watchdog au réveil : si aucun ConnectionStatus(Connected) dans les 5s → forcer reconnexion
     // Couvre le cas où les events SDK ont été perdus pendant la mise en veille Android
     document.addEventListener('resume', () => {
-      if (this.signingOut || !this.tpeSessionId) return;
+      if (this.signingOut || this.firmwareInstalling || !this.tpeSessionId) return;
       const now = Date.now();
       if (now - this.lastResumeTime < 1000) return; // débounce Capacitor double-fire
       this.lastResumeTime = now;
-      if (this.state === 'connected' || this.state === 'processing') {
+      if (!this.firmwareInstalling && (this.state === 'connected' || this.state === 'processing')) {
         // Heartbeat immédiat pour éviter la détection de staleness côté shop
         this.upsertTPESession('connected', this.readerLabel).catch(() => {});
         console.warn('[ppTPE] App resumed — watchdog BLE 5s démarré');
         this.clearResumeWatchdog();
         this.resumeWatchdog = setTimeout(async () => {
-          if (this.state === 'connected' || this.state === 'processing') {
+          if (!this.firmwareInstalling && (this.state === 'connected' || this.state === 'processing')) {
             console.warn('[ppTPE] Watchdog: aucune confirmation BLE → forcer reconnexion');
             this.tpeBattery = null;
             this.stopHeartbeat();
@@ -760,7 +766,7 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   private scheduleTpeRetry(): void {
-    if (this.tpeRetryTimer !== null || this.signingOut || !this.tpeSessionId) return;
+    if (this.tpeRetryTimer !== null || this.firmwareInstalling || this.signingOut || !this.tpeSessionId) return;
     console.info(`[ppTPE] Nouvelle tentative de connexion dans ${this.TPE_RETRY_DELAY_MS / 1000}s`);
     this.tpeRetryTimer = setTimeout(() => {
       this.tpeRetryTimer = null;
@@ -776,6 +782,57 @@ export class AppComponent implements OnInit, OnDestroy {
     if (this.tpeRetryTimer !== null) {
       clearTimeout(this.tpeRetryTimer);
       this.tpeRetryTimer = null;
+    }
+  }
+
+  private armTpeConnectTimer(): void {
+    this.clearTpeConnectTimer();
+    if (!this.tpeConnectTimeoutReject || this.firmwareInstalling) return;
+    this.tpeConnectTimer = setTimeout(() => {
+      this.tpeConnectTimer = null;
+      this.tpeConnectTimeoutReject?.(new Error('Timeout connexion lecteur (90 s)'));
+      void this.stripeTerminal.disconnectReader().catch((error) => {
+        console.error('[ppTPE] Nettoyage après timeout de connexion impossible', error);
+      });
+    }, this.TPE_CONNECT_TIMEOUT_MS);
+  }
+
+  private clearTpeConnectTimer(): void {
+    if (this.tpeConnectTimer !== null) {
+      clearTimeout(this.tpeConnectTimer);
+      this.tpeConnectTimer = null;
+    }
+  }
+
+  private onFirmwareUpdateStarted(): void {
+    this.firmwareInstalling = true;
+    this.firmwareProgress = 0;
+    this.firmwareWarning = '';
+    this.clearTpeConnectTimer();
+    this.clearTpeRetry();
+    this.clearResumeWatchdog();
+    this.clearFirmwareWarningTimer();
+    this.firmwareWarningTimer = setTimeout(() => {
+      this.firmwareWarning = 'La mise à jour prend plus de 15 minutes. Laissez le lecteur allumé et contactez le support Stripe.';
+      this.cdr.detectChanges();
+    }, this.FIRMWARE_WARNING_MS);
+    this.cdr.detectChanges();
+  }
+
+  private onFirmwareUpdateFinished(): void {
+    this.firmwareInstalling = false;
+    this.firmwareProgress = 0;
+    this.firmwareWarning = '';
+    this.clearFirmwareWarningTimer();
+    this.armTpeConnectTimer();
+    if (!this.tpeStarting && (this.state === 'error' || this.state === 'scanning')) this.scheduleTpeRetry();
+    this.cdr.detectChanges();
+  }
+
+  private clearFirmwareWarningTimer(): void {
+    if (this.firmwareWarningTimer !== null) {
+      clearTimeout(this.firmwareWarningTimer);
+      this.firmwareWarningTimer = null;
     }
   }
 
