@@ -127,7 +127,7 @@
           [attr.aria-disabled]="!onlineMode && !buyer">
           <div class="shop-product-grid">
             @for (product of selectedProducts; track product.id) {
-              <button type="button" [style]="product_gradient_style(product)" class="shop-product-card"
+              <button type="button" class="shop-product-card"
                 (click)="on_product_click(product)"
                 [attr.aria-label]="'Ajouter ' + product.name + ' au panier pour ' + product.price.toFixed(2) + ' euros'"
                 [title]="product.description && product.description !== product.name ? product.description : ''">
@@ -227,7 +227,6 @@
     @for (type of productTypes; track type.code) {
     <button type="button" class="shop-type-button"
       [class.active]="selectedProductType === type.code"
-      [style]="productTypeStyle(type)"
       [attr.aria-pressed]="selectedProductType === type.code"
       (click)="selectProductType(type.code); offcanvas?.close(); mobileView = 'products'">
       <span class="shop-type-glyph">

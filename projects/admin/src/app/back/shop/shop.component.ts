@@ -808,10 +808,6 @@ export class ShopComponent implements OnInit, OnDestroy, AfterViewInit {
     return this.shopProducts.getProductColorStyle(product);
   }
 
-  product_gradient_style(product: Product): string {
-    return this.shopProducts.getProductGradientStyle(product);
-  }
-
   selectProductType(code: string): void {
     this.selectedProductType = code;
   }
@@ -837,10 +833,6 @@ export class ShopComponent implements OnInit, OnDestroy, AfterViewInit {
     return this.productTypeDescriptions.get(code)
       || (account ? this.productTypeDescriptions.get(account) : undefined)
       || code;
-  }
-
-  productTypeStyle(type: ProductType): string {
-    return type.products[0] ? this.product_gradient_style(type.products[0]) : '';
   }
 
   private buildProductTypes(): void {

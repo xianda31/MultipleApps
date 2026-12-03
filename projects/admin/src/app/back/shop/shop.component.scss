@@ -227,6 +227,12 @@
     margin-top: 0.65rem;
 }
 
+.shop-type-button,
+.shop-product-card {
+    --product-color: #1b6b7a;
+    --product-color-soft: #e8f4f3;
+}
+
 .shop-type-button {
     display: flex;
     align-items: center;
