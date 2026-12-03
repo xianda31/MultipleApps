@@ -458,12 +458,17 @@ export class FeesCollectorService {
     return this.writeGamerCheckIn(gamer, 'unpointed', 'manual');
   }
 
+  async collectGamerCash(gamer: Gamer): Promise<boolean> {
+    return this.writeGamerCheckIn(gamer, 'euro', 'manual', undefined, undefined, true);
+  }
+
   private async writeGamerCheckIn(
     gamer: Gamer,
     mode: GameCheckInStoredMode,
     source: GameCheckInSource,
     signal?: AbortSignal,
     lockToken?: string,
+    requireUnpointed = false,
   ): Promise<boolean> {
     const gameId = this.gameId;
     const game = this.game;
@@ -490,6 +495,10 @@ export class FeesCollectorService {
         return false;
       }
       if (remoteCheckIn) this.applyCheckIns([remoteCheckIn]);
+      if (requireUnpointed && gamer.validated) {
+        this.toastService.showWarning('Encaissement espèces', 'Ce joueur est déjà pointé. Vérifiez son règlement avant d’encaisser.');
+        return false;
+      }
       if (source === 'nfc' && gamer.validated && gamer.check_in_source === 'manual' && this.currentMode(gamer) !== 'card') {
         this.toastService.showInfo('Pointage NFC', `${gamer.firstname} ${gamer.lastname} a déjà été pointé manuellement.`);
         return false;

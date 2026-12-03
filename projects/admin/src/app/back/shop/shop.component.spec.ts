@@ -107,6 +107,25 @@ describe('ShopComponent buyer list', () => {
     });
   }
 
+  it('keeps the embedded cashier offline despite parent route data and protects a pending basket', async () => {
+    const { component, cart$, cartService } = createComponent(true);
+    component.embedded = true;
+    component.onlineMode = false;
+    component.ngOnInit();
+    await Promise.resolve();
+    expect(component.onlineMode).toBeFalse();
+    cart$.next({ items: [{ product: 'card' }] });
+    expect(component.hasPendingSale).toBeTrue();
+    cart$.next({ items: [] });
+    component.tpePaymentInProgress = true;
+    component.clear_sale();
+    expect(cartService.clearCart).not.toHaveBeenCalled();
+    expect(component.hasPendingSale).toBeTrue();
+    component.tpePaymentInProgress = false;
+    expect(component.hasPendingSale).toBeFalse();
+    component.ngOnDestroy();
+  });
+
   it('reports member loading failures instead of leaving a permanent spinner', async () => {
     const { component, members$, toast } = createComponent();
     spyOn(console, 'error');

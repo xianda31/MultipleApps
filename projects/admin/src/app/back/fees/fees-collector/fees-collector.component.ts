@@ -36,17 +36,20 @@ import { TpeReaderIndicatorComponent } from '../../shop/tpe-reader-indicator.com
 import { Bank } from '../../../common/interfaces/system-conf.interface';
 import { GameCardAdvanceRequest } from '../../../../../../common/game-card-advance';
 import { environment } from '../../../../environments/environment';
+import { ShopComponent } from '../../shop/shop.component';
+import { StripeCheckoutOrchestrator } from '../../shop/stripe-checkout/stripe-checkout.orchestrator';
+import { BreakingNewsDisplayComponent } from '../../breaking-news/breaking-news-display.component';
 
-type OperationalMode = 'classic' | 'nfc';
-type OperationalSession = { tournamentId: string; mode: OperationalMode };
+type OperationalMode = 'classic' | 'nfc' | 'cashier';
+type OperationalSession = { tournamentId: string; mode: OperationalMode; operatorPresent: boolean };
 const COLLECTOR_SESSION_KEY = 'fees-collector.operational-session';
 
 
 @Component({
   selector: 'app-fees-collector',
   standalone: true,
-  imports: [CommonModule, ReactiveFormsModule, FormsModule, InputPlayerComponent, InputMemberComponent, NgbTooltipModule, NgbDropdownModule, FeesNfcControlComponent, FeesCheckInConfirmationComponent, SharedTpeStatusComponent, TpeReaderIndicatorComponent],
-  providers: [CartService],
+  imports: [CommonModule, ReactiveFormsModule, FormsModule, InputPlayerComponent, InputMemberComponent, NgbTooltipModule, NgbDropdownModule, FeesNfcControlComponent, FeesCheckInConfirmationComponent, SharedTpeStatusComponent, TpeReaderIndicatorComponent, ShopComponent, BreakingNewsDisplayComponent],
+  providers: [CartService, BuyerContextService, StripeCheckoutOrchestrator],
   templateUrl: './fees-collector.component.html',
   styleUrl: './fees-collector.component.scss'
 })
@@ -107,15 +110,35 @@ export class FeesCollectorComponent implements OnDestroy, AfterViewInit {
   membershipPaymentWarningMonth = 11;
   nfcCheckInEnabled = false;
   operationalMode: OperationalMode = 'classic';
+  operatorPresent = true;
+  readonly cashierGuidanceMessage = 'Mode pointage par carte NFC activé   ....  Pour tout paiement ou achat, adresser vous au poste d\'encaissement';
   changingOperationalMode = false;
   readonly operationalModes: { value: OperationalMode; label: string }[] = [
     { value: 'classic', label: 'Manuel' },
     { value: 'nfc', label: 'NFC' },
+    { value: 'cashier', label: 'Caissier' },
   ];
   banks: Bank[] = [];
   readonly paymentModes = PaymentMode;
   @ViewChild('feesGamersScroll') feesGamersScroll?: ElementRef<HTMLDivElement>;
   @ViewChild(FeesNfcControlComponent) nfcControl?: FeesNfcControlComponent;
+  @ViewChild('cashierShop') cashierShop?: ShopComponent;
+
+  get cashierSalePending(): boolean {
+    return this.cashierShop?.hasPendingSale ?? false;
+  }
+
+  get cashierPaymentBusy(): boolean {
+    return !!this.cashierShop && (this.cashierShop.isSaving || this.cashierShop.tpePaymentInProgress);
+  }
+
+  get cashierCashPending(): boolean {
+    return this.operationalMode === 'cashier' && this.pendingCheckIns.size > 0;
+  }
+
+  get cashierRemainingGamers(): Gamer[] {
+    return (this.game?.gamers ?? []).filter(gamer => !gamer.validated && !this.canUseCard(gamer));
+  }
 
   constructor(
     private tournamentService: TournamentService,
@@ -324,12 +347,17 @@ export class FeesCollectorComponent implements OnDestroy, AfterViewInit {
     try {
       const saved = sessionStorage.getItem(COLLECTOR_SESSION_KEY);
       if (!saved) return null;
-      const session: { tournamentId?: string; mode?: string } = JSON.parse(saved);
+      const session: { tournamentId?: string; mode?: string; operatorPresent?: boolean } = JSON.parse(saved);
       if (typeof session.tournamentId !== 'string'
-        || (session.mode !== 'classic' && session.mode !== 'nfc' && session.mode !== 'nfc-two' && session.mode !== 'nfc-one')) {
+        || (session.operatorPresent !== undefined && typeof session.operatorPresent !== 'boolean')
+        || (session.mode !== 'classic' && session.mode !== 'cashier' && session.mode !== 'nfc' && session.mode !== 'nfc-two' && session.mode !== 'nfc-one')) {
         throw new Error('Invalid saved operational session');
       }
-      return { tournamentId: session.tournamentId, mode: session.mode === 'classic' ? 'classic' : 'nfc' };
+      return {
+        tournamentId: session.tournamentId,
+        mode: session.mode === 'classic' || session.mode === 'cashier' ? session.mode : 'nfc',
+        operatorPresent: session.operatorPresent ?? true,
+      };
     } catch (error) {
       console.error('[FeesCollector] Unable to restore operational mode', error);
       this.toastService.showWarning('Mode de pointage', 'Le mode précédent n’a pas pu être restauré. Vérifiez le mode sélectionné.');
@@ -340,13 +368,14 @@ export class FeesCollectorComponent implements OnDestroy, AfterViewInit {
   private restoreOperationalMode(tournamentId: number | string): void {
     const session = this.readOperationalSession();
     this.operationalMode = session?.tournamentId === String(tournamentId) ? session.mode : 'classic';
+    this.operatorPresent = session?.tournamentId === String(tournamentId) ? session.operatorPresent : true;
   }
 
   private saveOperationalSession(): void {
     if (!this.selected_tournament) return;
     try {
       sessionStorage.setItem(COLLECTOR_SESSION_KEY, JSON.stringify({
-        tournamentId: String(this.selected_tournament.id), mode: this.operationalMode,
+        tournamentId: String(this.selected_tournament.id), mode: this.operationalMode, operatorPresent: this.operatorPresent,
       }));
     } catch (error) {
       console.error('[FeesCollector] Unable to persist operational mode', error);
@@ -356,22 +385,23 @@ export class FeesCollectorComponent implements OnDestroy, AfterViewInit {
 
   async changeOperationalMode(mode: OperationalMode): Promise<void> {
     if (mode === this.operationalMode || this.changingOperationalMode || this.quickSaleModalOpen
-      || this.quickSaleSaving || this.pairChangePending || this.pendingCheckIns.size > 0) return;
-    if (mode !== 'classic' && !this.nfcCheckInEnabled) {
+      || this.quickSaleSaving || this.pairChangePending || this.pendingCheckIns.size > 0 || this.cashierSalePending) return;
+    if (mode === 'nfc' && !this.nfcCheckInEnabled) {
       this.toastService.showWarning('Mode de pointage', 'Activez le pointage NFC dans la configuration avant de choisir ce mode.');
       return;
     }
     const modal = this.modalService.open(GetConfirmationComponent, { centered: true, backdrop: 'static', keyboard: false });
     modal.componentInstance.title = 'Changer de mode de pointage';
-    modal.componentInstance.message = mode === 'classic'
-      ? 'Le pointage NFC sera arrêté. Les pointages déjà enregistrés seront conservés.'
-      : 'Les pointages déjà enregistrés seront conservés. Le pointage NFC pourra démarrer sur ce poste.';
+    modal.componentInstance.message = mode === 'nfc'
+      ? 'Les pointages déjà enregistrés seront conservés. Le pointage NFC pourra démarrer sur ce poste.'
+      : 'Le pointage NFC sera arrêté. Les pointages déjà enregistrés seront conservés.'
+        + (mode === 'cashier' ? ' Ce poste assurera les ventes et les règlements espèces du tournoi.' : '');
     modal.componentInstance.confirmLabel = 'Changer de mode';
     modal.componentInstance.cancelLabel = 'Annuler';
     this.changingOperationalMode = true;
     try {
       if (!await modal.result) return;
-      if (mode === 'classic' && this.nfcControl && !await this.nfcControl.stopForModeChange()) {
+      if (mode !== 'nfc' && this.nfcControl && !await this.nfcControl.stopForModeChange()) {
         this.toastService.showWarning('Mode de pointage', 'Attendez la fin de l’opération NFC avant de changer de mode.');
         return;
       }
@@ -389,6 +419,11 @@ export class FeesCollectorComponent implements OnDestroy, AfterViewInit {
     void this.changeOperationalMode(mode);
   }
 
+  toggleOperatorPresence(): void {
+    this.operatorPresent = !this.operatorPresent;
+    this.saveOperationalSession();
+  }
+
   onNfcLockBusy(message: string): void {
     if (this.operationalMode !== 'nfc') return;
     this.operationalMode = 'classic';
@@ -402,7 +437,7 @@ export class FeesCollectorComponent implements OnDestroy, AfterViewInit {
   }
 
   canLeave(): boolean {
-    if (this.quickSaleSaving || this.quickSalePaidEntryId || this.changingOperationalMode) {
+    if (this.quickSaleSaving || this.quickSalePaidEntryId || this.changingOperationalMode || this.cashierSalePending || this.cashierCashPending) {
       this.toastService.showWarning('Opération en cours', 'Terminez l’opération en cours avant de quitter.');
       return false;
     }
@@ -415,7 +450,7 @@ export class FeesCollectorComponent implements OnDestroy, AfterViewInit {
 
   @HostListener('window:beforeunload', ['$event'])
   warnBeforeUnload(event: BeforeUnloadEvent): void {
-    if (this.protectCollectorExit || this.quickSaleSaving || this.quickSalePaidEntryId || this.changingOperationalMode) {
+    if (this.protectCollectorExit || this.quickSaleSaving || this.quickSalePaidEntryId || this.changingOperationalMode || this.cashierSalePending || this.cashierCashPending) {
       event.preventDefault();
       event.returnValue = '';
     }
@@ -519,7 +554,7 @@ export class FeesCollectorComponent implements OnDestroy, AfterViewInit {
   }
 
   clear_session(force = false, preserveSession = false) {
-    if (this.quickSaleSaving || this.quickSalePaidEntryId || (!force && this.protectCollectorExit)) return;
+    if (this.quickSaleSaving || this.quickSalePaidEntryId || this.cashierSalePending || this.cashierCashPending || (!force && this.protectCollectorExit)) return;
     this.clearManualConfirmation();
     this.checkStatusAfterAdvance = false;
     this.cancelQuickSale();
@@ -547,6 +582,40 @@ export class FeesCollectorComponent implements OnDestroy, AfterViewInit {
 
   shouldShowGamer(gamer: Gamer): boolean {
     return !this.hideValidated || !gamer.validated || this.visibleGamerLicenses.has(gamer.license);
+  }
+
+  async collectCash(gamer: Gamer): Promise<void> {
+    if (this.operationalMode !== 'cashier' || this.pairManagementDisabled
+      || this.cashierPaymentBusy || this.pendingCheckIns.size > 0) return;
+    if (gamer.validated) {
+      this.toastService.showWarning('Encaissement espèces', 'Ce joueur est déjà pointé. Vérifiez son règlement avant d’encaisser.');
+      return;
+    }
+    this.pendingCheckIns.add(gamer.license);
+    const tournamentId = this.game.tournament?.id;
+    const price = gamer.price;
+    try {
+      const modal = this.modalService.open(GetConfirmationComponent, { centered: true, backdrop: 'static', keyboard: false });
+      modal.componentInstance.title = 'Encaisser et pointer';
+      modal.componentInstance.subtitle = `${gamer.firstname} ${gamer.lastname}`;
+      modal.componentInstance.message = `Confirmez la réception de ${price.toFixed(2)} € en espèces pour ce tournoi. Aucun crédit de carte ne sera débité.`;
+      modal.componentInstance.confirmLabel = 'Espèces reçues : pointer';
+      modal.componentInstance.cancelLabel = 'Annuler';
+      if (!await modal.result) return;
+      if (this.destroyed || this.game?.tournament?.id !== tournamentId || gamer.price !== price) {
+        this.toastService.showWarning('Encaissement espèces', 'Le tournoi ou le tarif a changé. Vérifiez le montant avant de recommencer.');
+        return;
+      }
+      const saved = await this.feesCollectorService.collectGamerCash(gamer);
+      if (!saved) {
+        this.toastService.showWarning('Encaissement espèces', 'Encaissement non confirmé : vérifiez le pointage et les espèces reçues avant de recommencer.');
+        return;
+      }
+      this.toastService.showSuccess('Encaissement espèces', `${gamer.firstname} ${gamer.lastname} : ${price.toFixed(2)} € reçus, pointage confirmé.`);
+      this.check_status();
+    } finally {
+      this.pendingCheckIns.delete(gamer.license);
+    }
   }
 
   async setGamerPayment(gamer: Gamer, mode: 'card' | 'euro' | 'none'): Promise<void> {

@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-01.7",
+  "version": "2026-12-03.1",
   "topics": [
     {
       "id": "architecture",
@@ -276,18 +276,18 @@
           "type": "list",
           "title": "Configuration des postes au club",
           "items": [
-            "En faible demande, un opérateur utilise un seul PC en mode Manuel ou NFC pour le pointage, les espèces et les ventes rapides de cartes. Son écran peut être dupliqué ou projeté sur l’écran géant.",
-            "La tablette ppBCSTO, connectée au même environnement BCSTO, sert de passerelle Bluetooth pour le lecteur NFC ACR1555U et le TPE WisePad 3. Les échanges avec les postes passent par Internet et le backend BCSTO.",
-            "En affluence, le PC1 reste ouvert en mode NFC sur l’écran géant. Sur le PC2, un opérateur utilise deux onglets : Boutique pour les ventes en présentiel et le même tournoi en mode Manuel pour les espèces, les ventes rapides et les exceptions.",
-            "Un pointage NFC non confirmé affiche pendant cinq secondes une fiche invitant le joueur à se présenter à l’accueil, remplacée dès la lecture suivante. Sa lisibilité sur l’écran géant reste à vérifier. Si la charge augmente, prévoir un second opérateur.",
-            "Les pointages sont synchronisés entre les postes. Lorsque le partage TPE est activé, une réservation commune limite son utilisation à un paiement à la fois."
+            "Manuel seul : un opérateur assure le pointage et les espèces. Pour les ventes complètes, il utilise la vente aux adhérents ou bascule sur Caissier sur le même poste.",
+            "Manuel + Caissier déporté : deux opérateurs ouvrent le même tournoi et conviennent de leurs rôles, notamment de qui encaisse les espèces du tournoi.",
+            "NFC seul : les joueurs se pointent par carte ; l’opérateur assure les espèces du tournoi et les ventes rapides de cartes depuis le pointage.",
+            "NFC + Caissier : le poste NFC peut rester sans opérateur, projeté sur l’écran géant. Le caissier centralise les ventes, les espèces et le traitement des exceptions.",
+            "Les modes sont locaux aux postes ; les pointages sont partagés. Le mode Caissier ne prend pas le lecteur NFC."
           ]
         },
         {
           "id": "illustration-configuration-postes-nfc",
           "type": "illustration",
           "illustrationId": "configuration-postes-nfc",
-          "caption": "Un opérateur sur un poste en faible demande ; en affluence, un poste NFC et un poste manuel / Boutique. La mention du grand refus à développer dans l’illustration n’est pas encore actualisée."
+          "caption": "Poste Manuel ou NFC, seul ou avec un Caissier déporté. La tablette ppBCSTO relie le lecteur NFC et le TPE en Bluetooth au même environnement BCSTO."
         },
         {
           "id": "parcours-conseille",
@@ -295,10 +295,44 @@
           "title": "Parcours conseillé",
           "steps": [
             "Sélectionner le tournoi concerné pour afficher les joueurs inscrits.",
-            "Choisir le mode du poste : classique pour le pointage manuel et les ventes, ou NFC pour le pointage par badgeuse. Le mode NFC nécessite l’autorisation du pointage par badgeuse dans la configuration et le lecteur connecté à la tablette ppBCSTO.",
+            "Choisir l’onglet Manuel, NFC ou Caissier. Seul le mode NFC nécessite l’autorisation du pointage par badgeuse dans la configuration et le lecteur connecté à la tablette ppBCSTO.",
             "Un pointage confirmé, classique ou NFC, affiche brièvement une grande fiche du joueur, même si sa ligne est hors écran ; en NFC, une carte déjà pointée est signalée comme telle.",
             "Pour chaque joueur présent, pointer le mode de règlement choisi (carte, espèces) ou utiliser le bouton NP pour non présent ou non payant.",
             "Quand tous les joueurs ont été pointés, accepter l’enregistrement des droits de table."
+          ]
+        },
+        {
+          "id": "presence-pointeur-nfc",
+          "type": "list",
+          "title": "Présence du pointeur NFC",
+          "items": [
+            "En NFC uniquement, cliquer sur la grande icône person-video3 : normale si le pointeur est présent, grisée et barrée en son absence, sans changement de taille. Une infobulle au survol précise l’action.",
+            "En l’absence du pointeur, un bandeau défilant annonce le pointage par carte NFC et oriente tout paiement ou achat vers le poste d’encaissement.",
+            "Le choix reste local au poste et est restauré pour le même tournoi ; par défaut, le pointeur est présent. Ce switch ne détecte pas automatiquement un poste Caissier.",
+            "En Manuel, un opérateur assure nécessairement le pointage : ni le switch ni le bandeau d’absence ne sont affichés."
+          ]
+        },
+        {
+          "id": "parcours-caissier",
+          "type": "procedure",
+          "title": "Ventes et espèces en mode Caissier",
+          "steps": [
+            "Ouvrir le même tournoi que le poste de pointage et choisir Caissier. À gauche, les vignettes de largeur fixe listent les extérieurs et les adhérents au crédit insuffisant, non encore pointés. La colonne est dimensionnée pour une vignette, ou deux côte à côte sur grand écran. À droite, la vente prend la largeur restante et réutilise ShopComponent sans prendre le lecteur NFC.",
+            "Après achat d’une carte de jeu auprès du caissier, le joueur présente à nouveau sa carte sur le poste NFC ; en Manuel, l’opérateur enregistre son pointage.",
+            "Pour régler le tournoi en espèces, adhérent ou extérieur : sur la carte du joueur dans les payeurs espèces potentiels, cliquer sur le bouton affichant le montant à encaisser, puis confirmer la réception des espèces. Aucun crédit de carte n’est débité et aucun nouveau passage NFC n’est nécessaire.",
+            "En cas de conflit ou d’échec, vérifier le pointage et les espèces reçues avant de recommencer.",
+            "Terminer la vente ou vider le panier avant de changer de mode : les onglets et la fermeture sont bloqués tant qu’un panier, un paiement ou une confirmation espèces reste en cours."
+          ]
+        },
+        {
+          "id": "coordination-postes-pointage",
+          "type": "list",
+          "title": "Coordination entre opérateurs",
+          "items": [
+            "Un règlement espèces confirmé au Caissier actualise la fiche sur le poste Manuel ou NFC, sans y afficher la grande confirmation individuelle du joueur.",
+            "Un pointage reçu d’un autre poste ne déclenche pas automatiquement la proposition de clôture. Au Caissier, lorsque tous les joueurs sont pointés, utiliser « Valider les droits du tournoi ».",
+            "Les contrôles de concurrence protègent les pointages, pas la remise physique d’argent : convenir d’un responsable des espèces et vérifier tout conflit avant de recommencer.",
+            "Le changement d’onglet demande actuellement confirmation. Quitter le mode NFC arrête son lecteur ; ne pas changer de mode pendant une opération."
           ]
         },
         {
@@ -310,7 +344,7 @@
             "Choisir « Partagée » ou « Individuelle ». Pour une carte partagée, sélectionner un cotitulaire distinct.",
             "Choisir si la dette doit être réglée et l’avoir utilisé. Si le solde a changé, vérifier le nouveau total et confirmer à nouveau.",
             "Choisir espèces, chèque, virement ou avance. Lorsque le partage TPE est activé, la carte bancaire est également proposée si le TPE est disponible. Pour une avance, informer le titulaire et recueillir son accord. Si le total est nul, aucun paiement n’est nécessaire.",
-            "La vente ferme le panneau. Le poste de pointage reste sur cette page ; les autres achats nécessitent un poste de vente distinct."
+            "La vente ferme le panneau. Le poste de pointage reste sur cette page ; utiliser le mode Caissier ou la vente en présentiel pour les autres achats."
           ]
         },
         {
@@ -321,7 +355,7 @@
             "Le partage TPE doit être activé sur l’admin et la tablette dans le même environnement. Sa recette doit être terminée avant utilisation opérationnelle.",
             "Lorsque le partage est activé, le TPE est réservé automatiquement pendant un paiement. Un autre poste voit son occupation et peut continuer les ventes sans carte bancaire.",
             "Après une interruption, ne pas relancer le paiement sans vérifier son résultat. Utiliser « Vérifier et libérer » lorsque ce bouton est proposé ; pour une opération encore en cours ou incertaine, contacter un responsable.",
-            "Pour quitter le pointage sans clôturer le tournoi, utiliser « Suspendre le pointage » dans l’en-tête du tournoi puis confirmer. Les pointages sont conservés et le tournoi peut être repris.",
+            "Pour quitter le mode NFC sans clôturer le tournoi, utiliser « Suspendre le pointage » dans le pied de page puis confirmer. Les pointages sont conservés et le tournoi peut être repris.",
             "Avec la tablette ppBCSTO, le pointage reprend automatiquement après reconnexion du lecteur, sauf s’il a été suspendu. Garder la page ouverte et attendre que la tablette détecte la reconnexion.",
             "Un seul poste peut piloter le NFC à la fois. Si le lecteur est occupé, le poste demandeur revient en mode Manuel et affiche un avertissement ; réessayer après la fin de l’autre opération.",
             "Avant de lire ou modifier des cartes dans l’Espace NFC, suspendre ou arrêter le pointage NFC sur tous les postes concernés.",
@@ -337,7 +371,7 @@
         {
           "id": "configuration-postes-nfc",
           "path": "/assets/documentation/images/configuration-postes-nfc.png",
-          "alt": "Deux configurations : un poste de pointage manuel ou NFC en faible demande ; en affluence, un poste NFC projeté sur écran géant et un poste manuel et Boutique. La tablette ppBCSTO est reliée en Bluetooth au lecteur NFC et au TPE ; les postes communiquent avec le backend par Internet.",
+          "alt": "Un poste de pointage Manuel ou NFC, seul ou avec un poste Caissier déporté. En NFC sans pointeur, l’écran géant et le bandeau orientent les joueurs. La tablette ppBCSTO relie le lecteur NFC et le TPE en Bluetooth ; les postes partagent les pointages par Internet.",
           "caption": "Configuration cible : un seul poste NFC et, en affluence, un poste manuel et Boutique.",
           "source": "docs/documentation/sources/BCSTO_configuration_pointage.pptx"
         }

@@ -1,4 +1,6 @@
 import { registerLocaleData } from '@angular/common';
+import { Component, Input } from '@angular/core';
+import { By } from '@angular/platform-browser';
 import localeFr from '@angular/common/locales/fr';
 import { fakeAsync, flushMicrotasks, TestBed, tick } from '@angular/core/testing';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
@@ -27,6 +29,17 @@ import { GameCardService } from '../../services/game-card.service';
 import { ShopInitializationService } from '../../shop/services/shop-initialization.service';
 import { CardPaymentOrchestratorService } from '../../services/card-payment-orchestrator.service';
 import { CardSaleService } from '../../services/card-sale.service';
+import { ShopComponent } from '../../shop/shop.component';
+import { StripeCheckoutOrchestrator } from '../../shop/stripe-checkout/stripe-checkout.orchestrator';
+
+@Component({ selector: 'app-shop', standalone: true, template: 'Vente en présentiel' })
+class CashierShopStub {
+  @Input() onlineMode = true;
+  @Input() embedded = false;
+  hasPendingSale = false;
+  isSaving = false;
+  tpePaymentInProgress = false;
+}
 
 describe('FeesCollectorComponent player cards', () => {
   function quickSaleDependencies(debt = 0, asset = 0) {
@@ -67,6 +80,12 @@ describe('FeesCollectorComponent player cards', () => {
       paymentPreference: 'card',
       nfcCheckInEnabled: true,
       setGamerPayment: jasmine.createSpy().and.resolveTo(true),
+      collectGamerCash: jasmine.createSpy().and.callFake(async (player: Gamer) => {
+        player.validated = true;
+        player.in_euro = true;
+        feesService.game$.next(game);
+        return true;
+      }),
       cancelGamerCheckIn: jasmine.createSpy().and.resolveTo(true),
       addPair: jasmine.createSpy().and.resolveTo(true),
       replacePlayer: jasmine.createSpy().and.resolveTo(true),
@@ -87,7 +106,7 @@ describe('FeesCollectorComponent player cards', () => {
         { provide: BreakingNewsService, useValue: { activate: () => {}, deactivate: () => {} } },
         { provide: PdfService, useValue: {} },
         { provide: NgbModal, useValue: modal },
-        { provide: ToastService, useValue: {} },
+        { provide: ToastService, useValue: jasmine.createSpyObj('ToastService', ['showSuccess', 'showWarning']) },
         { provide: Router, useValue: {} },
         { provide: FFB_proxyService, useValue: {} },
         { provide: BookService, useValue: {} },
@@ -99,31 +118,62 @@ describe('FeesCollectorComponent player cards', () => {
         { provide: CardPaymentOrchestratorService, useValue: { isRemoteMode: true } },
         { provide: CardSaleService, useValue: {} },
       ],
+    }).overrideComponent(FeesCollectorComponent, {
+      remove: { imports: [ShopComponent], providers: [BuyerContextService, StripeCheckoutOrchestrator] },
+      add: { imports: [CashierShopStub] },
     }).compileComponents();
     const fixture = TestBed.createComponent(FeesCollectorComponent);
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('app-fees-nfc-control')).toBeNull();
-    expect(fixture.nativeElement.querySelector('[aria-label="Mode du poste"]')).toBeNull();
+    expect(fixture.nativeElement.querySelector('#operationalMode-nfc').disabled).toBeTrue();
+    expect(fixture.nativeElement.querySelector('#operationalMode-cashier').disabled).toBeFalse();
+    expect(fixture.nativeElement.querySelector('.fee-operator-presence')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.fees-cashier-guidance')).toBeNull();
     expect(fixture.nativeElement.querySelector('.fees-collector-header button.btn-outline-warning')).toBeNull();
     expect(fixture.nativeElement.querySelector('.fees-footer-actions > .fees-footer-secondary:last-child button').textContent).toContain('fermer');
     configuration$.next({ banks: [], membership_payment_warning_month: 12, nfc_check_in_active: true });
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('.fees-collector-header button.btn-outline-warning')).toBeNull();
-    const radios = (fixture.nativeElement as HTMLElement).querySelectorAll<HTMLInputElement>('input[name="operationalMode"]');
-    expect(radios.length).toBe(2);
-    expect(radios[0].checked).toBeTrue();
+    const radios = (fixture.nativeElement as HTMLElement).querySelectorAll<HTMLButtonElement>('[role="tab"]');
+    expect(radios.length).toBe(3);
+    expect(radios[0].getAttribute('aria-selected')).toBe('true');
     expect(radios[1].disabled).toBeFalse();
     modal.open.and.returnValue({ componentInstance: {}, result: Promise.resolve(false) });
     radios[1].click();
     await fixture.whenStable();
     fixture.detectChanges();
-    expect(radios[0].checked).toBeTrue();
-    expect(radios[1].checked).toBeFalse();
+    expect(radios[0].getAttribute('aria-selected')).toBe('true');
+    expect(radios[1].getAttribute('aria-selected')).toBe('false');
     modal.open.and.returnValue({ componentInstance: {}, result: Promise.resolve(true) });
     radios[1].click();
     await fixture.whenStable();
     fixture.detectChanges();
-    expect(radios[1].checked).toBeTrue();
+    expect(radios[1].getAttribute('aria-selected')).toBe('true');
+    const presenceSwitch = fixture.nativeElement.querySelector('.fee-operator-presence') as HTMLButtonElement;
+    expect(presenceSwitch.getAttribute('aria-checked')).toBe('true');
+    expect(parseFloat(getComputedStyle(presenceSwitch).fontSize)).toBeGreaterThanOrEqual(28);
+    const operatorIcon = presenceSwitch.querySelector('.bi-person-video3') as HTMLElement;
+    const presentIconRect = operatorIcon.getBoundingClientRect();
+    const presentIconColor = getComputedStyle(operatorIcon).color;
+    const presentIconSize = getComputedStyle(operatorIcon).fontSize;
+    expect(presenceSwitch.querySelector('.fee-operator-absent-overlay')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.fees-cashier-guidance')).toBeNull();
+    presenceSwitch.click();
+    fixture.detectChanges();
+    expect(presenceSwitch.getAttribute('aria-checked')).toBe('false');
+    const absentIconRect = operatorIcon.getBoundingClientRect();
+    expect(absentIconRect.width).toBe(presentIconRect.width);
+    expect(absentIconRect.height).toBe(presentIconRect.height);
+    expect(getComputedStyle(operatorIcon).fontSize).toBe(presentIconSize);
+    expect(getComputedStyle(operatorIcon).color).not.toBe(presentIconColor);
+    expect(presenceSwitch.querySelector('.fee-operator-absent-overlay.bi-slash-lg')).not.toBeNull();
+    const guidance = fixture.nativeElement.querySelector('.fees-cashier-guidance');
+    expect(guidance.querySelector('.ticker-content span').textContent).toBe("Mode NFC activé. Pour tout achat adresser vous au poste d'encaissement");
+    expect(getComputedStyle(guidance.querySelector('.ticker-content')).animationName).toContain('ticker');
+    presenceSwitch.click();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.fees-cashier-guidance')).toBeNull();
+    expect(presenceSwitch.querySelector('.fee-operator-absent-overlay')).toBeNull();
     expect(fixture.componentInstance.operationalMode).toBe('nfc');
     const nfcSale = (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>('.quick-sale-btn')!;
     expect(nfcSale.disabled).toBeFalse();
@@ -134,7 +184,12 @@ describe('FeesCollectorComponent player cards', () => {
     expect(footerSuspend.parentElement!.querySelectorAll('button').length).toBe(1);
     expect(getComputedStyle(footerSuspend.closest('.fees-collector-footer')!).position).toBe('sticky');
     expect(getComputedStyle(footerSuspend.parentElement!).display).not.toBe('none');
+    presenceSwitch.click();
     fixture.componentInstance.operationalMode = 'classic';
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.fee-operator-presence')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.fees-cashier-guidance')).toBeNull();
+    fixture.componentInstance.operatorPresent = true;
     sessionStorage.removeItem('fees-collector.operational-session');
     configuration$.next({ banks: [], membership_payment_warning_month: 12, nfc_check_in_active: false });
     fixture.detectChanges();
@@ -145,7 +200,7 @@ describe('FeesCollectorComponent player cards', () => {
     configuration$.next({ banks: [], membership_payment_warning_month: 12, nfc_check_in_active: false });
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('app-fees-nfc-control')).toBeNull();
-    expect(fixture.nativeElement.querySelector('[aria-label="Mode du poste"]')).toBeNull();
+    expect(fixture.nativeElement.querySelector('#operationalMode-nfc').disabled).toBeTrue();
     expect(fixture.nativeElement.querySelector('.fees-collector-header button.btn-outline-warning')).toBeNull();
     fixture.componentInstance.operationalMode = 'classic';
 
@@ -412,7 +467,74 @@ describe('FeesCollectorComponent player cards', () => {
     component.closePairsModal();
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('[aria-labelledby="pairsModalTitle"]')).toBeNull();
+    component.cancelQuickSale();
+    gamer.game_credits = 0;
+    gamer.validated = false;
+    gamer.photo_url$ = of('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48"></svg>');
+    component.operationalMode = 'cashier';
+    component.operatorPresent = false;
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('app-shop').textContent).toContain('Vente en présentiel');
+    expect(fixture.nativeElement.querySelector('app-fees-nfc-control')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.fees-gamers-grid')).toBeNull();
+    expect(fixture.nativeElement.querySelectorAll('.fees-cashier-player').length).toBe(2);
+    expect(fixture.nativeElement.querySelector('.fee-operator-presence')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.fees-cashier-guidance')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.fees-cashier-workspace').firstElementChild.classList.contains('fees-cashier-pending')).toBeTrue();
+    expect(fixture.nativeElement.querySelectorAll('.fees-cashier-player .fee-player-card').length).toBe(2);
+    expect(fixture.nativeElement.querySelector('.fees-cashier-player .fee-avatar img')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('.fees-cashier-player .quick-sale-btn')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.fees-cashier-player .fee-options-button')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.fees-cashier-player button').textContent.trim()).toBe('3€');
+    const cashPanel = fixture.nativeElement.querySelector('.fees-cashier-pending') as HTMLElement;
+    const cashCard = cashPanel.querySelector('.fee-player-card') as HTMLElement;
+    cashPanel.style.width = '600px';
+    const widePanelCardWidth = cashCard.getBoundingClientRect().width;
+    cashPanel.style.width = '400px';
+    expect(cashCard.getBoundingClientRect().width).toBeCloseTo(widePanelCardWidth, 0);
+    expect(widePanelCardWidth).toBeGreaterThan(150);
+    expect(widePanelCardWidth).toBeLessThan(180);
+    cashPanel.style.width = '';
+    expect(fixture.nativeElement.querySelector('.fees-cashier-pending input')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.fees-cashier-pending small')).toBeNull();
+    modal.open.and.returnValue({ componentInstance: {}, result: Promise.resolve(true) });
+    fixture.nativeElement.querySelectorAll('.fees-cashier-player')[1].querySelector('button').click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(feesService.collectGamerCash).toHaveBeenCalledOnceWith(game.gamers[1]);
+    expect(fixture.nativeElement.querySelectorAll('.fees-cashier-player').length).toBe(1);
+    const cashierShop = fixture.debugElement.query(By.directive(CashierShopStub)).componentInstance as CashierShopStub;
+    cashierShop.hasPendingSale = true;
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('#operationalMode-classic').disabled).toBeTrue();
+    expect(component.canLeave()).toBeFalse();
+    cashierShop.hasPendingSale = false;
     fixture.destroy();
+  });
+
+  it('only lists unpointed guests and members below the required card-credit threshold in cashier mode', () => {
+    const member: Gamer = {
+      license: '00000001', firstname: 'Jean', lastname: 'DUPONT', is_member: true,
+      game_credits: 0, debt: 0, credit: 0, index: 0, in_euro: false, price: 3,
+      validated: false, enabled: true, photo_url$: null, member_id: '1', my_birthday: null,
+    };
+    const oneCredit = { ...member, license: '00000002', game_credits: 1 };
+    const twoCredits = { ...member, license: '00000003', game_credits: 2 };
+    const guest = { ...member, license: '00000004', is_member: false, firstname: 'Paul', game_credits: 5 };
+    const pointed = { ...member, license: '00000005', validated: true };
+    const component = Object.create(FeesCollectorComponent.prototype) as FeesCollectorComponent;
+    Object.assign(component, {
+      game: { gamers: [member, oneCredit, twoCredits, guest, pointed], fees_doubled: false },
+    });
+    expect(component.cashierRemainingGamers).toEqual([member, guest]);
+    component.game.fees_doubled = true;
+    expect(component.cashierRemainingGamers).toEqual([member, oneCredit, guest]);
+    member.game_credits = 2;
+    expect(component.cashierRemainingGamers).toEqual([oneCredit, guest]);
+    guest.validated = true;
+    expect(component.cashierRemainingGamers).toEqual([oneCredit]);
+    oneCredit.validated = true;
+    expect(component.cashierRemainingGamers).toEqual([]);
   });
 
   it('only confirms successful manual payments and replaces the previous confirmation for five seconds', fakeAsync(() => {
@@ -823,32 +945,34 @@ describe('FeesCollectorComponent player cards', () => {
     expect(component.quickSaleError).toContain('Aucun enregistrement');
   });
 
-  it('waits for NFC to stop before returning to classic mode', async () => {
-    const component = Object.create(FeesCollectorComponent.prototype) as FeesCollectorComponent;
-    let finish!: (value: boolean) => void;
-    const stop = jasmine.createSpy().and.returnValue(new Promise<boolean>(resolve => finish = resolve));
-    const modal = { componentInstance: {}, result: Promise.resolve(true) };
-    Object.assign(component, {
-      operationalMode: 'nfc', nfcCheckInEnabled: true, changingOperationalMode: false,
-      quickSaleModalOpen: false, quickSaleSaving: false, pairChangePending: false,
-      pendingCheckIns: new Set<string>(), selected_tournament: { id: 987, status: Game_status.RECOVERED },
-      modalService: { open: () => modal }, nfcControl: { stopForModeChange: stop },
+  for (const mode of ['classic', 'cashier'] as const) {
+    it(`waits for NFC to stop before switching to ${mode} mode`, async () => {
+      const component = Object.create(FeesCollectorComponent.prototype) as FeesCollectorComponent;
+      let finish!: (value: boolean) => void;
+      const stop = jasmine.createSpy().and.returnValue(new Promise<boolean>(resolve => finish = resolve));
+      const modal = { componentInstance: {}, result: Promise.resolve(true) };
+      Object.assign(component, {
+        operationalMode: 'nfc', nfcCheckInEnabled: true, changingOperationalMode: false,
+        quickSaleModalOpen: false, quickSaleSaving: false, pairChangePending: false,
+        pendingCheckIns: new Set<string>(), selected_tournament: { id: 987, status: Game_status.RECOVERED },
+        modalService: { open: () => modal }, nfcControl: { stopForModeChange: stop },
+      });
+      const previous = sessionStorage.getItem('fees-collector.operational-session');
+      try {
+        const switching = component.changeOperationalMode(mode);
+        await Promise.resolve();
+        expect(stop).toHaveBeenCalled();
+        expect(component.operationalMode).toBe('nfc');
+        finish(true);
+        await switching;
+        expect(component.operationalMode).toBe(mode);
+        expect(JSON.parse(sessionStorage.getItem('fees-collector.operational-session')!).mode).toBe(mode);
+      } finally {
+        if (previous === null) sessionStorage.removeItem('fees-collector.operational-session');
+        else sessionStorage.setItem('fees-collector.operational-session', previous);
+      }
     });
-    const previous = sessionStorage.getItem('fees-collector.operational-session');
-    try {
-      const switching = component.changeOperationalMode('classic');
-      await Promise.resolve();
-      expect(stop).toHaveBeenCalled();
-      expect(component.operationalMode).toBe('nfc');
-      finish(true);
-      await switching;
-      expect(component.operationalMode).toBe('classic');
-      expect(JSON.parse(sessionStorage.getItem('fees-collector.operational-session')!).mode).toBe('classic');
-    } finally {
-      if (previous === null) sessionStorage.removeItem('fees-collector.operational-session');
-      else sessionStorage.setItem('fees-collector.operational-session', previous);
-    }
-  });
+  }
 
   it('returns to manual mode and explains when another activity owns NFC', () => {
     const component = Object.create(FeesCollectorComponent.prototype) as FeesCollectorComponent;

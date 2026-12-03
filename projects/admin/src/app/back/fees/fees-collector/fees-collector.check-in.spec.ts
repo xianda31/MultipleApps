@@ -138,6 +138,37 @@ describe('shared check-in cancellation', () => {
     );
   });
 
+  it('collects cash without card credit and refuses to replace an existing NFC payment', async () => {
+    const { service, gamer, db, current, toast } = setup();
+    gamer.validated = false;
+    gamer.game_credits = 0;
+    db.readGameCheckIn.and.resolveTo({ ...current, mode: 'unpointed' });
+
+    expect(await service.collectGamerCash(gamer)).toBeTrue();
+    expect(db.upsertGameCheckIn).toHaveBeenCalledWith(
+      jasmine.objectContaining({ mode: 'euro', source: 'manual' }), stamp,
+    );
+    expect(gamer.validated).toBeTrue();
+    expect(gamer.in_euro).toBeTrue();
+
+    db.upsertGameCheckIn.calls.reset();
+    db.readGameCheckIn.and.resolveTo({ ...current, source: 'nfc', updatedAt: gamer.check_in_updated_at });
+    expect(await service.collectGamerCash(gamer)).toBeFalse();
+    expect(db.upsertGameCheckIn).not.toHaveBeenCalled();
+    expect(gamer.in_euro).toBeFalse();
+    expect(toast.showWarning).toHaveBeenCalled();
+  });
+
+  it('does not overwrite a pointage made on another post before cash confirmation', async () => {
+    const { service, gamer, db, current } = setup();
+    gamer.validated = false;
+    db.readGameCheckIn.and.resolveTo({ ...current, source: 'nfc', updatedAt: '2026-11-15T08:02:00.000Z' });
+    expect(await service.collectGamerCash(gamer)).toBeFalse();
+    expect(db.upsertGameCheckIn).not.toHaveBeenCalled();
+    expect(gamer.validated).toBeTrue();
+    expect(gamer.in_euro).toBeFalse();
+  });
+
   for (const interruption of ['cancel', 'disable', 'euro', 'tournament']) {
     it(`does not write an NFC check-in when ${interruption} occurs during verification`, async () => {
       const { service, gamer, db, current } = setup();

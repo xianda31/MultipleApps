@@ -1,5 +1,13 @@
 [
   {
+    "id": "2026-12-03-introduction-d-un-poste-caissier-tournoi",
+    "publishedOn": "2026-12-03",
+    "site": "BACK_OFFICE",
+    "area": "TOURNOIS",
+    "kind": "NEW",
+    "summary": "introduction d'un poste caissier tournoi"
+  },
+  {
     "id": "2026-12-02-regroupement-des-fonctions-de-retrait-especes-ou",
     "publishedOn": "2026-12-02",
     "site": "BACK_OFFICE",

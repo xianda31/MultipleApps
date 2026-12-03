@@ -54,8 +54,17 @@ Ce relevé décrit, pour chaque diapositive source, le contenu conservé dans la
 Les exports PNG issus directement du PPTX sont recadrés sans redimensionnement. Le PPTX original reste la source modifiable des formes PowerPoint. Le SVG CMS est lui-même une source modifiable et conserve la signification du dessin d’origine avec les champs actuels ; son PNG est seulement une version de publication.
 
 La planche `BCSTO_configuration_pointage.pptx` décrit la configuration cible
-du pointage NFC et des postes de vente, avec ses précautions de recette. Ses
-formes et textes sont modifiables ; le script
+du pointage NFC et des postes de vente, avec ses précautions de recette.
+Le poste Caissier réutilise l'interface de vente et affiche les pointages
+restants ; les espèces du tournoi sont confirmées et pointées sur ce poste.
+Une seconde diapositive détaille les quatre configurations : Manuel seul,
+Manuel avec Caissier déporté, NFC seul, NFC avec Caissier. Les rôles espèces
+doivent être convenus entre opérateurs ; les mises à jour distantes ne
+déclenchent pas de confirmation individuelle. Le switch de présence et le
+bandeau défilant sont réservés au NFC, avec une icône de taille constante,
+grisée et barrée en absence. Ces parcours sont également décrits dans l'aide
+commune, source du manuel complet généré.
+Ses formes et textes sont modifiables ; le script
 `scripts/documentation/generate-pointage-configuration.mjs` régénère la planche
 et l'illustration PNG publiée dans l'aide. Les régénérations écrasent ces deux
 fichiers : reporter toute modification durable dans le script.

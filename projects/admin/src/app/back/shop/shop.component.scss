@@ -2,6 +2,15 @@
     transform: scale(1.05);
 }
 
+.shop-embedded {
+    padding-inline: 0;
+
+    .shop-layout {
+        height: min(44rem, calc(100dvh - 18rem));
+        min-height: 28rem;
+    }
+}
+
 /* ===== Buyer header (back + online) ===== */
 .shop-buyer-header {
     display: flex;

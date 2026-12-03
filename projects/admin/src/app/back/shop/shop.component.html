@@ -1,4 +1,4 @@
-<div class="container-lg">
+<div class="container-lg" [class.shop-embedded]="embedded">
   <!-- shop -->
   <div class="shop-layout">
 
@@ -106,6 +106,7 @@
             [loading]="membersLoading"
             placeholder="Sélectionner un adhérent"></app-input-member>
           <button type="button" class="btn btn-sm btn-link p-0 ms-2 text-secondary"
+            [disabled]="isSaving || tpePaymentInProgress"
             (click)="clear_sale()" title="Nouvelle vente" aria-label="Réinitialiser et commencer une nouvelle vente">
             <i class="bi bi-x-circle"></i>
           </button>

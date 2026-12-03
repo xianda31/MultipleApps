@@ -4,6 +4,7 @@
 }
 
 .fees-collector-root {
+  --fee-player-card-width: 10rem;
   border: 1px solid #dfe6ef;
   border-radius: 0.75rem;
   overflow: clip;
@@ -13,10 +14,82 @@
   background: #eef2f7;
 }
 
+.fee-operator-presence {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 3rem;
+  min-height: 3rem;
+  font-size: 2rem;
+  line-height: 1;
+}
+
+.fee-operator-presence-icon {
+  position: relative;
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  font-size: 2rem;
+  line-height: 1;
+}
+
+.fee-operator-absent-overlay {
+  position: absolute;
+  inset: 0;
+}
+
 .fees-workspace {
   display: flex;
   align-items: flex-start;
   gap: 0.75rem;
+}
+
+.fees-cashier-workspace {
+  --cashier-card-width: var(--fee-player-card-width);
+  --cashier-card-gap: 0.5rem;
+  --cashier-card-columns: 1;
+  display: grid;
+  // Include body padding, borders and room for the scrollbar.
+  grid-template-columns: calc(var(--cashier-card-columns) * var(--cashier-card-width) + (var(--cashier-card-columns) - 1) * var(--cashier-card-gap) + 3rem + 2px) minmax(0, 1fr);
+  align-items: start;
+  gap: 0.75rem;
+}
+
+.fees-cashier-shop {
+  min-width: 0;
+}
+
+.fees-cashier-pending {
+  max-height: max(28rem, calc(100dvh - 18rem));
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-gutter: stable;
+}
+
+.fees-cashier-pending > .card-body {
+  padding: 1rem;
+}
+
+.fees-cashier-players {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(0, min(var(--cashier-card-width), 100%)));
+  gap: var(--cashier-card-gap);
+}
+
+@media (min-width: 1600px) {
+  .fees-cashier-workspace {
+    --cashier-card-columns: 2;
+  }
+}
+
+@media (max-width: 1100px) {
+  .fees-cashier-workspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .fees-cashier-pending {
+    max-height: 28rem;
+  }
 }
 
 .fees-gamers-scroll {
@@ -408,7 +481,7 @@
 @media (orientation: landscape) and (min-width: 992px) {
   .fees-gamers-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(var(--fee-player-card-width), 1fr));
     gap: 0.35rem;
     margin: 0;
   }

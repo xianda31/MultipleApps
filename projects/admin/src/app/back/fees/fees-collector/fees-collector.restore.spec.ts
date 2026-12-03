@@ -45,8 +45,8 @@ describe('FeesCollectorComponent restored tournament', () => {
     }
   });
 
-  for (const savedMode of ['nfc-one', 'nfc-two', 'nfc']) {
-    it(`restores ${savedMode} as NFC for the same tournament`, async () => {
+  for (const savedMode of ['nfc-one', 'nfc-two', 'nfc', 'cashier']) {
+    it(`restores ${savedMode} for the same tournament`, async () => {
       const key = 'fees-collector.operational-session';
       const previous = sessionStorage.getItem(key);
       sessionStorage.setItem(key, JSON.stringify({ tournamentId: '338133', mode: savedMode }));
@@ -58,14 +58,44 @@ describe('FeesCollectorComponent restored tournament', () => {
           feesCollectorService: { set_tournament: async () => {} },
         });
         await component.set_tournament(tournament);
-        expect(component.operationalMode).toBe('nfc');
-        expect(component.protectCollectorExit).toBeTrue();
+        expect(component.operationalMode).toBe(savedMode === 'cashier' ? 'cashier' : 'nfc');
+        expect(component.operatorPresent).toBeTrue();
+        expect(component.protectCollectorExit).toBe(savedMode !== 'cashier');
       } finally {
         if (previous === null) sessionStorage.removeItem(key);
         else sessionStorage.setItem(key, previous);
       }
     });
   }
+
+  it('persists operator absence locally for the same tournament and defaults to present for another', async () => {
+    const key = 'fees-collector.operational-session';
+    const previous = sessionStorage.getItem(key);
+    const tournament = { id: 338133, date: '2026-11-11', title: 'Tournoi', entryCount: 0, status: Game_status.INITIAL };
+    const createComponent = () => {
+      const component = Object.create(FeesCollectorComponent.prototype) as FeesCollectorComponent;
+      Object.assign(component, {
+        GAME_STATUS: Game_status,
+        feesCollectorService: { set_tournament: async () => {} },
+      });
+      return component;
+    };
+    try {
+      sessionStorage.removeItem(key);
+      const component = createComponent();
+      await component.set_tournament(tournament);
+      component.operationalMode = 'nfc';
+      component.toggleOperatorPresence();
+      const restored = createComponent();
+      await restored.set_tournament(tournament);
+      expect(restored.operatorPresent).toBeFalse();
+      await restored.set_tournament({ ...tournament, id: 338134 });
+      expect(restored.operatorPresent).toBeTrue();
+    } finally {
+      if (previous === null) sessionStorage.removeItem(key);
+      else sessionStorage.setItem(key, previous);
+    }
+  });
 
   it('closes the restore choice without offering settlement when no gamer was saved', async () => {
     const component = Object.create(FeesCollectorComponent.prototype) as FeesCollectorComponent;

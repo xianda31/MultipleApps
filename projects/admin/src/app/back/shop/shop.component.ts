@@ -70,6 +70,7 @@ export class ShopComponent implements OnInit, OnDestroy, AfterViewInit {
 
   @Input() member_id: string | null = null;
   @Input() onlineMode !: boolean;
+  @Input() embedded = false;
   members: Member[] = [];
   membersLoading = true;
 
@@ -110,6 +111,9 @@ export class ShopComponent implements OnInit, OnDestroy, AfterViewInit {
   private bookEntriesReady = false;
   private shouldNotifyBuyerFlagsAfterSync = false;
   private cartItemsSnapshot: CartItem[] = [];
+  get hasPendingSale(): boolean {
+    return this.isSaving || this.tpePaymentInProgress || this.showPairedModal || this.cartItemsSnapshot.length > 0;
+  }
   private traceModeEnabled = false;
   membershipCheckoutBlocked = false;
   membershipCheckoutWarning = '';
@@ -242,7 +246,7 @@ export class ShopComponent implements OnInit, OnDestroy, AfterViewInit {
     this.shopInit.tpeScanning$.subscribe(v => this.tpeReaderScanning = v);
 
     const routeOnlineMode = this.route.snapshot.data['onlineMode'];
-    if (routeOnlineMode !== undefined) {
+    if (!this.embedded && routeOnlineMode !== undefined) {
       this.onlineMode = routeOnlineMode;
     }
 
@@ -273,7 +277,7 @@ export class ShopComponent implements OnInit, OnDestroy, AfterViewInit {
       // -> pas besoin d'un deuxième appel list_book_entries()
 
       // Handle Stripe redirect from Stripe checkout
-      const checkoutResult = this.route.snapshot.queryParamMap.get('checkout');
+      const checkoutResult = this.embedded ? null : this.route.snapshot.queryParamMap.get('checkout');
       if (checkoutResult === 'success') {
         // session_id est injecté par Stripe directement dans l'URL de retour
         const sessionId = this.route.snapshot.queryParamMap.get('session_id');
@@ -352,6 +356,7 @@ export class ShopComponent implements OnInit, OnDestroy, AfterViewInit {
    * Configure l'acheteur à partir de la route (member_id @Input ou paramètre, ou buyerId query param)
    */
   private setupBuyerFromRoute(): void {
+    if (this.embedded) return;
     if (this.onlineMode) {
       // En mode en ligne : si l'auth a été résolue avant le chargement des membres,
       // handleLoggedMemberChange a sauté le patchValue (this.members était vide).
@@ -551,6 +556,7 @@ export class ShopComponent implements OnInit, OnDestroy, AfterViewInit {
   }
 
   clear_sale(): void {
+    if (this.isSaving || this.tpePaymentInProgress) return;
     this.cartService.clearCart();
     this.buyerForm.reset();
     this.debt_amount = 0;

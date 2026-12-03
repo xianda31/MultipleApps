@@ -1,5 +1,5 @@
 <app-fees-check-in-confirmation [feedback]="manualCheckInConfirmation"></app-fees-check-in-confirmation>
-<div class="card shadow-lg mt-3 g-0 fees-collector-root" [class.compact-footer-visible]="compactFooterVisible">
+<div class="card shadow-lg mt-3 g-0 fees-collector-root" [class.compact-footer-visible]="compactFooterVisible || operationalMode === 'cashier'">
     <div class="card-header fees-collector-header">
         <!-- bandeau tournoi date, mode roy rené , alread_charges ? , add_team -->
 
@@ -80,19 +80,35 @@
                     {{ checkedInCount }} / {{ game.gamers.length }} pointés
                 </span>
             </div>
-            <div class="col-auto fee-operational-mode" *ngIf="game.tournament && nfcCheckInEnabled">
-                <span class="small text-nowrap">Mode du poste</span>
-                <div class="btn-group" role="group" aria-label="Mode du poste">
+            <div class="col-auto fee-operational-mode" *ngIf="game.tournament">
+                <div class="nav nav-tabs" role="tablist" aria-label="Mode du poste">
                     <ng-container *ngFor="let mode of operationalModes">
-                        <input class="btn-check" type="radio" name="operationalMode"
-                            [id]="'operationalMode-' + mode.value" [checked]="operationalMode === mode.value"
-                            [disabled]="changingOperationalMode || quickSaleModalOpen || quickSaleSaving || pairChangePending || pendingCheckIns.size > 0"
-                            (click)="onOperationalModeChange($event, mode.value)">
-                        <label class="btn btn-outline-primary btn-sm fw-semibold text-nowrap" [for]="'operationalMode-' + mode.value">{{ mode.label }}</label>
+                        <button type="button" class="nav-link fw-semibold text-nowrap" role="tab"
+                            [id]="'operationalMode-' + mode.value" [class.active]="operationalMode === mode.value"
+                            [attr.aria-selected]="operationalMode === mode.value" aria-controls="fees-mode-panel"
+                            [disabled]="changingOperationalMode || quickSaleModalOpen || quickSaleSaving || pairChangePending || pendingCheckIns.size > 0 || cashierSalePending || (mode.value === 'nfc' && !nfcCheckInEnabled)"
+                            (click)="onOperationalModeChange($event, mode.value)">{{ mode.label }}</button>
                     </ng-container>
                 </div>
             </div>
-            <div *ngIf="nfcCheckInEnabled && operationalMode !== 'classic' && game.tournament"
+            <div class="col-auto" *ngIf="operationalMode === 'nfc' && game.tournament">
+                <button type="button" class="btn btn-sm fee-operator-presence" role="switch"
+                    aria-label="Pointeur présent" [attr.aria-checked]="operatorPresent"
+                    [ngbTooltip]="operatorPresenceTooltip"
+                    container="body" triggers="hover focus"
+                    (click)="toggleOperatorPresence()">
+                    <span class="fee-operator-presence-icon" [class.text-primary]="operatorPresent"
+                        [class.text-secondary]="!operatorPresent" aria-hidden="true">
+                        <i class="bi bi-person-video3"></i>
+                        <i *ngIf="!operatorPresent" class="bi bi-slash-lg fee-operator-absent-overlay text-danger"></i>
+                    </span>
+                    <span class="visually-hidden">{{ operatorPresent ? 'Pointeur présent' : 'Pointeur absent' }}</span>
+                </button>
+                <ng-template #operatorPresenceTooltip>
+                    {{ operatorPresent ? 'Pointeur présent : signaler son absence' : 'Pointeur absent : signaler sa présence' }}
+                </ng-template>
+            </div>
+            <div *ngIf="nfcCheckInEnabled && operationalMode === 'nfc' && game.tournament"
                 class="col-auto fee-reader-pair">
                 <app-fees-nfc-control [game]="game" [paymentPreference]="paymentPreference"
                     [blocked]="pairManagementDisabled" (checkedIn)="check_status()"
@@ -114,7 +130,7 @@
                 </div>
             </div>
 
-            <div class="col-12 col-xl-auto">
+            <div class="col-12 col-xl-auto" *ngIf="operationalMode !== 'cashier'">
                 <ng-container *ngTemplateOutlet="display_controls"></ng-container>
             </div>
 
@@ -153,8 +169,38 @@
     </div>
     </ng-template>
 
-    <div *ngIf="game " class="card-body fees-collector-body">
+    <div *ngIf="game " class="card-body fees-collector-body" id="fees-mode-panel" role="tabpanel"
+        [attr.aria-labelledby]="'operationalMode-' + operationalMode">
 
+        <app-breaking-news-display *ngIf="operationalMode === 'nfc' && !operatorPresent"
+            class="fees-cashier-guidance d-block mb-2" role="note"
+            [localMessage]="cashierGuidanceMessage"></app-breaking-news-display>
+
+        <div *ngIf="operationalMode === 'cashier'; else checkInWorkspace" class="fees-cashier-workspace">
+            <aside class="fees-cashier-pending card" aria-label="Payeurs espèces potentiels">
+                <div class="card-header">
+                    <h6 class="mb-0">Payeurs espèces potentiels : {{ cashierRemainingGamers.length }}</h6>
+                </div>
+                <div class="card-body">
+                    <div class="fees-cashier-players">
+                        <div class="fees-cashier-player" *ngFor="let gamer of cashierRemainingGamers">
+                            <ng-container *ngTemplateOutlet="fee_editor; context:{gamer: gamer, doubled: game.fees_doubled, cashier: true}"></ng-container>
+                        </div>
+                    </div>
+                    <p *ngIf="!cashierRemainingGamers.length" class="text-muted small mb-0" role="status">
+                        Aucun paiement espèces à traiter.
+                    </p>
+                    <button *ngIf="all_gamers_validated() && selected_tournament?.status !== GAME_STATUS.COMPLETED"
+                        type="button" class="btn btn-primary btn-sm w-100 mt-3"
+                        [disabled]="pairManagementDisabled || cashierPaymentBusy || pendingCheckIns.size > 0"
+                        (click)="check_status()">Valider les droits du tournoi</button>
+                </div>
+            </aside>
+            <section class="fees-cashier-shop" aria-label="Vente en présentiel">
+                <app-shop #cashierShop [onlineMode]="false" [embedded]="true"></app-shop>
+            </section>
+        </div>
+        <ng-template #checkInWorkspace>
         <div class="fees-workspace">
             <div class="fees-gamers-scroll" #feesGamersScroll (scroll)="onGamersScroll($event)">
                 <div class="row row-cols-1 row-cols-md-2 row-cols-lg-4 row-cols-xl-6 g-2 fees-gamers-grid">
@@ -170,6 +216,7 @@
             </div>
             <ng-container *ngIf="quickSaleModalOpen" [ngTemplateOutlet]="quickSalePanel"></ng-container>
         </div>
+        </ng-template>
 
         <div class="fee-receipt mt-2">
             Recette prévue : <strong>{{ stamps_collected() }} tampon(s)</strong>
@@ -180,7 +227,7 @@
     </div>
 
     <!-- footer -->
-    <div *ngIf="game " class="card-footer fees-collector-footer" [class.compact-footer-visible]="compactFooterVisible">
+    <div *ngIf="game " class="card-footer fees-collector-footer" [class.compact-footer-visible]="compactFooterVisible || operationalMode === 'cashier'">
         <div class="fees-footer-warning fees-footer-secondary">
             <ng-container *ngTemplateOutlet="save_dialog"></ng-container>
         </div>
@@ -201,7 +248,7 @@
             </div>
             <div class="fees-footer-secondary">
                 <button *ngIf="!protectCollectorExit" type="button" class="btn btn-sm btn-outline-primary" (click)="clear_session()"
-                    [disabled]="quickSaleModalOpen || quickSaleSaving || quickSalePaidEntryId || changingOperationalMode || pairChangePending || pendingCheckIns.size > 0">
+                    [disabled]="quickSaleModalOpen || quickSaleSaving || quickSalePaidEntryId || changingOperationalMode || pairChangePending || pendingCheckIns.size > 0 || cashierSalePending">
                     <i class="bi bi-x-circle-fill"> fermer</i>
                 </button>
                 <button *ngIf="protectCollectorExit" type="button" class="btn btn-sm btn-outline-warning"
@@ -213,7 +260,7 @@
         </div>
     </div>
 
-    <ng-template #fee_editor ; let-gamer="gamer" ; let-doubled="doubled">
+    <ng-template #fee_editor ; let-gamer="gamer" ; let-doubled="doubled" ; let-cashier="cashier">
         <div [class]="gamer_class(gamer)">
             <div class="fee-player-main">
                 <div class="fee-avatar" [ngbTooltip]="gamer.is_member ? null : 'Joueur extérieur'"
@@ -252,7 +299,7 @@
                             [class.fee-credit-low]="displayedGameCredits(gamer) <= 1">
                             {{ displayedGameCredits(gamer) }} {{ displayedGameCredits(gamer) > 1 ? 'crédits' : 'crédit' }}
                         </span>
-                        <span *ngIf="gamer.enabled && gamer.is_member && displayedGameCredits(gamer) <= 4"
+                        <span *ngIf="!cashier && gamer.enabled && gamer.is_member && displayedGameCredits(gamer) <= 4"
                             class="d-inline-block"
                             ngbTooltip="Acheter une carte"
                             container="body" placement="top"
@@ -271,7 +318,7 @@
                     </div>
                 </div>
             </div>
-            <div ngbDropdown #actions="ngbDropdown" container="body" placement="bottom-end" class="fee-actions">
+            <div *ngIf="!cashier; else cashierActions" ngbDropdown #actions="ngbDropdown" container="body" placement="bottom-end" class="fee-actions">
                 <div class="d-flex gap-1">
                     <button type="button" class="btn btn-sm fee-checkin-button"
                         [class.btn-success]="gamer.validated" [class.btn-outline-primary]="!gamer.validated"
@@ -305,6 +352,18 @@
                     </button>
                 </div>
             </div>
+            <ng-template #cashierActions>
+                <div class="fee-actions">
+                    <button type="button" class="btn btn-success btn-sm fee-checkin-button w-100"
+                        [disabled]="pairManagementDisabled || cashierPaymentBusy || pendingCheckIns.size > 0"
+                        title="Encaisser en espèces et pointer le joueur"
+                        [attr.aria-label]="'Encaisser ' + (gamer.price | number:'1.0-2') + ' euros en espèces et pointer ' + gamer.firstname + ' ' + gamer.lastname"
+                        [attr.aria-busy]="pendingCheckIns.has(gamer.license)"
+                        (click)="collectCash(gamer)">
+                        {{ gamer.price | number:'1.0-2' }}€
+                    </button>
+                </div>
+            </ng-template>
         </div>
     </ng-template>
 
