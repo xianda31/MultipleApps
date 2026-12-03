@@ -53,9 +53,11 @@ export class ShopProductService {
     const sat = 60 + (Math.abs(hash >> 8) % 15);
     let light = 55 + (Math.abs(hash >> 16) % 15);
     if (product.paired) light = Math.max(30, light - 10);
-    const hue2 = (hue + 20) % 360;
-    const light2 = Math.max(28, light - 16);
-    return `background: linear-gradient(135deg, hsl(${hue}, ${sat}%, ${light}%) 0%, hsl(${hue2}, ${sat}%, ${light2}%) 100%);`;
+    const pairedOffset = product.paired ? 14 : 0;
+    return [
+      `--product-color: hsl(${(hue + pairedOffset) % 360}, ${sat}%, ${Math.max(36, light - 9)}%)`,
+      `--product-color-soft: hsl(${hue}, ${Math.min(sat, 72)}%, 95%)`,
+    ].join(';');
   }
 }
 

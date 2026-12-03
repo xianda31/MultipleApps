@@ -8,6 +8,14 @@
     "summary": "introduction d'un poste caissier tournoi"
   },
   {
+    "id": "2026-12-03-nouvelle-interface-graphique-de-la-vente-front",
+    "publishedOn": "2026-12-03",
+    "site": "FRONT",
+    "area": "BOUTIQUE",
+    "kind": "IMPROVEMENT",
+    "summary": "Nouvelle interface graphique de la vente (front et back , même composant)"
+  },
+  {
     "id": "2026-12-02-regroupement-des-fonctions-de-retrait-especes-ou",
     "publishedOn": "2026-12-02",
     "site": "BACK_OFFICE",

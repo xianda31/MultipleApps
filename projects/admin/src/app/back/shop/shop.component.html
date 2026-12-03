@@ -4,7 +4,40 @@
 
     <!-- Header bar -->
     <div class="shop-header-bar">
-      <span class="fw-semibold">{{onlineMode ? 'Boutique en ligne' : 'Vente aux adhérents'}}</span>
+      <div class="shop-heading">
+        <span class="shop-heading-icon"><i class="bi" [class.bi-shop]="!onlineMode" [class.bi-bag-heart]="onlineMode"></i></span>
+        <div>
+          <div class="shop-heading-title">{{onlineMode ? 'Boutique en ligne' : 'Vente aux adhérents'}}</div>
+          <div class="shop-heading-subtitle">{{onlineMode ? 'Choisissez vos produits et réglez en toute sécurité.' : 'Sélectionnez un adhérent, composez son panier puis encaissez.'}}</div>
+        </div>
+      </div>
+
+      @if (onlineMode && logged_member) {
+      <div class="shop-header-buyer online-buyer">
+        <span class="shop-step-number"><i class="bi bi-person-check-fill"></i></span>
+        <strong>{{logged_member.firstname}} {{logged_member.lastname}}</strong>
+      </div>
+      }
+      @if (!onlineMode) {
+      <div class="shop-header-buyer">
+        <div class="shop-step-heading mb-0" [class.completed]="buyer">
+          <span class="shop-step-number">{{ buyer ? '✓' : '1' }}</span>
+          <span>{{ buyer ? 'Acheteur' : 'Sélection acheteur' }}</span>
+        </div>
+        <div class="shop-buyer-header mb-0" [class.awaiting-buyer]="!buyer" [formGroup]="buyerForm">
+          <i class="bi" [class.bi-person-check-fill]="buyer" [class.bi-person-fill]="!buyer"></i>
+          <app-input-member #buyerInput class="buyer-input" [members]="members" formControlName="buyer"
+            [loading]="membersLoading"
+            placeholder="Rechercher un adhérent"></app-input-member>
+          <button type="button" class="btn btn-sm btn-link p-0 text-secondary"
+            [disabled]="isSaving || tpePaymentInProgress"
+            (click)="clear_sale()" title="Nouvelle vente" aria-label="Réinitialiser et commencer une nouvelle vente">
+            <i class="bi bi-x-circle"></i>
+          </button>
+        </div>
+      </div>
+      }
+
       @if (tpePaymentActive && !onlineMode) {
       <div class="tpe-header-center">
         <app-tpe-reader-indicator [connected]="tpeReaderConnected" [scanning]="tpeReaderScanning"
@@ -12,15 +45,16 @@
           (retry)="onRetryConnect()" (disconnect)="onDisconnectReader()"></app-tpe-reader-indicator>
       </div>
       }
-      <div *ngIf="!onlineMode" class="d-flex align-items-center gap-2 ms-auto">
-        <input type="date" class="form-control form-control-sm" style="max-width:160px;"
+      <div *ngIf="!onlineMode" class="shop-date-control ms-auto">
+        <i class="bi bi-calendar3" aria-hidden="true"></i>
+        <input type="date" class="form-control form-control-sm"
           (ngModelChange)="date_change($event)" [ngModel]="session.date"
           [disabled]="isSaving || tpePaymentInProgress">
       </div>
     </div>
 
     @if (tpePaymentActive && !onlineMode) {
-    <app-shared-tpe-status [connected]="tpeReaderConnected"></app-shared-tpe-status>
+    <app-shared-tpe-status [connected]="tpeReaderConnected" [showAvailability]="false"></app-shared-tpe-status>
     }
 
     @if (accountingCheckoutBlocked) {
@@ -86,33 +120,97 @@
     <!-- Main content: 2-panel layout -->
     <div class="shop-panels">
 
+      <!-- Panel: Product types -->
+      <aside class="shop-panel-types" aria-label="Types de produits">
+        <div class="shop-step-heading types-heading">
+          <span class="catalogue-icon"><i class="bi bi-grid-fill"></i></span>
+          <span>Catalogue</span>
+          <span class="shop-type-count">{{ productTypes.length }}</span>
+        </div>
+        <div class="shop-type-list">
+          @for (type of productTypes; track type.code) {
+          <button type="button" class="shop-type-button"
+            [class.active]="selectedProductType === type.code"
+            [style]="productTypeStyle(type)"
+            [attr.aria-pressed]="selectedProductType === type.code"
+            (click)="selectProductType(type.code)">
+            <span class="shop-type-glyph">
+              @if (type.glyph.startsWith('bi-')) {
+              <i [class]="'bi ' + type.glyph"></i>
+              } @else {
+              {{ type.glyph }}
+              }
+            </span>
+            <span class="shop-type-copy">
+              <strong>{{ productTypeDescription(type.code, type.products[0]?.account) }}</strong>
+              <small>{{ type.products.length }} {{ type.products.length > 1 ? 'offres' : 'offre' }}</small>
+            </span>
+            <i class="bi bi-chevron-right shop-type-arrow"></i>
+          </button>
+          }
+        </div>
+      </aside>
+
+      <!-- Panel: Products (scrollable) -->
+      <section class="shop-panel-products" [class.buyer-required]="!onlineMode && !buyer"
+        [class.pe-none]="!buyerBalanceReady || buyerBalanceLoading || isSaving || tpePaymentInProgress || accountingCheckoutBlocked || (onlineMode && !onlinePaymentActive)"
+        [class.opacity-50]="!buyerBalanceReady || buyerBalanceLoading || isSaving || tpePaymentInProgress || accountingCheckoutBlocked || (onlineMode && !onlinePaymentActive)">
+        @if (!onlineMode) {
+        <div class="shop-step-heading products-heading" [class.completed]="buyer">
+          <span class="shop-step-number">2</span>
+          <span>{{ productTypeDescription(selectedProductType, selectedProducts[0]?.account) || 'Produits' }}</span>
+          @if (!buyer) {
+          <small class="fw-normal text-muted">— choisissez d’abord un acheteur</small>
+          }
+        </div>
+        }
+        <div class="shop-products-content" [attr.inert]="!onlineMode && !buyer ? '' : null"
+          [attr.aria-disabled]="!onlineMode && !buyer">
+          <div class="shop-product-grid">
+            @for (product of selectedProducts; track product.id) {
+              <button type="button" [style]="product_gradient_style(product)" class="shop-product-card"
+                (click)="on_product_click(product)"
+                [attr.aria-label]="'Ajouter ' + product.name + ' au panier pour ' + product.price.toFixed(2) + ' euros'"
+                [title]="product.description && product.description !== product.name ? product.description : ''">
+
+                <div class="shop-product-header">
+                  <div class="shop-product-glyph">
+                    @if ((getProductGlyph(product))?.startsWith('bi-')) {
+                    <i [class]="'bi ' + getProductGlyph(product)"></i>
+                    } @else {
+                    {{getProductGlyph(product)}}
+                    }
+                  </div>
+                  <div class="shop-product-badges">
+                    @if (product.productCode) {
+                    <span class="shop-product-code">{{ productTypeDescription(selectedProductType, product.account) }}</span>
+                    }
+                    <span class="shop-product-formula">
+                      <i class="bi" [class.bi-people-fill]="product.paired" [class.bi-person-fill]="!product.paired"></i>
+                      {{ product.paired ? 'Couple' : 'Individuel' }}
+                    </span>
+                  </div>
+                </div>
+
+                <div class="shop-product-name">{{product.name}}</div>
+                <p class="shop-product-description">{{ product.description }}</p>
+
+                <div class="shop-product-price-row">
+                  <div class="shop-product-price">
+                    <span class="price">{{product.price.toFixed(2)}}€</span>
+                  </div>
+                  <span class="shop-product-add">
+                    <i class="bi bi-plus-lg"></i> Ajouter
+                  </span>
+                </div>
+              </button>
+            }
+          </div>
+        </div>
+      </section>
+
       <!-- Panel: Buyer + Cart (fixed panel — never scrolls away) -->
       <div class="shop-panel-cart">
-
-        @if (onlineMode && logged_member) {
-        <div class="shop-buyer-header">
-          <i class="bi bi-person-check-fill me-2"></i>
-          <strong>{{logged_member.firstname}} {{logged_member.lastname}}</strong>
-        </div>
-        }
-        @if (!onlineMode) {
-        <div class="shop-step-heading" [class.completed]="buyer">
-          <span class="shop-step-number">{{ buyer ? '✓' : '1' }}</span>
-          <span>{{ buyer ? 'Acheteur sélectionné' : 'Sélectionnez l’acheteur' }}</span>
-        </div>
-        <div class="shop-buyer-header" [class.awaiting-buyer]="!buyer" [formGroup]="buyerForm">
-          <i class="bi me-2" [class.bi-person-check-fill]="buyer" [class.bi-person-fill]="!buyer"></i>
-          <app-input-member #buyerInput class="buyer-input" [members]="members" formControlName="buyer"
-            [loading]="membersLoading"
-            placeholder="Sélectionner un adhérent"></app-input-member>
-          <button type="button" class="btn btn-sm btn-link p-0 ms-2 text-secondary"
-            [disabled]="isSaving || tpePaymentInProgress"
-            (click)="clear_sale()" title="Nouvelle vente" aria-label="Réinitialiser et commencer une nouvelle vente">
-            <i class="bi bi-x-circle"></i>
-          </button>
-        </div>
-        }
-
         <div *ngIf="buyer || onlineMode">
           <app-cart [message]="message" [onlineMode]="onlineMode" [canEditPrice]="canEditPrice" [members]="members"
             [onlinePaymentActive]="onlinePaymentActive" [tpePaymentActive]="tpePaymentActive"
@@ -126,91 +224,42 @@
 
       </div>
 
-      <!-- Panel: Products (scrollable) -->
-      <div class="shop-panel-products" [class.buyer-required]="!onlineMode && !buyer"
-        [class.pe-none]="!buyerBalanceReady || buyerBalanceLoading || isSaving || tpePaymentInProgress || accountingCheckoutBlocked || (onlineMode && !onlinePaymentActive)"
-        [class.opacity-50]="!buyerBalanceReady || buyerBalanceLoading || isSaving || tpePaymentInProgress || accountingCheckoutBlocked || (onlineMode && !onlinePaymentActive)">
-        @if (!onlineMode) {
-        <div class="shop-step-heading products-heading" [class.completed]="buyer">
-          <span class="shop-step-number">2</span>
-          <span>Produits</span>
-          @if (!buyer) {
-          <small class="fw-normal text-muted">— disponibles après sélection de l’acheteur</small>
-          }
-        </div>
-        }
-        <div class="shop-products-content" [attr.inert]="!onlineMode && !buyer ? '' : null"
-          [attr.aria-disabled]="!onlineMode && !buyer">
-        <div *ngFor="let products of products_array | keyvalue | moveToEnd:'LIC'">
-          <div class="shop-product-grid">
-            <div *ngFor="let product of products.value">
-              <ng-container *ngIf="product.active && (!onlineMode || product.stripeEnabled)">
-                <div [style]="product_gradient_style(product)" class="shop-product-card"
-                  (click)="on_product_click(product)"
-                  [title]="product.description && product.description !== product.name ? product.description : ''">
-
-                  <div class="shop-product-header">
-                    <div class="shop-product-glyph">
-                      @if ((getProductGlyph(product))?.startsWith('bi-')) {
-                      <i [class]="'bi ' + getProductGlyph(product)"></i>
-                      } @else {
-                      {{getProductGlyph(product)}}
-                      }
-                    </div>
-                    <div class="shop-product-name">{{product.name}}</div>
-                  </div>
-
-                  <div class="shop-product-price-row">
-                    @if (product.paired) {
-                    <div class="shop-paired-badge">
-                      <i class="bi bi-people-fill"></i>
-                    </div>
-                    }
-                    <div class="shop-product-price">
-                      <span class="price">{{product.price.toFixed(2)}}€</span>
-                    </div>
-                  </div>
-
-                </div>
-              </ng-container>
-            </div>
-          </div>
-          </div>
-        </div>
-      </div>
-
     </div>
   </div>
 </div>
 
 <!-- ===== Modal : sélection du 2e membre pour produit couplé ===== -->
 @if (showPairedModal && pendingPairedProduct) {
-<div class="modal d-block" tabindex="-1" style="background:rgba(0,0,0,0.45);">
+<div class="modal d-block shop-paired-modal" tabindex="-1" role="dialog" aria-modal="true"
+  aria-labelledby="paired-modal-title">
   <div class="modal-dialog modal-dialog-centered">
     <div class="modal-content">
-      <div class="modal-header py-2">
-        <h6 class="modal-title">
-          <i class="bi bi-people-fill me-2"></i>
-          {{ pendingPairedProduct.name }}
-          <span class="text-muted fw-normal small ms-1">— produit couplé</span>
-        </h6>
-        <button type="button" class="btn-close" (click)="on_paired_cancelled()"></button>
+      <div class="modal-header">
+        <span class="shop-heading-icon"><i class="bi bi-people-fill"></i></span>
+        <div class="paired-modal-heading">
+          <div class="paired-modal-eyebrow">Informations complémentaires</div>
+          <h6 class="modal-title" id="paired-modal-title">{{ pendingPairedProduct.name }}</h6>
+        </div>
+        <button type="button" class="btn-close" aria-label="Fermer" (click)="on_paired_cancelled()"></button>
       </div>
       <div class="modal-body">
-        <p class="small text-muted mb-3">
+        <div class="paired-modal-summary">
+          <i class="bi bi-people" aria-hidden="true"></i>
+          <span>
           @if (pendingPairedProduct.account === 'CAR') {
           Carte partagée. Prix total : <strong>{{ pendingPairedProduct.price.toFixed(2) }}€</strong>.
           } @else {
           Inscription pour deux : <strong>{{ pendingPairedProduct.price.toFixed(2) }}€</strong>
           (<strong>{{ (pendingPairedProduct.price / 2).toFixed(2) }}€</strong> par membre).
           }
-        </p>
+          </span>
+        </div>
 
         <!-- 1er membre (acheteur courant) -->
         <div class="mb-3">
           <label class="form-label fw-semibold small">1er membre</label>
-          <div class="form-control form-control-sm bg-light">
-            <i class="bi bi-person-check-fill text-success me-1"></i>
+          <div class="paired-member-value">
+            <i class="bi bi-person-check-fill" aria-hidden="true"></i>
             {{ buyer?.firstname }} {{ buyer?.lastname }}
           </div>
         </div>
@@ -218,13 +267,16 @@
         <!-- 2e membre -->
         <div class="mb-2">
           <label class="form-label fw-semibold small">2e membre <span class="text-danger">*</span></label>
-          <app-input-member class="form-control form-control-sm" [members]="members"
-            [(ngModel)]="pairedSecondMember"></app-input-member>
+          <div class="paired-member-input">
+            <i class="bi bi-person-plus" aria-hidden="true"></i>
+            <app-input-member [members]="members"
+              [(ngModel)]="pairedSecondMember"></app-input-member>
+          </div>
         </div>
       </div>
-      <div class="modal-footer py-2">
-        <button type="button" class="btn btn-sm btn-outline-secondary" (click)="on_paired_cancelled()">Annuler</button>
-        <button type="button" class="btn btn-sm btn-primary" [disabled]="!pairedSecondMember"
+      <div class="modal-footer">
+        <button type="button" class="btn paired-modal-cancel" (click)="on_paired_cancelled()">Annuler</button>
+        <button type="button" class="btn paired-modal-confirm" [disabled]="!pairedSecondMember"
           (click)="on_paired_confirmed()">
           <i class="bi bi-cart-plus me-1"></i>Ajouter au panier
         </button>

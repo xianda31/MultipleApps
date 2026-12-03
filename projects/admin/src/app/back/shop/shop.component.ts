@@ -11,7 +11,6 @@ import { Product } from '../products/product.interface';
 import { CartComponent } from './cart/cart.component';
 import { MembersService } from '../../common/services/members.service';
 import { ToastService } from '../../common/services/toast.service';
-import { MoveToEndPipe } from '../../common/pipes/move-to-end.pipe';
 import { resolveGlyph } from '../../common/utilities/account-glyph.mapper';
 import { StripeCheckoutOrchestrator } from './stripe-checkout/stripe-checkout.orchestrator';
 import { ShopInitializationService } from './services/shop-initialization.service';
@@ -27,6 +26,13 @@ import { TpeReaderIndicatorComponent } from './tpe-reader-indicator.component';
 import { BookService, FulfillmentError } from '../services/book.service';
 import { EventTicketGuardService, SETTLE_TICKETING_RESERVATION } from '../collecte/event-ticket-guard.service';
 import { Subscription } from 'rxjs';
+
+interface ProductType {
+  code: string;
+  products: Product[];
+  glyph: string;
+}
+
 /**
  * ShopComponent — Interface de gestion des ventes (cartes, adhésions, produits)
  *
@@ -61,7 +67,7 @@ import { Subscription } from 'rxjs';
 @Component({
   selector: 'app-shop',
   standalone: true,
-  imports: [ReactiveFormsModule, CommonModule, FormsModule, InputMemberComponent, CartComponent, MoveToEndPipe, SharedTpeStatusComponent, TpeReaderIndicatorComponent],
+  imports: [ReactiveFormsModule, CommonModule, FormsModule, InputMemberComponent, CartComponent, SharedTpeStatusComponent, TpeReaderIndicatorComponent],
   templateUrl: './shop.component.html',
   styleUrl: './shop.component.scss'
 })
@@ -86,6 +92,9 @@ export class ShopComponent implements OnInit, OnDestroy, AfterViewInit {
   operations: (Revenue | Expense)[] = [];
 
   products_array: Map<string, Product[]> = new Map();
+  productTypes: ProductType[] = [];
+  selectedProductType = '';
+  private productTypeDescriptions = new Map<string, string>();
 
   logged_member: Member | null = null;
   canEditPrice = false;  // Autorisé pour Admin, Editor, System seulement
@@ -226,6 +235,9 @@ export class ShopComponent implements OnInit, OnDestroy, AfterViewInit {
     });
 
     this.systemDataService.get_configuration().subscribe(conf => {
+      this.productTypeDescriptions = new Map(
+        conf.revenue_and_expense_tree.revenues.map((revenue) => [revenue.key, revenue.description]),
+      );
       const accountingState = this.systemDataService.get_accounting_season_state();
       this.accountingCheckoutBlocked = !accountingState.writesAllowed;
       this.accountingCheckoutWarning = this.accountingCheckoutBlocked
@@ -326,6 +338,7 @@ export class ShopComponent implements OnInit, OnDestroy, AfterViewInit {
       this.shopProducts.loadAndOrganizeProducts().subscribe((data) => {
         this.allProducts = data.allProducts;
         this.products_array = data.productsArray;
+        this.buildProductTypes();
         void this.refreshEventTicketGuard();
         // Try to complete Stripe checkout if pending
         this.tryCompleteStripeCheckout();
@@ -769,6 +782,60 @@ export class ShopComponent implements OnInit, OnDestroy, AfterViewInit {
 
   product_gradient_style(product: Product): string {
     return this.shopProducts.getProductGradientStyle(product);
+  }
+
+  selectProductType(code: string): void {
+    this.selectedProductType = code;
+  }
+
+  get selectedProducts(): Product[] {
+    return this.productTypes.find((type) => type.code === this.selectedProductType)?.products ?? [];
+  }
+
+  productTypeDescription(code: string, account?: string): string {
+    return this.productTypeDescriptions.get(code)
+      || (account ? this.productTypeDescriptions.get(account) : undefined)
+      || code;
+  }
+
+  productTypeStyle(type: ProductType): string {
+    return type.products[0] ? this.product_gradient_style(type.products[0]) : '';
+  }
+
+  private buildProductTypes(): void {
+    const visibleProducts = [...this.products_array.values()]
+      .flat()
+      .filter((product) => product.active && (!this.onlineMode || product.stripeEnabled));
+    const byCode = new Map<string, Product[]>();
+
+    for (const product of visibleProducts) {
+      const code = this.getProductTypeCode(product);
+      const products = byCode.get(code) ?? [];
+      products.push(product);
+      byCode.set(code, products);
+    }
+
+    this.productTypes = [...byCode.entries()]
+      .map(([code, products]) => ({
+        code,
+        products,
+        glyph: this.getProductGlyph(products[0]),
+      }))
+      .sort((a, b) => {
+        if (a.code === 'LIC') return 1;
+        if (b.code === 'LIC') return -1;
+        return a.code.localeCompare(b.code, 'fr');
+      });
+
+    if (!this.productTypes.some((type) => type.code === this.selectedProductType)) {
+      this.selectedProductType = this.productTypes[0]?.code ?? '';
+    }
+  }
+
+  private getProductTypeCode(product: Product): string {
+    const code = product.productCode?.trim().toUpperCase();
+    if (!code) return (product.account || 'AUTRES').trim().toUpperCase();
+    return code.replace(/(?:[-_.]?\d.*)$/, '') || code;
   }
 
   dismissSuccessBanner(): void {

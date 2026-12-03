@@ -2,6 +2,7 @@ import { BehaviorSubject, EMPTY, Subject } from 'rxjs';
 import { Member } from '../../common/interfaces/member.interface';
 import { ShopComponent } from './shop.component';
 import { SystemDataService } from '../../common/services/system-data.service';
+import { SystemConfiguration } from '../../common/interfaces/system-conf.interface';
 
 describe('ShopComponent buyer list', () => {
   function createComponent(onlineMode = false) {
@@ -28,7 +29,10 @@ describe('ShopComponent buyer list', () => {
     const products = jasmine.createSpyObj('ShopProductService', ['loadAndOrganizeProducts']);
     products.loadAndOrganizeProducts.and.returnValue(EMPTY);
     const cart$ = new Subject<any>();
-    const configuration = jasmine.createSpyObj('SystemDataService', ['get_configuration', 'get_season']);
+    const configuration = jasmine.createSpyObj('SystemDataService', [
+      'get_configuration', 'get_season', 'get_accounting_season_state',
+    ]);
+    configuration.get_accounting_season_state.and.returnValue({ writesAllowed: true });
     configuration.get_season.and.callFake((date: Date) => SystemDataService.prototype.get_season(date));
     configuration.get_configuration.and.returnValue(EMPTY);
     const books = jasmine.createSpyObj('BookService', ['is_book_entries_loaded', 'list_book_entries'], {
@@ -80,8 +84,47 @@ describe('ShopComponent buyer list', () => {
       eventTicketGuard,
       jasmine.createSpyObj('CardSaleService', ['start']),
     );
-    return { component, members$, membersService, toast, cartService, loggedMember$, buyerContext, stripeCheckout, eventTicketGuard, products, cart$ };
+    return { component, members$, membersService, toast, cartService, loggedMember$, buyerContext, stripeCheckout, eventTicketGuard, products, cart$, configuration };
   }
+
+  it('uses configured type descriptions, falls back to the account, and follows configuration updates', async () => {
+    const { component, configuration } = createComponent(true);
+    const configuration$ = new Subject<SystemConfiguration>();
+    configuration.get_configuration.and.returnValue(configuration$);
+    const conf: SystemConfiguration = {
+      club_identifier: 'test',
+      club_bank_key: '',
+      trace_mode: false,
+      online_payment_active: true,
+      tpe_payment_active: false,
+      CB_fees_account: '',
+      minimum_cb_amount: 0,
+      fee_rates: [],
+      profit_and_loss: { debit_key: '', credit_key: '' },
+      revenue_and_expense_tree: {
+        sections: [],
+        revenues: [
+          { key: 'CAR', section: '', description: 'Cartes de droits de table' },
+          { key: 'PAF', section: '', description: 'Participation aux événements' },
+        ],
+        expenses: [],
+      },
+      banks: [],
+    };
+
+    component.ngOnInit();
+    await Promise.resolve();
+    configuration$.next(conf);
+    expect(component.productTypeDescription('CAR')).toBe('Cartes de droits de table');
+    expect(component.productTypeDescription('NOEL', 'PAF')).toBe('Participation aux événements');
+    expect(component.productTypeDescription('AUTRE')).toBe('AUTRE');
+
+    conf.revenue_and_expense_tree.revenues[0].description = 'Cartes admission';
+    configuration$.next(conf);
+    expect(component.productTypeDescription('CAR')).toBe('Cartes admission');
+    configuration$.complete();
+    component.ngOnDestroy();
+  });
 
   for (const onlineMode of [false, true]) {
     it(`loads local buyers without an FFB dependency (online=${onlineMode})`, async () => {
