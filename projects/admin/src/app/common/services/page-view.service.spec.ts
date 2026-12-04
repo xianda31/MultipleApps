@@ -86,6 +86,7 @@ describe('PageViewService', () => {
       firstSeenAt: now, pageViewCount: 1, observedPageViews: 1, entryPage: '/front/accueil',
       authenticated: false, section: 'front',
     });
+
     db.updateVisitSession.and.resolveTo();
     db.readVisitDailyStat.and.resolveTo({
       date: now.slice(0, 10), yearMonth: now.slice(0, 7), section: 'front',
@@ -98,6 +99,32 @@ describe('PageViewService', () => {
     expect(db.updateVisitSession).toHaveBeenCalledWith(jasmine.objectContaining({
       authenticated: true, observedPageViews: 1,
     }));
+  });
+
+  it('keeps the created session when its daily aggregate fails, then reuses it on login', async () => {
+    const db = jasmine.createSpyObj('DBhandler', [
+      'createVisitSession', 'readVisitSession', 'updateVisitSession', 'readVisitDailyStat',
+      'createVisitDailyStat',
+    ]);
+    db.createVisitSession.and.resolveTo();
+    db.readVisitDailyStat.and.resolveTo(null);
+    db.createVisitDailyStat.and.rejectWith(new Error('Daily aggregate unavailable'));
+    db.updateVisitSession.and.resolveTo();
+    spyOn(console, 'warn');
+    const service = new PageViewService(db);
+
+    await service.trackVisit('/front/accueil');
+
+    const created = db.createVisitSession.calls.mostRecent().args[0];
+    expect(JSON.parse(localStorage.getItem(sessionKey)!).sessionId).toBe(created.sessionId);
+    db.readVisitSession.and.resolveTo(created);
+    await service.trackVisit('/front/accueil', true, Group_names.Member, false);
+
+    expect(db.createVisitSession).toHaveBeenCalledTimes(1);
+    expect(db.updateVisitSession).toHaveBeenCalledWith(jasmine.objectContaining({
+      sessionId: created.sessionId, authenticated: true,
+    }));
+    expect(console.warn).toHaveBeenCalled();
   });
 
   it('reports measured anonymous sessions separately from legacy and authenticated sessions', async () => {

@@ -1,6 +1,9 @@
 <div class="container-fluid p-md-4">
+    <app-member-usage></app-member-usage>
 
     <!-- Visites Section -->
+    <details class="mb-4">
+    <summary>Anciennes sessions — historique technique</summary>
     <div class="row g-4 mb-5">
         <div class="col-12 col-md-4">
             <div class="card">
@@ -30,13 +33,13 @@
                         <canvas baseChart [data]="pageViewChartData" [options]="pageViewChartOptions" [type]="'bar'"></canvas>
                     </div>
                     <div *ngIf="pageViewStats" class="text-start text-muted small mt-3">
-                        Aujourd'hui :
+                        Sessions aujourd'hui :
                         <ng-container *ngIf="pageViewStats.usesDailyFallback; else detailedTodayVisits">
                             <span class="fw-bold text-warning">{{pageViewStats.todayUnclassifiedAuthenticated}}</span> authentifiés |
                         </ng-container>
                         <ng-template #detailedTodayVisits>
-                        <span class="fw-bold text-primary">{{pageViewStats.todayMembers}}</span> membres |
-                        <span class="fw-bold text-success">{{pageViewStats.todayStaff}}</span> admin
+                        <span class="fw-bold text-primary">{{pageViewStats.todayMembers}}</span> de membres |
+                        <span class="fw-bold text-success">{{pageViewStats.todayStaff}}</span> d'admin
                         ({{includeSystemVisits ? 'incl. Système' : 'excl. Système'}}) |
                         </ng-template>
                         <span class="fw-bold text-secondary">{{pageViewStats.todayAnonymous}}</span> anonymes
@@ -94,6 +97,8 @@
             </div>
         </div>
     </div>
+
+    </details>
 
     <!-- Finance Section -->
     <div class="row row-cols-1 row-cols-md-2 g-4 mb-5">

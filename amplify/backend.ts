@@ -34,6 +34,7 @@ import { nfcLock } from "./functions/nfc-lock/resource";
 import { gamePlayers } from "./functions/game-players/resource";
 import { gameCardAdvance } from "./functions/game-card-advance/resource";
 import { ticketingClose } from "./functions/ticketing-close/resource";
+import { memberUsage } from "./functions/member-usage/resource";
 import { auth } from "./auth/resource";
 import { data } from "./data/resource";
 import { configureGamePlayersSubscription } from "./data/game-players-subscription";
@@ -60,9 +61,34 @@ const backend = defineBackend({
   gamePlayers,
   gameCardAdvance,
   ticketingClose,
+  memberUsage,
 });
 
 configureGamePlayersSubscription(backend.data, ['onNfcCollectorPublished', 'onNfcVerdictPublished']);
+
+const usageLambda = backend.memberUsage.resources.lambda;
+const usageStateTable = new Table(Stack.of(usageLambda), 'MemberUsageState', {
+  partitionKey: { name: 'memberId', type: AttributeType.STRING },
+  billingMode: BillingMode.PAY_PER_REQUEST,
+  timeToLiveAttribute: 'ttl',
+  removalPolicy: RemovalPolicy.RETAIN,
+});
+usageStateTable.grantReadWriteData(usageLambda);
+backend.memberUsage.addEnvironment('STATE_TABLE', usageStateTable.tableName);
+backend.data.resources.tables['Member'].grantReadData(usageLambda);
+backend.memberUsage.addEnvironment('MEMBER_TABLE', backend.data.resources.tables['Member'].tableName);
+const usageDailyTable = backend.data.resources.tables['MemberUsageDaily'];
+usageDailyTable.grantWriteData(usageLambda);
+backend.memberUsage.addEnvironment('DAILY_TABLE', usageDailyTable.tableName);
+backend.data.resources.cfnResources.amplifyDynamoDbTables['MemberUsageDaily'].timeToLiveAttribute = {
+  enabled: true, attributeName: 'ttl',
+};
+const anonymousUsageTable = backend.data.resources.tables['AnonymousUsageDaily'];
+anonymousUsageTable.grantWriteData(usageLambda);
+backend.memberUsage.addEnvironment('ANONYMOUS_DAILY_TABLE', anonymousUsageTable.tableName);
+backend.data.resources.cfnResources.amplifyDynamoDbTables['AnonymousUsageDaily'].timeToLiveAttribute = {
+  enabled: true, attributeName: 'ttl',
+};
 
 const nfcLockTable = new Table(Stack.of(backend.nfcLock.resources.lambda), 'NfcExclusiveLock', {
   partitionKey: { name: 'id', type: AttributeType.STRING },

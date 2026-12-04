@@ -15,11 +15,12 @@ import { Revenue_and_expense_definition } from '../../common/interfaces/system-c
 import { PageViewService, PageViewStats } from '../../common/services/page-view.service';
 import { normalizeGender } from '../../common/utils/gender.util';
 import { ToastService } from '../../common/services/toast.service';
+import { MemberUsageComponent } from './member-usage.component';
 
 @Component({
   selector: 'app-dashboard',
   standalone: true,
-  imports: [CommonModule, BaseChartDirective],
+  imports: [CommonModule, BaseChartDirective, MemberUsageComponent],
   templateUrl: './dashboard.html',
   styleUrl: './dashboard.scss'
 })

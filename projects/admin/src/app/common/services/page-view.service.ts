@@ -139,6 +139,8 @@ export class PageViewService {
         }
       }
 
+      this.saveLocalSession({ sessionId: sessionId!, lastSeenAt: nowIso });
+
       if (isNewSession || transitionedToAuthenticated) {
         await this.upsertDailyStat({
           date: statDate,
@@ -150,7 +152,6 @@ export class PageViewService {
         });
       }
 
-      this.saveLocalSession({ sessionId: sessionId!, lastSeenAt: nowIso });
     } catch (err) {
       // non bloquant
       console.warn('[PageViewService] trackVisit failed:', err);

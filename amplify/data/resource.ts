@@ -14,6 +14,7 @@ import { nfcLock } from '../functions/nfc-lock/resource';
 import { gamePlayers } from '../functions/game-players/resource';
 import { gameCardAdvance } from '../functions/game-card-advance/resource';
 import { ticketingClose } from '../functions/ticketing-close/resource';
+import { memberUsage } from '../functions/member-usage/resource';
 
 
 // import { Group_names } from '../../projects/admin/src/app/common/authentification/group.interface';
@@ -28,6 +29,40 @@ enum Group_names {
 
 
 export const schema = a.schema({
+  recordMemberActivity: a.mutation()
+    .arguments({ memberId: a.id().required() })
+    .returns(a.boolean())
+    .authorization(allow => [allow.authenticated()])
+    .handler(a.handler.function(memberUsage)),
+
+  recordAnonymousActivity: a.mutation()
+    .returns(a.boolean())
+    .authorization(allow => [allow.guest()])
+    .handler(a.handler.function(memberUsage)),
+
+  AnonymousUsageDaily: a.model({
+    date: a.date().required(),
+    consultations: a.integer().required(),
+    ttl: a.integer().required(),
+  })
+    .identifier(['date'])
+    .authorization(allow => [
+      allow.group(Group_names.System).to(['read']),
+      allow.group(Group_names.Admin).to(['read']),
+    ]),
+
+  MemberUsageDaily: a.model({
+    memberId: a.id().required(),
+    date: a.date().required(),
+    consultations: a.integer().required(),
+    ttl: a.integer().required(),
+  })
+    .identifier(['memberId', 'date'])
+    .authorization(allow => [
+      allow.group(Group_names.System).to(['read']),
+      allow.group(Group_names.Admin).to(['read']),
+    ]),
+
   ticketingClose: a.mutation()
     .arguments({ input: a.json().required() })
     .returns(a.json())

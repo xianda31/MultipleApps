@@ -7,6 +7,7 @@ import { AuthentificationService } from './common/authentification/authentificat
 import { FfbAvailabilityService } from './common/services/ffb-availability.service';
 import { combineLatest, distinctUntilChanged, map } from 'rxjs';
 import { GroupService } from './common/authentification/group.service';
+import { MemberUsageService } from './common/services/member-usage.service';
 
 interface VisitRoute {
   routeConfig: { path?: string } | null;
@@ -51,6 +52,7 @@ export class AppComponent implements OnInit {
     private authService: AuthentificationService,
     private ffbAvailability: FfbAvailabilityService,
     private groupService: GroupService,
+    private memberUsage: MemberUsageService,
   ) {
     this.sandbox = sandboxFlag;
   }
@@ -67,11 +69,13 @@ export class AppComponent implements OnInit {
       map(([event, , member]) => ({
         event,
         authenticated: !!member,
+        memberId: member?.id ?? null,
       })),
       distinctUntilChanged((previous, current) =>
-        previous.event.id === current.event.id && previous.authenticated === current.authenticated
+        previous.event.id === current.event.id && previous.memberId === current.memberId
       )
-    ).subscribe(({ event, authenticated }) => {
+    ).subscribe(({ event, authenticated, memberId }) => {
+      this.memberUsage.setContext(memberId);
       const isNavigation = event.id !== lastNavigationId;
       lastNavigationId = event.id;
       const groupName = authenticated
