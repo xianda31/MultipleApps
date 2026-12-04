@@ -8,6 +8,31 @@ import { FfbAvailabilityService } from './common/services/ffb-availability.servi
 import { combineLatest, distinctUntilChanged, map } from 'rxjs';
 import { GroupService } from './common/authentification/group.service';
 
+interface VisitRoute {
+  routeConfig: { path?: string } | null;
+  firstChild: VisitRoute | null;
+}
+
+export function visitEntryPage(root: VisitRoute): string {
+  const paths: string[] = [];
+  let route: VisitRoute | null = root;
+  while (route) {
+    const path = route.routeConfig?.path;
+    if (path === '**') {
+      paths.push('autres');
+      break;
+    }
+    if (path) {
+      paths.push(...path.split('/').filter(Boolean).map(segment =>
+        segment.startsWith(':') || !/^[a-zA-Z0-9_-]+$/.test(segment) ? ':param' : segment
+      ));
+    }
+    route = route.firstChild;
+  }
+  if (paths[0] === 'back') return '/back';
+  return paths[0] === 'front' ? '/' + paths.join('/') : '/autres';
+}
+
 @Component({
   selector: 'app-root',
   standalone: true,
@@ -32,6 +57,7 @@ export class AppComponent implements OnInit {
 
   ngOnInit(): void {
     this.ffbAvailability.startMonitoring();
+    let lastNavigationId: number | undefined;
     combineLatest([
       this.router.events.pipe(filter((event): event is NavigationEnd => event instanceof NavigationEnd)),
       this.authService.isRestoringSession$,
@@ -39,17 +65,22 @@ export class AppComponent implements OnInit {
     ]).pipe(
       filter(([, isRestoring]) => !isRestoring),
       map(([event, , member]) => ({
-        url: event.urlAfterRedirects,
+        event,
         authenticated: !!member,
       })),
       distinctUntilChanged((previous, current) =>
-        previous.url === current.url && previous.authenticated === current.authenticated
+        previous.event.id === current.event.id && previous.authenticated === current.authenticated
       )
-    ).subscribe(({ url, authenticated }) => {
+    ).subscribe(({ event, authenticated }) => {
+      const isNavigation = event.id !== lastNavigationId;
+      lastNavigationId = event.id;
       const groupName = authenticated
         ? this.groupService.getCurrentUserGroups().then(groups => groups[0])
         : undefined;
-      void this.pageViewService.trackVisit(url, authenticated, groupName);
+      void this.pageViewService.trackVisit(
+        event.urlAfterRedirects, authenticated, groupName, isNavigation,
+        visitEntryPage(this.router.routerState.snapshot.root)
+      );
     });
   }
 }

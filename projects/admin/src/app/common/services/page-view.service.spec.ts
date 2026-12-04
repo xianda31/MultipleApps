@@ -34,6 +34,7 @@ describe('PageViewService', () => {
       sessionId: 'session-1', authenticated: true, groupName: Group_names.Admin, section: 'front',
     }));
     expect(db.updateVisitSession.calls.mostRecent().args[0].memberId).toBeUndefined();
+    expect(db.updateVisitSession.calls.mostRecent().args[0].observedPageViews).toBeUndefined();
     expect(db.updateVisitSession.calls.mostRecent().args[0].ttl).toEqual(jasmine.any(Number));
     expect(db.updateVisitDailyStat).toHaveBeenCalledWith(jasmine.objectContaining({
       date, section: 'front', totalSessions: 1,
@@ -53,7 +54,9 @@ describe('PageViewService', () => {
       storedSession = session;
     });
     db.readVisitSession.and.callFake(async () => storedSession);
-    db.updateVisitSession.and.resolveTo();
+    db.updateVisitSession.and.callFake(async (session: any) => {
+      storedSession = { ...storedSession, ...session };
+    });
     db.readVisitDailyStat.and.callFake(async () => dailyStat);
     db.createVisitDailyStat.and.callFake(async (stat: any) => { dailyStat = stat; });
     db.updateVisitDailyStat.and.resolveTo();
@@ -67,8 +70,53 @@ describe('PageViewService', () => {
     expect(db.createVisitSession).toHaveBeenCalledTimes(1);
     expect(db.createVisitSession.calls.mostRecent().args[0].memberId).toBeUndefined();
     expect(db.createVisitSession.calls.mostRecent().args[0].ttl).toEqual(jasmine.any(Number));
+    expect(db.updateVisitSession.calls.mostRecent().args[0].observedPageViews).toBe(2);
     expect(db.createVisitDailyStat).toHaveBeenCalledTimes(1);
     expect(db.updateVisitDailyStat).not.toHaveBeenCalled();
+  });
+
+  it('does not count an authentication update as another page', async () => {
+    const now = new Date().toISOString();
+    localStorage.setItem(sessionKey, JSON.stringify({ sessionId: 'session-1', lastSeenAt: now }));
+    const db = jasmine.createSpyObj('DBhandler', [
+      'readVisitSession', 'updateVisitSession', 'readVisitDailyStat', 'updateVisitDailyStat',
+    ]);
+    db.readVisitSession.and.resolveTo({
+      sessionId: 'session-1', date: now.slice(0, 10), yearMonth: now.slice(0, 7),
+      firstSeenAt: now, pageViewCount: 1, observedPageViews: 1, entryPage: '/front/accueil',
+      authenticated: false, section: 'front',
+    });
+    db.updateVisitSession.and.resolveTo();
+    db.readVisitDailyStat.and.resolveTo({
+      date: now.slice(0, 10), yearMonth: now.slice(0, 7), section: 'front',
+      totalSessions: 1, authenticatedSessions: 0, anonymousSessions: 1, pageViews: 0,
+    });
+    db.updateVisitDailyStat.and.resolveTo();
+
+    await new PageViewService(db).trackVisit('/front/accueil', true, Group_names.Member, false);
+
+    expect(db.updateVisitSession).toHaveBeenCalledWith(jasmine.objectContaining({
+      authenticated: true, observedPageViews: 1,
+    }));
+  });
+
+  it('reports measured anonymous sessions separately from legacy and authenticated sessions', async () => {
+    const db = jasmine.createSpyObj('DBhandler', ['listVisitSessions']);
+    db.listVisitSessions.and.returnValue(of([
+      { sessionId: 'one', date: '2026-09-04', yearMonth: '2026-09', authenticated: false, observedPageViews: 1, entryPage: '/front/accueil' },
+      { sessionId: 'two', date: '2026-09-04', yearMonth: '2026-09', authenticated: false, observedPageViews: 3, entryPage: '/front/accueil' },
+      { sessionId: 'other', date: '2026-09-04', yearMonth: '2026-09', authenticated: false, observedPageViews: 1, entryPage: '/front/tournois' },
+      { sessionId: 'legacy', date: '2026-09-04', yearMonth: '2026-09', authenticated: false },
+      { sessionId: 'member', date: '2026-09-04', yearMonth: '2026-09', authenticated: true, observedPageViews: 1, entryPage: '/front/accueil' },
+      { sessionId: 'old', date: '2026-08-04', yearMonth: '2026-08', authenticated: false, observedPageViews: 1, entryPage: '/front/accueil' },
+    ]));
+
+    const stats = await firstValueFrom(new PageViewService(db).getStats(['2026-09']));
+
+    expect(stats.anonymousDetail).toEqual({
+      measured: 3, unmeasured: 1, singlePage: 2, multiplePages: 1,
+      entryPages: [{ page: '/front/accueil', count: 2 }, { page: '/front/tournois', count: 1 }],
+    });
   });
 
   it('excludes Systeme visits by default and includes them on request', async () => {

@@ -29,6 +29,7 @@ import { collectStripeTransactionPages } from './stripe-transaction-pagination';
 import { canResumeGameSettlement } from '../../back/fees/fees-collector/fees-settlement.util';
 import { decodeGamePlayers } from '../../back/fees/fees-collector/fees-pairs.util';
 import { GameCardAdvanceRequest, GameCardAdvanceResult, PreviousGameCardAdvance } from '../../../../../common/game-card-advance';
+import outputs from '../../../../../../amplify_outputs.json';
 
 @Injectable({
   providedIn: 'root'
@@ -603,6 +604,10 @@ export class DBhandler {
 
   // VISIT TRACKING SERVICE
 
+  private readonly visitDiagnosticsSupported =
+    Object.prototype.hasOwnProperty.call(outputs.data.model_introspection.models.VisitSession.fields, 'observedPageViews')
+    && Object.prototype.hasOwnProperty.call(outputs.data.model_introspection.models.VisitSession.fields, 'entryPage');
+
   async createVisitSession(input: {
     sessionId: string;
     date: string;
@@ -610,6 +615,8 @@ export class DBhandler {
     firstSeenAt: string;
     lastSeenAt: string;
     pageViewCount: number;
+    observedPageViews?: number;
+    entryPage?: string;
     authenticated: boolean;
     groupName?: string;
     section: string;
@@ -617,7 +624,9 @@ export class DBhandler {
   }): Promise<void> {
     const authMode = await lastValueFrom(this._authMode());
     const client = generateClient<Schema>({ authMode });
-    const { errors } = await client.models.VisitSession.create(input);
+    const { observedPageViews, entryPage, ...legacyInput } = input;
+    const { errors } = await client.models.VisitSession.create(this.visitDiagnosticsSupported
+      ? input : legacyInput);
     if (errors) throw errors;
   }
 
@@ -628,6 +637,8 @@ export class DBhandler {
     firstSeenAt: string;
     lastSeenAt: string;
     pageViewCount: number;
+    observedPageViews?: number | null;
+    entryPage?: string | null;
     authenticated: boolean;
     groupName?: string | null;
     section: string;
@@ -644,6 +655,8 @@ export class DBhandler {
       firstSeenAt: string;
       lastSeenAt: string;
       pageViewCount: number;
+      observedPageViews?: number | null;
+      entryPage?: string | null;
       authenticated: boolean;
       groupName?: string | null;
       section: string;
@@ -655,6 +668,7 @@ export class DBhandler {
     sessionId: string;
     lastSeenAt: string;
     pageViewCount: number;
+    observedPageViews?: number;
     authenticated: boolean;
     groupName?: string;
     section?: string;
@@ -662,7 +676,9 @@ export class DBhandler {
   }): Promise<void> {
     const authMode = await lastValueFrom(this._authMode());
     const client = generateClient<Schema>({ authMode });
-    const { errors } = await client.models.VisitSession.update(input);
+    const { observedPageViews, ...legacyInput } = input;
+    const { errors } = await client.models.VisitSession.update(this.visitDiagnosticsSupported
+      ? input : legacyInput);
     if (errors) throw errors;
   }
 
@@ -673,6 +689,8 @@ export class DBhandler {
     authenticated: boolean;
     groupName?: string | null;
     section: string;
+    observedPageViews?: number | null;
+    entryPage?: string | null;
   }[]> {
     return this._authMode().pipe(
       switchMap((authMode) => {
@@ -685,6 +703,8 @@ export class DBhandler {
             authenticated: boolean;
             groupName?: string | null;
             section: string;
+            observedPageViews?: number | null;
+            entryPage?: string | null;
           }[] = [];
           let nextToken: string | null | undefined;
 
@@ -692,7 +712,9 @@ export class DBhandler {
             const page = await client.models.VisitSession.list({
               limit: 1000,
               nextToken: nextToken || undefined,
-              selectionSet: ['sessionId', 'date', 'authenticated', 'groupName'],
+              selectionSet: this.visitDiagnosticsSupported
+                ? ['sessionId', 'date', 'authenticated', 'groupName', 'observedPageViews', 'entryPage']
+                : ['sessionId', 'date', 'authenticated', 'groupName'],
             });
             if (page.errors?.length) {
               if (this.isUnauthorizedGraphQLError(page.errors)) throw page.errors;
@@ -706,12 +728,16 @@ export class DBhandler {
               date?: string | null;
               authenticated?: boolean | null;
               groupName?: string | null;
+              observedPageViews?: number | null;
+              entryPage?: string | null;
             }[] | null) ?? [])
               .filter((session): session is {
                 sessionId: string;
                 date: string;
                 authenticated: boolean;
                 groupName?: string | null;
+                observedPageViews?: number | null;
+                entryPage?: string | null;
               } => Boolean(session?.sessionId && session?.date && typeof session.authenticated === 'boolean'))
               .map(session => ({
                 ...session,

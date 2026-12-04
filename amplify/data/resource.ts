@@ -734,6 +734,8 @@ export const schema = a.schema({
     firstSeenAt: a.string().required(),
     lastSeenAt: a.string().required(),
     pageViewCount: a.integer().required(),
+    observedPageViews: a.integer(),
+    entryPage: a.string(),
     authenticated: a.boolean().required(),
     groupName: a.string(),
     section: a.string().required(),

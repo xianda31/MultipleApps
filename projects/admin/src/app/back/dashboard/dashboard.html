@@ -5,13 +5,16 @@
         <div class="col-12 col-md-4">
             <div class="card">
                 <div class="card-header bg-light visit-card-header">
-                    <h5 class="mb-0 fw-bold">Visites site — 12 derniers mois</h5>
+                    <h5 class="mb-0 fw-bold">Sessions site — 12 derniers mois</h5>
                     <div class="form-check form-switch visit-system-toggle">
                         <input id="include-system-visits" class="form-check-input" type="checkbox" role="switch"
-                            [checked]="includeSystemVisits" [disabled]="pageViewLoading"
+                            [checked]="includeSystemVisits" [disabled]="pageViewLoading || !!pageViewStats?.usesDailyFallback"
                             (change)="onSystemVisitsChange($event)">
                         <label class="form-check-label" for="include-system-visits">
-                            Système {{includeSystemVisits ? 'inclus' : 'exclu'}}
+                            <ng-container *ngIf="pageViewStats?.usesDailyFallback; else systemFilterLabel">
+                                Filtre indisponible
+                            </ng-container>
+                            <ng-template #systemFilterLabel>Système {{includeSystemVisits ? 'inclus' : 'exclu'}}</ng-template>
                         </label>
                     </div>
                 </div>
@@ -38,6 +41,35 @@
                         </ng-template>
                         <span class="fw-bold text-secondary">{{pageViewStats.todayAnonymous}}</span> anonymes
                     </div>
+                    <p *ngIf="pageViewStats" class="text-muted small mt-2 mb-0">
+                        Une session se termine après 30 minutes sans navigation ; ce ne sont pas des personnes uniques.
+                    </p>
+                    <div *ngIf="pageViewStats?.anonymousDetail as detail" class="small mt-3">
+                        <div class="fw-bold">Diagnostic des sessions anonymes</div>
+                        <div *ngIf="detail.measured; else noMeasuredSessions">
+                            Sur {{detail.measured}} sessions mesurées : {{detail.singlePage}} avec une page vue,
+                            {{detail.multiplePages}} avec plusieurs pages vues.
+                            <div *ngIf="detail.entryPages.length" class="mt-2">
+                                Pages d'entrée les plus fréquentes :
+                                <ul class="mb-0 ps-3">
+                                    <li *ngFor="let entry of detail.entryPages">{{entry.page}} : {{entry.count}}</li>
+                                </ul>
+                            </div>
+                        </div>
+                        <ng-template #noMeasuredSessions>
+                            Aucune session mesurée pour le moment. La mesure commence après la mise à jour du service.
+                        </ng-template>
+                        <div *ngIf="detail.unmeasured" class="text-muted mt-1">
+                            {{detail.unmeasured}} sessions plus anciennes ou non mesurées exclues du diagnostic.
+                        </div>
+                        <div class="text-muted mt-1">
+                            Une page vue ne signifie pas nécessairement un robot ; une même page peut être vue plusieurs fois.
+                        </div>
+                    </div>
+                    <p *ngIf="pageViewStats?.usesDailyFallback" class="small text-muted mt-3 mb-0">
+                        Diagnostic détaillé et filtre Système indisponibles avec les agrégats journaliers :
+                        ils incluent les sessions Système.
+                    </p>
                 </div>
                 <div *ngIf="pageViewStats" class="card-footer bg-light">
                     <div class="d-flex flex-wrap gap-3 justify-content-center mb-2">
