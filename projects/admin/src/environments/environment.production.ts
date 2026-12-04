@@ -12,8 +12,6 @@ export const environment = {
     aws_access_key_id: '',
     aws_secret_access_key: '',
     ...maintenanceTargets,
-    s3_prod_bucket: '',
-    s3_sandbox_bucket: '',
     back_guard: true,
     low_game_card_message: true,
     nfc_card_advance_enabled: false,

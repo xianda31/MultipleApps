@@ -147,6 +147,43 @@ table.fit-cols td {
 /* You can add global styles to this file, et aussi importer d'autres fichiers de styles */
 @import "../public/scss/custom.scss";
 
+.news-image-popover {
+  --bs-popover-max-width: min(640px, 90vw);
+  --bs-popover-bg: transparent;
+  --bs-popover-border-width: 0;
+  --bs-popover-body-padding-x: 0;
+  --bs-popover-body-padding-y: 0;
+  --bs-popover-box-shadow: none;
+
+  .popover-arrow {
+    display: none;
+  }
+
+  &.fade {
+    transition: opacity 240ms ease-in-out;
+  }
+
+  .popover-body {
+    transform: scale(0.97);
+    transition: transform 240ms cubic-bezier(0.2, 0.65, 0.3, 1);
+  }
+
+  &.show .popover-body {
+    transform: scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .news-image-popover.fade,
+  .news-image-popover .popover-body {
+    transition: none;
+  }
+
+  .news-image-popover .popover-body {
+    transform: none;
+  }
+}
+
 :root {
   --bs-warning: #ffc107;
   --bs-warning-rgb: 255, 193, 7;

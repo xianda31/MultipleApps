@@ -19,8 +19,6 @@ export class CloneS3Component {
     downloadingZip: { [key: string]: boolean } = {};
   // UI state
   started = false;
-  production_apid = environment.production_apid; // shown for parity with DB clone page header
-  sandbox_apid = environment.sandbox_apid;
 
   // No base prefix: clone to destination root per folder
 
@@ -72,8 +70,7 @@ export class CloneS3Component {
         try {
           let blob: Blob;
           if (this.sourceBucket) {
-            // Utilise FileService.getPresignedUrl$ pour obtenir l'URL signée compatible Angular
-            const url = await firstValueFrom(this.fileService.getPresignedUrl$(filePath));
+            const url = await this.s3.getSignedUrl(this.sourceBucket, filePath);
             const resp = await fetch(url);
             blob = await resp.blob();
           } else {
@@ -104,8 +101,8 @@ export class CloneS3Component {
 
   async ngOnInit() {
     // Default buckets from environment if provided
-    this.sourceBucket = (environment as any).s3_prod_bucket || '';
-    this.destBucket = (environment as any).s3_sandbox_bucket || '';
+    this.sourceBucket = environment.s3_prod_bucket;
+    this.destBucket = environment.s3_sandbox_bucket;
     // Populate counts initially (non-blocking)
     this.refreshCounts();
   }
@@ -119,32 +116,49 @@ export class CloneS3Component {
     return `${root}/`;
   }
 
+  get bucketError(): string | null {
+    if (!this.sourceBucket.trim() || !this.destBucket.trim()) {
+      return 'Veuillez renseigner les noms de buckets source et destination.';
+    }
+    if (this.sourceBucket.trim() === this.destBucket.trim()) {
+      return 'Les buckets source et destination doivent être différents.';
+    }
+    return null;
+  }
+
+  private validateBuckets(): boolean {
+    this.sourceBucket = this.sourceBucket.trim();
+    this.destBucket = this.destBucket.trim();
+    if (this.bucketError) {
+      this.toastService.showError('Clone S3', this.bucketError);
+      return false;
+    }
+    return true;
+  }
+
   async refreshCounts() {
+    if (!this.validateBuckets()) {
+      this.roots.forEach(entry => {
+        entry.sourceCount = null;
+        entry.destCount = null;
+      });
+      return;
+    }
     for (const entry of this.roots) {
       const src = this.sourcePrefix(entry.key);
       const dst = this.destPrefix(entry.key);
       try {
-        // Cross-bucket listing via SDK service; require bucket inputs in UI
-        if (this.sourceBucket && this.destBucket) {
-          const [srcObjs, dstObjs] = await Promise.all([
-            this.s3.listAllObjects(this.sourceBucket, src),
-            this.s3.listAllObjects(this.destBucket, dst)
-          ]);
-          entry.sourceCount = srcObjs.filter(o => (o.Size || 0) > 0).length;
-          entry.destCount = dstObjs.filter(o => (o.Size || 0) > 0).length;
-        } else {
-          // Fallback to current-bucket listing if buckets not set
-          const [srcItems, dstItems] = await Promise.all([
-            firstValueFrom(this.fileService.list_files(src)),
-            firstValueFrom(this.fileService.list_files(dst))
-          ]);
-          entry.sourceCount = srcItems.filter(i => i.size && i.size > 0).length;
-          entry.destCount = dstItems.filter(i => i.size && i.size > 0).length;
-        }
+        const [srcObjs, dstObjs] = await Promise.all([
+          this.s3.listAllObjects(this.sourceBucket, src),
+          this.s3.listAllObjects(this.destBucket, dst)
+        ]);
+        entry.sourceCount = srcObjs.filter(o => (o.Size || 0) > 0).length;
+        entry.destCount = dstObjs.filter(o => (o.Size || 0) > 0).length;
       } catch (e) {
-        entry.sourceCount = entry.sourceCount ?? 0;
-        entry.destCount = entry.destCount ?? 0;
+        entry.sourceCount = null;
+        entry.destCount = null;
         console.warn('Failed listing for', entry.key, e);
+        this.toastService.showError('Clone S3', `Impossible de compter les fichiers pour ${entry.key}.`);
       }
     }
   }
@@ -174,6 +188,7 @@ export class CloneS3Component {
 
   // Clone (copy) all files from source to destination for a given root
   async cloneRoot(root: string, alsoDeleteDest = true) {
+    if (!this.validateBuckets()) return;
     const entry = this.roots.find(r => r.key === root)!;
     if (entry.cloning) return;
     entry.cloning = true;
@@ -184,16 +199,6 @@ export class CloneS3Component {
     try {
       const src = this.sourcePrefix(root);
       const dst = this.destPrefix(root);
-      if (src === dst && this.sourceBucket === this.destBucket) {
-        this.toastService.showError('Clone S3', `Source et destination identiques pour ${root}. Modifiez les préfixes.`);
-        return;
-      }
-
-      if (!this.sourceBucket || !this.destBucket) {
-        this.toastService.showError('Clone S3', 'Veuillez renseigner les noms de buckets source et destination.');
-        return;
-      }
-
       if (alsoDeleteDest) {
         await this.deleteDestination(root);
       }
@@ -215,6 +220,7 @@ export class CloneS3Component {
 
   // Clone all selected roots
   async cloneSelected(alsoDeleteDest = true) {
+    if (!this.validateBuckets()) return;
     this.started = true;
     for (const entry of this.roots.filter(r => r.selected)) {
       await this.cloneRoot(entry.key, alsoDeleteDest);

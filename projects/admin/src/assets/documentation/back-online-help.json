@@ -2730,7 +2730,9 @@
               "type": "procedure",
               "title": "Parcours conseillé",
               "steps": [
-                "Verifier source/cible.",
+                "Verifier les noms des buckets source (production) et destination (sandbox), préremplis à partir des cibles de maintenance. Ils doivent être renseignés et différents.",
+                "Rafraîchir pour compter les fichiers dans chacun des deux buckets. Un compte indisponible ne signifie pas que le dossier est vide.",
+                "Sélectionner les racines à cloner. Attention : leur contenu dans le bucket destination sera remplacé.",
                 "Executer clone S3 puis controler le contenu."
               ]
             }
