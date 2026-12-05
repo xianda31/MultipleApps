@@ -14,6 +14,45 @@
   background: #eef2f7;
 }
 
+.fees-collector-body--cashier {
+  padding: 0.5rem;
+}
+
+.fee-cash-toggle {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  font-size: 1.2rem;
+  line-height: 1;
+}
+
+.fee-cash-icon {
+  position: relative;
+  display: inline-flex;
+}
+
+.fee-cash-icon--absent::before,
+.fee-cash-icon--absent::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: -10%;
+  width: 120%;
+  height: 3px;
+  background: #dc3545;
+  box-shadow: 0 0 0 1px #fff;
+  transform: translateY(-50%) rotate(-45deg);
+  pointer-events: none;
+}
+
+.fee-cash-icon--absent::before {
+  transform: translateY(-50%) rotate(45deg);
+}
+
 .fee-operator-presence {
   display: inline-flex;
   align-items: center;
@@ -45,12 +84,11 @@
 }
 
 .fees-cashier-workspace {
-  --cashier-card-width: var(--fee-player-card-width);
+  --cashier-card-width: 11rem;
   --cashier-card-gap: 0.5rem;
-  --cashier-card-columns: 1;
   display: grid;
   // Include body padding, borders and room for the scrollbar.
-  grid-template-columns: calc(var(--cashier-card-columns) * var(--cashier-card-width) + (var(--cashier-card-columns) - 1) * var(--cashier-card-gap) + 3rem + 2px) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   align-items: start;
   gap: 0.75rem;
 }
@@ -66,20 +104,10 @@
   scrollbar-gutter: stable;
 }
 
-.fees-cashier-pending > .card-body {
-  padding: 1rem;
-}
-
 .fees-cashier-players {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(0, min(var(--cashier-card-width), 100%)));
+  grid-template-columns: repeat(auto-fill, minmax(0, min(100%, var(--cashier-card-width), max(6rem, (100% - var(--cashier-card-gap)) / 2))));
   gap: var(--cashier-card-gap);
-}
-
-@media (min-width: 1600px) {
-  .fees-cashier-workspace {
-    --cashier-card-columns: 2;
-  }
 }
 
 @media (max-width: 1100px) {
@@ -172,6 +200,25 @@
   overflow-wrap: anywhere;
 }
 
+.fees-footer-actions--cashier {
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+
+.fees-footer-actions--cashier > * {
+  min-width: max-content;
+}
+
+.fees-footer-actions--cashier .fees-footer-secondary {
+  display: flex;
+}
+
+.fees-footer-actions--cashier .btn {
+  padding: 0.25rem 0.3rem;
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
 @media (max-width: 575.98px) {
   .fees-collector-footer {
     padding-inline: 0.35rem;
@@ -198,6 +245,17 @@
 .fees-collector-header {
   background: #fff;
   border-bottom: 1px solid #e6ecf3;
+}
+
+.fees-collector-header--cashier {
+  position: relative;
+  padding-right: 2.75rem;
+}
+
+.fee-cashier-close {
+  position: absolute;
+  top: 0.75rem;
+  right: 0.75rem;
 }
 
 .fee-operational-mode {
@@ -267,6 +325,13 @@
   color: #34495e;
   background: #f7f9fc;
   border-bottom: 1px solid #e6ecf3;
+}
+
+.fee-block-label {
+  color: #34495e;
+  font-size: 0.875rem;
+  font-weight: 600;
+  white-space: nowrap;
 }
 
 .fee-player-card {
@@ -605,6 +670,10 @@
 
   .fees-collector-header {
     padding: 0.25rem 0.45rem !important;
+  }
+
+  .fees-collector-header--cashier {
+    padding-right: 2.75rem !important;
   }
 
   .fee-selected-tournament > .col-12 {

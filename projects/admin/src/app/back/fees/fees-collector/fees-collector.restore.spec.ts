@@ -3,6 +3,16 @@ import { Game_status } from '../fees.interface';
 import { FeesCollectorComponent } from './fees-collector.component';
 
 describe('FeesCollectorComponent restored tournament', () => {
+  const roleKey = 'fees-collector.station-role';
+  let previousRole: string | null;
+  beforeEach(() => {
+    previousRole = localStorage.getItem(roleKey);
+    localStorage.setItem(roleKey, 'classic');
+  });
+  afterEach(() => {
+    if (previousRole === null) localStorage.removeItem(roleKey);
+    else localStorage.setItem(roleKey, previousRole);
+  });
   it('marks a tournament recovered after a saved player replacement and offers to resume it', async () => {
     const component = Object.create(FeesCollectorComponent.prototype) as FeesCollectorComponent;
     const tournament = { id: 1, date: '2026-11-25', title: 'Tournoi', entryCount: 2, status: Game_status.INITIAL };
@@ -17,6 +27,7 @@ describe('FeesCollectorComponent restored tournament', () => {
     modalService.open.and.returnValue(modal);
     Object.assign(component, {
       GAME_STATUS: Game_status, selected_tournament: tournament, next_tournaments: [tournament],
+      nfcSound: { prepare: () => {} },
       game: { tournament: { id: 1 }, gamers: [] },
       pairEditMode: 'replace', replacedPlayer: { license: '1' }, replacementPlayer: { id: 2 },
       editingRoster: 'roster', feesCollectorService: fees, modalService,
@@ -45,52 +56,48 @@ describe('FeesCollectorComponent restored tournament', () => {
     }
   });
 
-  for (const savedMode of ['nfc-one', 'nfc-two', 'nfc', 'cashier']) {
-    it(`restores ${savedMode} for the same tournament`, async () => {
-      const key = 'fees-collector.operational-session';
-      const previous = sessionStorage.getItem(key);
-      sessionStorage.setItem(key, JSON.stringify({ tournamentId: '338133', mode: savedMode }));
-      try {
-        const component = Object.create(FeesCollectorComponent.prototype) as FeesCollectorComponent;
-        const tournament = { id: 338133, date: '2026-11-11', title: 'Tournoi', entryCount: 0, status: Game_status.INITIAL };
-        Object.assign(component, {
-          GAME_STATUS: Game_status, operationalMode: 'classic', nfcCheckInEnabled: true,
-          feesCollectorService: { set_tournament: async () => {} },
-        });
-        await component.set_tournament(tournament);
-        expect(component.operationalMode).toBe(savedMode === 'cashier' ? 'cashier' : 'nfc');
-        expect(component.operatorPresent).toBeTrue();
-        expect(component.protectCollectorExit).toBe(savedMode !== 'cashier');
-      } finally {
-        if (previous === null) sessionStorage.removeItem(key);
-        else sessionStorage.setItem(key, previous);
-      }
-    });
-  }
-
-  it('persists operator absence locally for the same tournament and defaults to present for another', async () => {
-    const key = 'fees-collector.operational-session';
-    const previous = sessionStorage.getItem(key);
+  it('confirms opening a tournament from the cashier without offering a reset', async () => {
     const tournament = { id: 338133, date: '2026-11-11', title: 'Tournoi', entryCount: 0, status: Game_status.INITIAL };
+    const modalService = jasmine.createSpyObj('NgbModal', ['open']);
+    const modal = { componentInstance: {}, result: Promise.resolve(true) };
+    modalService.open.and.returnValue(modal);
     const createComponent = () => {
       const component = Object.create(FeesCollectorComponent.prototype) as FeesCollectorComponent;
       Object.assign(component, {
-        GAME_STATUS: Game_status,
+        GAME_STATUS: Game_status, modalService, cashierView: true, nfcSound: { prepare: () => {} },
+        feesCollectorService: { set_tournament: async () => {} },
+      });
+      return component;
+    };
+    const component = createComponent();
+    await component.set_tournament(tournament);
+    expect(component.operationalMode).toBe('cashier');
+    expect(modalService.open).toHaveBeenCalledTimes(1);
+    expect(modal.componentInstance).toEqual(jasmine.objectContaining({ title: 'Encaissement tournoi', confirmLabel: 'Ouvrir' }));
+  });
+
+  it('defaults to a remote cashier for a new tournament and restores an explicit local choice', async () => {
+    const key = 'fees-collector.operational-session';
+    const previous = sessionStorage.getItem(key);
+    const tournament = { id: 338130, date: '2026-11-11', title: 'Tournoi', entryCount: 0, status: Game_status.INITIAL };
+    const createComponent = () => {
+      const component = Object.create(FeesCollectorComponent.prototype) as FeesCollectorComponent;
+      Object.assign(component, {
+        GAME_STATUS: Game_status, nfcSound: { prepare: () => {} },
         feesCollectorService: { set_tournament: async () => {} },
       });
       return component;
     };
     try {
       sessionStorage.removeItem(key);
-      const component = createComponent();
-      await component.set_tournament(tournament);
-      component.operationalMode = 'nfc';
-      component.toggleOperatorPresence();
-      const restored = createComponent();
-      await restored.set_tournament(tournament);
-      expect(restored.operatorPresent).toBeFalse();
-      await restored.set_tournament({ ...tournament, id: 338134 });
-      expect(restored.operatorPresent).toBeTrue();
+      const first = createComponent();
+      await first.set_tournament(tournament);
+      expect(first.remoteCashier).toBeTrue();
+      first.pendingCheckIns = new Set<string>();
+      first.setRemoteCashier(false);
+      const resumed = createComponent();
+      await resumed.set_tournament(tournament);
+      expect(resumed.remoteCashier).toBeFalse();
     } finally {
       if (previous === null) sessionStorage.removeItem(key);
       else sessionStorage.setItem(key, previous);
@@ -123,6 +130,7 @@ describe('FeesCollectorComponent restored tournament', () => {
     });
     Object.assign(component as object, {
       GAME_STATUS: Game_status,
+      nfcSound: { prepare: () => {} },
       feesCollectorService,
       modalService,
       toastService: jasmine.createSpyObj('ToastService', ['showInfo', 'showSuccess']),
@@ -173,6 +181,7 @@ describe('FeesCollectorComponent restored tournament', () => {
     const toastService = jasmine.createSpyObj('ToastService', ['showInfo', 'showSuccess']);
     Object.assign(component as object, {
       GAME_STATUS: Game_status,
+      nfcSound: { prepare: () => {} },
       feesCollectorService,
       modalService,
       toastService,

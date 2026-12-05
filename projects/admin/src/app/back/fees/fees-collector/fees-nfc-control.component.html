@@ -2,12 +2,13 @@
   placement="bottom-end" autoClose="outside" (openChange)="panelOpened($event)">
   <button type="button" class="nfc-indicator nfc-reader-indicator" ngbDropdownToggle
     [attr.aria-label]="'Commandes de la badgeuse NFC : ' + compactIndicatorDescription"
-    container="body" [disableTooltip]="panelOpen"
-    [ngbTooltip]="compactIndicatorDescription">
-    <app-nfc-reader-indicator [state]="compactIndicatorState"
+    container="body" placement="bottom" [disableTooltip]="panelOpen"
+    [ngbTooltip]="nfcTooltip">
+    <app-nfc-reader-indicator [state]="compactIndicatorState" [showTitle]="false" aria-hidden="true"
       [description]="compactIndicatorDescription"></app-nfc-reader-indicator>
     <span class="visually-hidden" role="status">{{ compactIndicatorDescription }}</span>
   </button>
+  <ng-template #nfcTooltip>{{ compactIndicatorDescription }}</ng-template>
   <div ngbDropdownMenu class="nfc-panel p-3">
     <section aria-label="Contrôle de la badgeuse NFC">
       <h6>Badgeuse NFC</h6>

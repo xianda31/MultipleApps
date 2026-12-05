@@ -12,11 +12,13 @@ import { Game } from '../fees.interface';
 import { FeesCollectorService } from './fees-collector.service';
 import { CHECK_IN_CONFIRMATION_DURATION_MS, CheckInConfirmation, FeesCheckInConfirmationComponent } from './fees-check-in-confirmation.component';
 import { NfcReaderIndicatorComponent, type NfcIndicatorState } from '../../nfc/nfc-reader-indicator.component';
+import { FeesNfcSoundService } from './fees-nfc-sound.service';
 
 type CheckInFeedback = 'checking' | 'accepted' | 'refused';
 
 const COLLECTOR_HEARTBEAT_MS = 15_000;
 const TABLET_STATUS_INTERVAL_MS = 5_000;
+const REFUSED_CHECK_IN_DURATION_MS = 5_000;
 
 @Component({
   selector: 'app-fees-nfc-control',
@@ -49,12 +51,14 @@ export class FeesNfcControlComponent implements OnChanges, OnDestroy {
   @Input() blocked = false;
   @Output() checkedIn = new EventEmitter<void>();
   @Output() lockBusy = new EventEmitter<string>();
+  @Output() sessionState = new EventEmitter<boolean>(true);
 
   reader: NfcReaderStatus | null = null;
   panelOpen = false;
   checking = false;
   testing = false;
   active = false;
+  verdictUnconfirmed = false;
   starting = false;
   paused = false;
   recovering = false;
@@ -89,6 +93,7 @@ export class FeesNfcControlComponent implements OnChanges, OnDestroy {
     private readonly toast: ToastService,
     private readonly tablet: TabletNfcBridgeService,
     private readonly lock: NfcLockService,
+    private readonly sound: FeesNfcSoundService,
   ) {}
 
   private async readStatus(signal: AbortSignal): Promise<NfcReaderStatus> {
@@ -272,16 +277,25 @@ export class FeesNfcControlComponent implements OnChanges, OnDestroy {
   }
 
   get compactIndicatorDescription(): string {
-    const reader = this.readerIndicatorMessage;
-    const pointage = this.checkInIndicatorMessage;
-    return `${reader} Pointage : ${pointage}.`;
+    if (this.checking || this.starting) return 'Vérification du lecteur NFC';
+    if (!this.reader) return this.error ? 'Lecteur NFC non trouvé / non connecté' : 'Lecteur NFC : état non vérifié';
+    if (this.reader.readerStatus === 'Disconnected'
+      || this.reader.hardwareProbe?.state === 'Unresponsive') return 'Lecteur NFC non trouvé / non connecté';
+    if (this.reader.readerStatus === 'Error') return 'Lecteur NFC : erreur';
+    if (this.checkInState === 'checking') return 'Pointage NFC en cours';
+    if (this.checkInState === 'accepted') return 'Pointage NFC accepté';
+    if (this.checkInState === 'refused') return 'Pointage NFC refusé';
+    if (this.active) return 'Pointage NFC actif';
+    if (this.recovering) return 'Lecteur NFC : reconnexion en cours';
+    if (this.paused) return 'Pointage NFC suspendu';
+    if (this.reader.hardwareProbe?.state === 'Responsive') return 'Lecteur NFC connecté · pointage arrêté';
+    return 'Lecteur NFC : état non vérifié';
   }
 
   get compactIndicatorState(): NfcIndicatorState {
-    if (this.checking || this.starting || this.checkInState === 'checking' || this.recovering) return 'checking';
-    if (this.checkInState === 'refused') return 'refused';
-    if (this.active && this.reader?.hardwareProbe?.state === 'Responsive') return 'connected';
-    if (this.reader?.hardwareProbe?.state === 'Responsive' && (this.paused || !this.active)) return 'paused';
+    if (!this.recovering && !(this.error && this.readerErrorConfirmed)
+      && this.reader?.hardwareProbe?.state === 'Responsive'
+      && this.reader.readerStatus !== 'Disconnected' && this.reader.readerStatus !== 'Error') return 'connected';
     return 'disconnected';
   }
 
@@ -401,6 +415,7 @@ export class FeesNfcControlComponent implements OnChanges, OnDestroy {
     const abort = new AbortController();
     const key = this.gameKey;
     this.session = abort;
+    this.sessionState.emit(true);
     this.sessionFinished = new Promise<void>(resolve => { this.finishSession = resolve; });
     this.sessionKey = key;
     this.starting = true;
@@ -460,6 +475,7 @@ export class FeesNfcControlComponent implements OnChanges, OnDestroy {
         this.active = false;
         this.starting = false;
         this.session = undefined;
+        this.sessionState.emit(false);
         this.finishSession?.();
         this.finishSession = undefined;
         this.sessionFinished = undefined;
@@ -530,7 +546,7 @@ export class FeesNfcControlComponent implements OnChanges, OnDestroy {
   }
 
   async stopForModeChange(): Promise<boolean> {
-    if (this.busy) return false;
+    if (this.busy || this.checkInState === 'checking') return false;
     const finished = this.sessionFinished;
     this.stopSession();
     if (finished) await finished;
@@ -578,13 +594,14 @@ export class FeesNfcControlComponent implements OnChanges, OnDestroy {
           ? `${gamer.firstname} ${gamer.lastname} : ${alreadyCheckedIn ? 'déjà pointé par carte' : 'pointage carte confirmé'}.`
           : `${gamer.firstname} ${gamer.lastname} : pointage refusé ou non confirmé. Consultez le message de pointage.`,
       };
-      if (accepted && !alreadyCheckedIn) this.checkedIn.emit();
+      this.sound.play(accepted);
       if (!await this.reportToTablet(abort) || !this.isCurrent(abort, key)) return;
       this.showCheckInFeedback(accepted);
       if (accepted) {
         this.highlightedPlayer = { gamer, alreadyCheckedIn };
       }
       this.showTraceReading();
+      if (accepted && !alreadyCheckedIn) this.checkedIn.emit();
     } catch (error) {
       if (!this.isCurrent(abort, key)) return;
       console.error('[Pointage NFC] Vérification de carte impossible:', error);
@@ -592,6 +609,7 @@ export class FeesNfcControlComponent implements OnChanges, OnDestroy {
         uid, accepted: false, at: new Date(),
         message: error instanceof Error ? error.message : 'Vérification de la carte impossible. Aucun pointage confirmé.',
       };
+      this.sound.play(false);
       if (!await this.reportToTablet(abort) || !this.isCurrent(abort, key)) return;
       this.showCheckInFeedback(false);
       this.showTraceReading();
@@ -602,10 +620,19 @@ export class FeesNfcControlComponent implements OnChanges, OnDestroy {
     if (!this.lastReading) throw new Error('Résultat du pointage absent.');
     try {
       await this.tablet.report(this.lastReading.accepted, this.lastReading.message);
+      this.verdictUnconfirmed = false;
       return true;
     } catch (error) {
       console.error('[Pointage NFC] Verdict non transmis à la tablette', error);
       this.error = 'Le verdict n’a pas pu être transmis à la tablette. Vérifiez le pointage avant de réessayer.';
+      if (this.lastReading.accepted) {
+        this.verdictUnconfirmed = true;
+        this.toast.showWarning(
+          'Pointage NFC',
+          'Le pointage a été enregistré mais le verdict n’a pas atteint la tablette. Vérifiez le tournoi ; si tous les joueurs sont pointés, validez les droits manuellement.',
+          true,
+        );
+      }
       this.recovering = true;
       abort.abort('lock-lost');
       return false;
@@ -615,7 +642,10 @@ export class FeesNfcControlComponent implements OnChanges, OnDestroy {
   private showCheckInFeedback(accepted: boolean): void {
     this.clearCheckInFeedback();
     this.checkInFeedback = accepted ? 'accepted' : 'refused';
-    this.feedbackTimer = window.setTimeout(() => this.clearCheckInFeedback(), CHECK_IN_CONFIRMATION_DURATION_MS);
+    this.feedbackTimer = window.setTimeout(
+      () => this.clearCheckInFeedback(),
+      accepted ? CHECK_IN_CONFIRMATION_DURATION_MS : REFUSED_CHECK_IN_DURATION_MS,
+    );
   }
 
   private clearCheckInFeedback(): void {

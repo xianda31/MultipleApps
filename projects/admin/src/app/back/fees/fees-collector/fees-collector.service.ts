@@ -1,7 +1,7 @@
 import { Injectable } from '@angular/core';
 import { TournamentService } from '../../../common/services/tournament.service';
 import { TournamentTeams } from '../../../common/ffb/interface/tournament.interface';
-import { BehaviorSubject, firstValueFrom, map, Observable, Subscription } from 'rxjs';
+import { BehaviorSubject, firstValueFrom, map, Observable, Subject, Subscription } from 'rxjs';
 import { SystemDataService } from '../../../common/services/system-data.service';
 import { Member } from '../../../common/interfaces/member.interface';
 import {
@@ -55,6 +55,8 @@ export class FeesCollectorService {
   private settlementProgressSubject?: BehaviorSubject<SettlementProgress>;
   private tournament: club_tournament_extended | null = null;
   private checkInSubscription: Subscription | null = null;
+  private readonly sharedManualCheckInSubject = new Subject<number>();
+  readonly sharedManualCheckIn$ = this.sharedManualCheckInSubject.asObservable();
   private cardSolvencySubscription: Subscription | null = null;
   private feeConfigurationSubscription: Subscription | null = null;
   private playersSubscription: Subscription | null = null;
@@ -63,6 +65,7 @@ export class FeesCollectorService {
   private readonly viewPreferencesByTournament = new Map<string, {
     alphabeticSort: boolean;
     hideValidated: boolean;
+    compactValidated: boolean;
   }>();
 
   game: Game = {} as Game;
@@ -321,7 +324,15 @@ export class FeesCollectorService {
       this.applyGamePlayers(saved);
       this.playersSubscription = this.DBhandler.observeGamePlayers(gameId).subscribe({
         next: game => {
-          if (generation === this.playersSyncGeneration) this.applyGamePlayers(game);
+          if (generation !== this.playersSyncGeneration) return;
+          const previous = new Map(this.game.gamers.map(gamer => [gamer.license, gamer.check_in_updated_at]));
+          this.applyGamePlayers(game);
+          const manualCheckIn = this.game.gamers.some(gamer =>
+            gamer.validated && gamer.check_in_source === 'manual' && !!gamer.check_in_updated_at
+            && previous.get(gamer.license) !== gamer.check_in_updated_at);
+          if (manualCheckIn && this.game.tournament?.id !== undefined) {
+            this.sharedManualCheckInSubject.next(this.game.tournament.id);
+          }
         },
         error: error => {
           console.error('[FeesCollector] Player list synchronization failed:', error);
@@ -733,13 +744,14 @@ export class FeesCollectorService {
     return this.set_hide_validated(!preferences.hideValidated);
   }
 
-  set_hide_validated(hidden: boolean): boolean {
+  set_hide_validated(hidden: boolean, compact = false): boolean {
     const preferences = this.getOrCreateViewPreferences();
     preferences.hideValidated = hidden;
+    preferences.compactValidated = hidden && compact;
     return hidden;
   }
 
-  get_view_preferences(): { alphabeticSort: boolean; hideValidated: boolean } {
+  get_view_preferences(): { alphabeticSort: boolean; hideValidated: boolean; compactValidated: boolean } {
     const preferences = this.getOrCreateViewPreferences();
     return { ...preferences };
   }
@@ -811,6 +823,8 @@ export class FeesCollectorService {
     this.stopPlayersSync();
     this.stopCheckInSync();
     this.stopFeeConfigurationSync();
+    this.cardSolvencySubscription?.unsubscribe();
+    this.cardSolvencySubscription = null;
     const key = this.currentTournamentKey();
     if (key) this.viewPreferencesByTournament.delete(key);
     this.tournament = null;
@@ -829,7 +843,6 @@ export class FeesCollectorService {
     this.stopPlayersSync();
     this.stopCheckInSync();
     this.stopFeeConfigurationSync();
-    this.tournament = tournament;
 
     // check if tournament already traced
     // not_traced => load_game()
@@ -839,22 +852,20 @@ export class FeesCollectorService {
 
     const season = this.systemDataService.get_season(new Date());
     let game = await this.DBhandler.readGame(season, tournament.id);
+    const status = await this.check_tournament_status(tournament);
+    if (!game && status !== Game_status.INITIAL) throw new Error('Tournament settlement exists but game data is missing');
+    this.tournament = tournament;
+    this.tournament.status = status;
     if (!game) {
-      this.set_game(tournament);
-      this.tournament.status = Game_status.INITIAL;
+      await this.set_game(tournament);
     } else {
-      const tournamentName = game.tournament?.name || tournament.title || 'Tournoi';
-      await this.BookService.whenBookEntriesLoaded();
-      const already_charged = this.BookService.search_tournament_fees_entry(tournament.date, tournamentName) !== undefined;
-      if (already_charged) {
-        this.tournament.status = Game_status.COMPLETED;
+      if (this.tournament.status === Game_status.COMPLETED) {
         this.game = game; // restore previous game state
         this.restoreViewPreferences(tournament.id, game.alphabetic_sort);
         this.generate_member_images();
         this._game$.next(this.game);
         this.startSharedSync();
       } else {
-        this.tournament.status = Game_status.RECOVERED;
         this.game = game; // restore previous game state
         this.restoreViewPreferences(tournament.id, game.alphabetic_sort);
         this.generate_member_images();
@@ -871,13 +882,12 @@ export class FeesCollectorService {
 
   async check_tournament_status(tournament: club_tournament_extended): Promise<Game_status> {
     try {
-      // Guard: if sys_conf is not initialized yet, return INITIAL status
-      if (!this.sys_conf) {
-        console.warn('SystemConfiguration not yet initialized; returning INITIAL status for tournament', tournament.id);
-        return Game_status.INITIAL;
-      }
-
       const season = this.systemDataService.get_season(new Date());
+      const gameId = this.DBhandler.create_custom_key(season, tournament.id);
+      const settlementStatus = await this.DBhandler.readGameSettlementStatus(gameId);
+      if (settlementStatus) {
+        return settlementStatus === 'completed' ? Game_status.COMPLETED : Game_status.RECOVERED;
+      }
       let game: Game | null = null;
       game = await this.DBhandler.readGame(season, tournament.id);
       if (!game) {
@@ -886,14 +896,9 @@ export class FeesCollectorService {
 
       // Guard: Only check BookService if members are loaded (sign that initialization is progressing)
       // In degraded mode, members may not be loaded yet, so skip this check
-      let already_charged = false;
-      try {
-        await this.BookService.whenBookEntriesLoaded();
-        const tournamentName = game.tournament?.name || tournament.title || 'Tournoi';
-        already_charged = this.BookService.search_tournament_fees_entry(tournament.date, tournamentName) !== undefined;
-      } catch (bookError) {
-        already_charged = false;
-      }
+      await this.BookService.whenBookEntriesLoaded();
+      const tournamentName = game.tournament?.name || tournament.title || 'Tournoi';
+      const already_charged = this.BookService.search_tournament_fees_entry(tournament.date, tournamentName) !== undefined;
 
       if (already_charged) {
         return Game_status.COMPLETED;
@@ -902,18 +907,26 @@ export class FeesCollectorService {
       const hasLegacyCheckIns = game.gamers.some(gamer => gamer.validated || gamer.enabled === false);
       if ((game.playersVersion ?? 0) > 0 || hasLegacyCheckIns) return Game_status.RECOVERED;
 
-      const gameId = this.DBhandler.create_custom_key(season, tournament.id);
       const [checkIns, feeConfiguration] = await Promise.all([
         this.DBhandler.listGameCheckIns(gameId),
         this.DBhandler.readGameFeeConfiguration(gameId),
       ]);
-      return checkIns.length > 0 || !!feeConfiguration
+      const feeChanged = feeConfiguration && (
+        !feeConfiguration.createdAt || !feeConfiguration.updatedAt
+        || feeConfiguration.createdAt !== feeConfiguration.updatedAt
+      );
+      return checkIns.length > 0 || feeChanged
         ? Game_status.RECOVERED
         : Game_status.INITIAL;
     } catch (error) {
-      console.warn('Dependencies not fully initialized in check_tournament_status (expected in degraded mode); returning INITIAL', error);
-      return Game_status.INITIAL;
+      console.error('[FeesCollector] Unable to determine tournament status:', error);
+      throw error;
     }
+  }
+
+  readSettlementStatus(tournament: club_tournament_extended): Promise<string | null> {
+    const season = this.systemDataService.get_season(new Date());
+    return this.DBhandler.readGameSettlementStatus(this.DBhandler.create_custom_key(season, tournament.id));
   }
 
   async reset_tournament_state(tournament: club_tournament_extended): Promise<boolean> {
@@ -981,7 +994,13 @@ export class FeesCollectorService {
       );
       return false;
     }
-    this.set_game(tournament);
+    try {
+      await this.set_game(tournament);
+    } catch (error) {
+      console.error('[FeesCollector] Unable to reload tournament after reset:', error);
+      this.toastService.showError('Remise à zéro', 'Le tournoi a été effacé mais sa liste n’a pas pu être rechargée. Rechargez la page.');
+      return false;
+    }
     return true;
   }
 
@@ -1014,15 +1033,15 @@ export class FeesCollectorService {
   private getOrCreateViewPreferences(
     tournamentId?: string | number,
     alphabeticSortFallback: boolean = this.game?.alphabetic_sort ?? false,
-  ): { alphabeticSort: boolean; hideValidated: boolean } {
+  ): { alphabeticSort: boolean; hideValidated: boolean; compactValidated: boolean } {
     const key = tournamentId === undefined ? this.currentTournamentKey() : String(tournamentId);
     if (!key) {
-      return { alphabeticSort: alphabeticSortFallback, hideValidated: false };
+      return { alphabeticSort: alphabeticSortFallback, hideValidated: false, compactValidated: false };
     }
 
     let preferences = this.viewPreferencesByTournament.get(key);
     if (!preferences) {
-      preferences = { alphabeticSort: alphabeticSortFallback, hideValidated: false };
+      preferences = { alphabeticSort: alphabeticSortFallback, hideValidated: false, compactValidated: false };
       this.viewPreferencesByTournament.set(key, preferences);
     }
     return preferences;
@@ -1040,7 +1059,15 @@ export class FeesCollectorService {
       : (a, b) => a.index - b.index);
   }
 
-  set_game(tournament: club_tournament_extended) {
+  async set_game(tournament: club_tournament_extended): Promise<void> {
+    const generation = this.playersSyncGeneration;
+    const playerData = await firstValueFrom(this.tournamentService.getTournamentTeams(tournament.id.toString(), { refresh: false }).pipe(
+      map((tteams: TournamentTeams) => tteams.items),
+      map((items) => items.flatMap((team) => team.players.map((player, idx) => ({ player, teamId: team.id, playerIndex: idx })))),
+    ));
+    if (generation !== this.playersSyncGeneration || this.tournament !== tournament) {
+      throw new Error('Tournament changed while loading its players');
+    }
     this.game.playersVersion = undefined;
     this.game.season = this.sys_conf.season!;
     this.game.alphabetic_sort = this.getOrCreateViewPreferences(tournament.id, false).alphabeticSort;
@@ -1061,11 +1088,6 @@ export class FeesCollectorService {
     };
 
     this.game.gamers = [];
-
-    this.tournamentService.getTournamentTeams(tournament.id.toString(), { refresh: false }).pipe(
-      map((tteams: TournamentTeams) => tteams.items),
-      map((items) => items.flatMap((team) => team.players.map((player, idx) => ({ player, teamId: team.id, playerIndex: idx })))),
-    ).subscribe((playerData) => {
 
       // Membership detection is license-based only via FFB native ffbId.
       const gamersOrNull = playerData.map(({ player, teamId }, index): Gamer | null => {
@@ -1111,8 +1133,6 @@ export class FeesCollectorService {
       this.update_members_credits();
       this.update_members_assets();   // will update gamers game_credits & trigger _game$.next(this.game)
       this.startSharedSync();
-    }
-    );
   }
 
 
@@ -1373,6 +1393,21 @@ export class FeesCollectorService {
         this.toastService.showWarning('droits de table', 'Le pointage a changé sur un autre appareil. Vérifiez-le avant de clôturer.');
         return false;
       }
+      const currentCardPayers = members.filter(gamer => !gamer.in_euro);
+      const currentLicenses = new Set(currentCardPayers.map(gamer => gamer.license));
+      const cardPayersChanged = currentCardPayers.length !== cardPayers.length
+        || cardPayers.some(gamer => !currentLicenses.has(gamer.license));
+      if (cardPayersChanged) {
+        if (acquisition.outcome === 'acquired' && phase === 'locked') {
+          await this.DBhandler.deleteGameSettlement(gameId);
+          this.toastService.showWarning('droits de table', 'Les règlements ont changé sur un autre appareil. Vérifiez-les avant de clôturer.');
+          return false;
+        }
+        throw new SettlementRecoveryInvariantError('Card payers changed during settlement recovery');
+      }
+      if (this.settlementLicenses(settlement).some(license => !currentLicenses.has(license))) {
+        throw new SettlementRecoveryInvariantError('A previously debited player is no longer a card payer');
+      }
 
       // sum-up non-members and members fees in euros
       let non_members_euros = non_members.reduce((acc, gamer) => acc + gamer.price, 0);
@@ -1388,7 +1423,7 @@ export class FeesCollectorService {
         acquisition.outcome === 'resumed' ? 'Reprise du débit des cartes…' : 'Débit des cartes…',
         5,
       );
-      settlement = await this.debitSettlementCards(gameId, settlement, cardPayers);
+      settlement = await this.debitSettlementCards(gameId, settlement, currentCardPayers);
 
       // create bookEntry for tournament fees
       let total = non_members_euros + members_euros;

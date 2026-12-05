@@ -66,8 +66,8 @@ describe('NFC workspace', () => {
 
   it('shows the shared reader indicator in the single-card panel', async () => {
     const { fixture, tablet } = await setup();
-    const indicator = fixture.nativeElement.querySelector('#nfc-unit-card h3 + app-nfc-reader-indicator img') as HTMLImageElement;
-    expect(indicator.getAttribute('src')).toBe('/ACR1555.jpg');
+    const indicator = fixture.nativeElement.querySelector('#nfc-unit-card h3 + app-nfc-reader-indicator .nfc-reader-icon') as HTMLElement;
+    expect(indicator.querySelector('svg')).not.toBeNull();
     expect(indicator.classList.contains('state-connected')).toBeTrue();
     expect(indicator.title).toContain('Lecteur connecté');
     expect(fixture.nativeElement.querySelector('#nfc-unit-card').textContent).not.toContain('Lecteur : tablette avec ppBCSTO');
@@ -117,7 +117,7 @@ describe('NFC workspace', () => {
     tick();
     flushMicrotasks();
     const { fixture, tablet } = context;
-    const indicator = fixture.nativeElement.querySelector('#nfc-unit-card app-nfc-reader-indicator img') as HTMLImageElement;
+    const indicator = fixture.nativeElement.querySelector('#nfc-unit-card app-nfc-reader-indicator .nfc-reader-icon') as HTMLElement;
     const readButton = fixture.nativeElement.querySelector('#nfc-unit-card button.btn-primary') as HTMLButtonElement;
     expect(readButton.disabled).toBeFalse();
     tablet.status.and.rejectWith(new Error('Tablette indisponible'));

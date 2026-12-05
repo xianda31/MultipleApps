@@ -377,6 +377,22 @@ export const schema = a.schema({
       allow.group(Group_names.Support).to(['read', 'create', 'update', 'delete']),
     ]),
 
+  TournamentCashierRole: a.enum(['pointage', 'boutique']),
+  TournamentCashierPresence: a.model({
+    id: a.id().required(),
+    gameId: a.id().required(),
+    role: a.ref('TournamentCashierRole').required(),
+    ttl: a.integer().required(),
+  })
+    .identifier(['id'])
+    .secondaryIndexes(index => [index('gameId').queryField('cashierPresenceByGame')])
+    .authorization(allow => [
+      allow.group(Group_names.System).to(['read', 'create', 'update', 'delete']),
+      allow.group(Group_names.Admin).to(['read', 'create', 'update', 'delete']),
+      allow.group(Group_names.Editor).to(['read', 'create', 'update', 'delete']),
+      allow.group(Group_names.Support).to(['read', 'create', 'update', 'delete']),
+    ]),
+
   GameFeeConfiguration: a.model({
     gameId: a.id().required(),
     feeRate: a.string().required(),

@@ -1,4 +1,4 @@
-import { AfterViewInit, Component, ElementRef, HostListener, NgZone, OnDestroy, ViewChild } from '@angular/core';
+import { AfterViewInit, Component, ElementRef, EventEmitter, HostListener, Input, NgZone, OnDestroy, Output, ViewChild } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { ReactiveFormsModule, FormsModule } from '@angular/forms';
 import { TournamentService } from '../../../common/services/tournament.service';
@@ -36,33 +36,36 @@ import { TpeReaderIndicatorComponent } from '../../shop/tpe-reader-indicator.com
 import { Bank } from '../../../common/interfaces/system-conf.interface';
 import { GameCardAdvanceRequest } from '../../../../../../common/game-card-advance';
 import { environment } from '../../../../environments/environment';
-import { ShopComponent } from '../../shop/shop.component';
 import { StripeCheckoutOrchestrator } from '../../shop/stripe-checkout/stripe-checkout.orchestrator';
-import { BreakingNewsDisplayComponent } from '../../breaking-news/breaking-news-display.component';
+import { FeesNfcSoundService } from './fees-nfc-sound.service';
+import { FFB_proxyService } from '../../../common/ffb/services/ffb.service';
+import { TournamentCashierConflictComponent } from './tournament-cashier-conflict.component';
 
-type OperationalMode = 'classic' | 'nfc' | 'cashier';
-type OperationalSession = { tournamentId: string; mode: OperationalMode; operatorPresent: boolean };
+type OperationalMode = 'classic' | 'cashier';
+type OperationalSession = { tournamentId: string; mode: OperationalMode; remoteCashier?: boolean };
 const COLLECTOR_SESSION_KEY = 'fees-collector.operational-session';
 
 
 @Component({
   selector: 'app-fees-collector',
   standalone: true,
-  imports: [CommonModule, ReactiveFormsModule, FormsModule, InputPlayerComponent, InputMemberComponent, NgbTooltipModule, NgbDropdownModule, FeesNfcControlComponent, FeesCheckInConfirmationComponent, SharedTpeStatusComponent, TpeReaderIndicatorComponent, ShopComponent, BreakingNewsDisplayComponent],
+  imports: [CommonModule, ReactiveFormsModule, FormsModule, InputPlayerComponent, InputMemberComponent, NgbTooltipModule, NgbDropdownModule, FeesNfcControlComponent, FeesCheckInConfirmationComponent, SharedTpeStatusComponent, TpeReaderIndicatorComponent, TournamentCashierConflictComponent],
   providers: [CartService, BuyerContextService, StripeCheckoutOrchestrator],
   templateUrl: './fees-collector.component.html',
   styleUrl: './fees-collector.component.scss'
 })
 
 export class FeesCollectorComponent implements OnDestroy, AfterViewInit {
+  @Input() cashierView = false;
+  @Output() cashierPanelClosed = new EventEmitter<void>();
   GAME_STATUS = Game_status;
   next_tournaments: club_tournament_extended[] = [];
   resumeTournament: club_tournament_extended | null = null;
   selected_tournament: club_tournament_extended | null = null;
   feeModes: { value: TournamentFeeMode; label: string }[] = [
     { value: 'summer', label: 'été' },
-    { value: 'standard', label: 'standard' },
-    { value: 'standard-doubled', label: 'doublée' },
+    { value: 'standard', label: 'x1' },
+    { value: 'standard-doubled', label: 'x2' },
   ];
   days_back: number = 0;
   tournamentsWindow: number = 28; // Dynamically extensible window (4 weeks)
@@ -78,13 +81,19 @@ export class FeesCollectorComponent implements OnDestroy, AfterViewInit {
   pairEditMode: 'list' | 'add' | 'replace' | 'remove' = 'list';
   pairChangePending = false;
   private checkStatusAfterAdvance = false;
+  private autoSettlementTimer?: ReturnType<typeof setTimeout>;
+  private autoSettlementInProgress = false;
+  settlementInProgress = false;
+  recoveryDecisionPending = false;
   replacementPlayer: ClubMember | null = null;
   replacedPlayer: Gamer | null = null;
   removedPair: GamerPair | null = null;
   private editingRoster = '';
   hideValidated: boolean = false;
+  compactValidated: boolean = false;
   compactFooterVisible: boolean = false;
   private visibleGamerLicenses = new Set<string>();
+  private guestClubs = new Map<string, { status: 'loading' | 'loaded' | 'error'; description: string }>();
   pendingCheckIns = new Set<string>();
   manualCheckInConfirmation: CheckInConfirmation | null = null;
   private manualConfirmationTimer?: number;
@@ -96,6 +105,9 @@ export class FeesCollectorComponent implements OnDestroy, AfterViewInit {
   private cardProductId = '';
   private cardProductReady = false;
   private advanceSyncTimer?: ReturnType<typeof setInterval>;
+  private settlementSyncTimer?: ReturnType<typeof setInterval>;
+  private settlementSyncRunning = false;
+  private settlementSyncFailed = false;
   private advanceSyncRunning = false;
   private advanceSyncFailed = false;
   private readonly tpeSubscriptions = new Subscription();
@@ -109,35 +121,32 @@ export class FeesCollectorComponent implements OnDestroy, AfterViewInit {
   members: Member[] = [];
   membershipPaymentWarningMonth = 11;
   nfcCheckInEnabled = false;
+  stationRoleReady = false;
   operationalMode: OperationalMode = 'classic';
-  operatorPresent = true;
-  readonly cashierGuidanceMessage = 'Mode pointage par carte NFC activé   ....  Pour tout paiement ou achat, adresser vous au poste d\'encaissement';
+  remoteCashier = true;
+  showAllTournaments = false;
+  tournamentsLoading = true;
+  tournamentsLoadFailed = false;
+  openingTournament = false;
   changingOperationalMode = false;
-  readonly operationalModes: { value: OperationalMode; label: string }[] = [
-    { value: 'classic', label: 'Manuel' },
-    { value: 'nfc', label: 'NFC' },
-    { value: 'cashier', label: 'Caissier' },
-  ];
+  private leaveConfirmationPending = false;
   banks: Bank[] = [];
   readonly paymentModes = PaymentMode;
   @ViewChild('feesGamersScroll') feesGamersScroll?: ElementRef<HTMLDivElement>;
   @ViewChild(FeesNfcControlComponent) nfcControl?: FeesNfcControlComponent;
-  @ViewChild('cashierShop') cashierShop?: ShopComponent;
-
-  get cashierSalePending(): boolean {
-    return this.cashierShop?.hasPendingSale ?? false;
-  }
-
-  get cashierPaymentBusy(): boolean {
-    return !!this.cashierShop && (this.cashierShop.isSaving || this.cashierShop.tpePaymentInProgress);
-  }
-
   get cashierCashPending(): boolean {
     return this.operationalMode === 'cashier' && this.pendingCheckIns.size > 0;
   }
 
   get cashierRemainingGamers(): Gamer[] {
-    return (this.game?.gamers ?? []).filter(gamer => !gamer.validated && !this.canUseCard(gamer));
+    return (this.game?.gamers ?? []).filter(gamer =>
+      !gamer.validated && (this.paymentPreference === 'euro' || !this.canUseCard(gamer)));
+  }
+
+  get availableCashierTournaments(): club_tournament_extended[] {
+    return this.next_tournaments.filter(tournament =>
+      tournament.status !== Game_status.COMPLETED
+      && (this.showAllTournaments || tournament.chrono === 'today'));
   }
 
   constructor(
@@ -157,30 +166,39 @@ export class FeesCollectorComponent implements OnDestroy, AfterViewInit {
     readonly cardPayment: CardPaymentOrchestratorService,
     private cardSale: CardSaleService,
     readonly stripeTerminal: StripeTerminalService,
+    readonly nfcSound: FeesNfcSoundService,
+    private ffbService: FFB_proxyService,
   ) {
-    this.systemDataService.get_configuration().subscribe(conf => {
+  }
+
+  ngOnInit() {
+    this.operationalMode = this.cashierView ? 'cashier' : 'classic';
+    this.stationRoleReady = true;
+    if (!this.cashierView) this.breakingNewsService.activate();
+
+    this.tpeSubscriptions.add(this.systemDataService.get_configuration().subscribe(conf => {
       this.banks = conf.banks || [];
       this.membershipPaymentWarningMonth = conf.membership_payment_warning_month ?? 11;
       this.nfcCheckInEnabled = conf.nfc_check_in_active === true;
       this.tpePaymentActive = conf.tpe_payment_active === true;
       this.minimumCbAmount = conf.minimum_cb_amount ?? null;
-      if (this.tpePaymentActive && this.quickSaleTpeEnabled) {
+      if (!this.cashierView && this.tpePaymentActive && this.quickSaleTpeEnabled) {
         void this.shopInit.initTPE(true).catch(error => {
           console.error('[FeesCollector] TPE initialization failed', error);
           this.toastService.showError('TPE', 'Impossible d’initialiser le terminal de paiement.');
         });
       }
 
-    });
+    }));
     this.tpeSubscriptions.add(this.shopInit.tpeReaderConnected$.subscribe(value => this.tpeReaderConnected = value));
     this.tpeSubscriptions.add(this.shopInit.tpeScanning$.subscribe(value => this.tpeReaderScanning = value));
     this.tpeSubscriptions.add(this.shopInit.tpeReaderLabel$.subscribe(value => this.tpeReaderLabel = value));
 
-    this.membersService.listMembers().subscribe(members => {
+    this.tpeSubscriptions.add(this.membersService.listMembers().subscribe(members => {
       this.members = members;
-    });
+    }));
 
-    this.productService.listProducts().subscribe(products => {
+    if (!this.cashierView) this.tpeSubscriptions.add(this.productService.listProducts().subscribe(products => {
       const card_product = products.find(p => (p.account === 'CAR') && (!p.paired));
       if (!card_product) {
         this.toastService.showError('Configuration produit', `Le produit carte de jeu n'a pas été trouvé. Veuillez le configurer correctement.`);
@@ -189,7 +207,7 @@ export class FeesCollectorComponent implements OnDestroy, AfterViewInit {
       this.CARD_PRICE = card_product.price;
       this.cardProductId = card_product.id;
       this.cardProductReady = !!card_product.id && card_product.fulfillmentAction === 'CREATE_PLAYBOOK';
-    });
+    }));
 
     const chrono = (date: string) => {
       const today = new Date();
@@ -206,16 +224,29 @@ export class FeesCollectorComponent implements OnDestroy, AfterViewInit {
 
     const today = new Date();
     today.setHours(0, 0, 0, 0);
-    this.daysBack$.pipe(
+    this.tpeSubscriptions.add(this.daysBack$.pipe(
       switchMap(v => {
+        this.tournamentsLoading = true;
+        this.tournamentsLoadFailed = false;
         return this.tournamentService.list_next_tournaments(v, this.tournamentsWindow);
       })
     ).subscribe({
       next: async (tournaments) => {
         const withStatus: club_tournament_extended[] = tournaments.map(t => ({ ...t, chrono: chrono(t.date) }));
-        const statuses = await Promise.all(withStatus.map(t => this.feesCollectorService.check_tournament_status(t)));
+        let statuses: Game_status[];
+        try {
+          statuses = await Promise.all(withStatus.map(t => this.feesCollectorService.check_tournament_status(t)));
+        } catch (error) {
+          console.error('[FeesCollector] Unable to load tournament statuses:', error);
+          this.toastService.showError('Gestion tournoi', 'Impossible de vérifier l’état des tournois. Vérifiez la connexion et réessayez.');
+          this.next_tournaments = [];
+          this.tournamentsLoading = false;
+          this.tournamentsLoadFailed = true;
+          return;
+        }
         withStatus.forEach((t, i) => (t.status = statuses[i]));
         this.next_tournaments = withStatus;
+        this.tournamentsLoading = false;
         const previous = this.readOperationalSession();
         this.resumeTournament = !this.selected_tournament && previous
           ? withStatus.find(t => String(t.id) === previous.tournamentId && t.status !== Game_status.COMPLETED) ?? null
@@ -227,20 +258,17 @@ export class FeesCollectorComponent implements OnDestroy, AfterViewInit {
           console.error('Erreur lors du chargement des tournois :', err);
         }
         this.next_tournaments = [];
+        this.tournamentsLoading = false;
+        this.tournamentsLoadFailed = true;
       }
-    });
-  }
+    }));
 
-  // tooltips are provided by NgbTooltip via the template directive
+    this.selected_tournament = this.cashierView ? null : this.feesCollectorService.get_tournament();
+    const viewPreferences = this.feesCollectorService.get_view_preferences();
+    this.hideValidated = viewPreferences.hideValidated;
+    this.compactValidated = viewPreferences.compactValidated;
 
-  ngOnInit() {
-    this.breakingNewsService.activate(); // Show banner when this page is active
-
-    this.selected_tournament = this.feesCollectorService.get_tournament();  // persisté par le cache service
-    if (this.selected_tournament) this.restoreOperationalMode(this.selected_tournament.id);
-    this.hideValidated = this.feesCollectorService.get_view_preferences().hideValidated;
-
-    this.feesCollectorService.game$.subscribe((game) => {
+    this.tpeSubscriptions.add(this.feesCollectorService.game$.subscribe((game) => {
       if (this.selected_tournament) {   // true new game$ generated by selection of tournament
         const tournamentChanged = this.game?.tournament?.id !== game.tournament?.id;
         if (tournamentChanged) this.clearManualConfirmation();
@@ -249,8 +277,11 @@ export class FeesCollectorComponent implements OnDestroy, AfterViewInit {
         const allGamersValidated = game.gamers?.length > 0 && game.gamers.every(gamer => gamer.validated);
         if (this.selected_tournament.status === Game_status.COMPLETED || allGamersValidated) {
           this.hideValidated = this.feesCollectorService.set_hide_validated(false);
+          this.compactValidated = false;
         } else {
-          this.hideValidated = this.feesCollectorService.get_view_preferences().hideValidated;
+          const preferences = this.feesCollectorService.get_view_preferences();
+          this.hideValidated = preferences.hideValidated;
+          this.compactValidated = preferences.compactValidated;
         }
         if (tournamentChanged || !wasHidingValidated || !this.hideValidated) {
           this.visibleGamerLicenses.clear();
@@ -262,9 +293,10 @@ export class FeesCollectorComponent implements OnDestroy, AfterViewInit {
         setTimeout(() => this.updateCompactFooterVisibility());
         // console.log('Game updated from service for tournament ', this.game);
       }
-    });
+    }));
     this.zone.runOutsideAngular(() => {
-      this.advanceSyncTimer = setInterval(() => this.zone.run(() => void this.syncAdvanceData()), 15_000);
+      if (!this.cashierView) this.advanceSyncTimer = setInterval(() => this.zone.run(() => void this.syncAdvanceData()), 15_000);
+      this.settlementSyncTimer = setInterval(() => this.zone.run(() => void this.syncSettlementStatus()), 5_000);
     });
   }
 
@@ -272,8 +304,38 @@ export class FeesCollectorComponent implements OnDestroy, AfterViewInit {
     this.destroyed = true;
     this.tpeSubscriptions.unsubscribe();
     if (this.advanceSyncTimer) clearInterval(this.advanceSyncTimer);
+    if (this.settlementSyncTimer) clearInterval(this.settlementSyncTimer);
+    if (this.autoSettlementTimer) clearTimeout(this.autoSettlementTimer);
     this.clearManualConfirmation();
-    this.breakingNewsService.deactivate(); // Hide banner when leaving page
+    if (this.selected_tournament) this.feesCollectorService.clear_tournament();
+    if (!this.cashierView) this.breakingNewsService.deactivate();
+  }
+
+  private async syncSettlementStatus(): Promise<void> {
+    const tournament = this.selected_tournament;
+    if (!tournament || this.settlementSyncRunning || this.settlementInProgress) return;
+    this.settlementSyncRunning = true;
+    try {
+      const status = await this.feesCollectorService.readSettlementStatus(tournament);
+      if (this.destroyed || this.selected_tournament !== tournament) return;
+      this.settlementSyncFailed = false;
+      if (status !== 'completed') return;
+      if (tournament.status !== Game_status.COMPLETED) {
+        tournament.status = Game_status.COMPLETED;
+        this.toastService.showInfo('Tournoi clôturé', 'Les droits ont été enregistrés sur un autre poste.');
+      }
+      if (this.cashierView && !this.leaveOperationPending) {
+        this.clear_session();
+      }
+    } catch (error) {
+      if (!this.destroyed && this.selected_tournament === tournament && !this.settlementSyncFailed) {
+        console.error('[FeesCollector] Unable to synchronize settlement status:', error);
+        this.toastService.showWarning('Suivi de clôture', 'Impossible de vérifier la clôture du tournoi. Vérifiez la connexion.');
+        this.settlementSyncFailed = true;
+      }
+    } finally {
+      this.settlementSyncRunning = false;
+    }
   }
 
   ngAfterViewInit(): void {
@@ -309,13 +371,52 @@ export class FeesCollectorComponent implements OnDestroy, AfterViewInit {
 
 
   async set_tournament(tournament: club_tournament_extended): Promise<void> {
+    if (this.openingTournament || this.selected_tournament) return;
+    this.openingTournament = true;
+    try {
+      await this.openTournament(tournament);
+    } finally {
+      this.openingTournament = false;
+    }
+  }
+
+  private async openTournament(tournament: club_tournament_extended): Promise<void> {
+    if (this.cashierView) {
+      const modal = this.modalService.open(GetConfirmationComponent, { centered: true, backdrop: 'static', keyboard: false });
+      modal.componentInstance.title = 'Encaissement tournoi';
+      modal.componentInstance.message = `Ouvrir l’encaissement pour ${tournament.title || 'ce tournoi'} ?`;
+      modal.componentInstance.confirmLabel = 'Ouvrir';
+      modal.componentInstance.cancelLabel = 'Annuler';
+      if (!await modal.result) return;
+    } else {
+      this.nfcSound.prepare();
+    }
     this.clearManualConfirmation();
     this.resumeTournament = null;
-    this.restoreOperationalMode(tournament.id);
+    this.operationalMode = this.cashierView ? 'cashier' : 'classic';
+    this.stationRoleReady = true;
+    const previous = this.readOperationalSession();
+    this.remoteCashier = !this.cashierView && previous?.tournamentId === String(tournament.id)
+      ? previous.remoteCashier === true : true;
+    this.recoveryDecisionPending = true;
     this.selected_tournament = tournament;
-    await this.feesCollectorService.set_tournament(tournament);
-    this.saveOperationalSession();
-    if (tournament.status === this.GAME_STATUS.RECOVERED) {
+    try {
+      await this.feesCollectorService.set_tournament(tournament);
+    } catch (error) {
+      console.error('[FeesCollector] Unable to open tournament:', error);
+      this.selected_tournament = null!;
+      this.recoveryDecisionPending = false;
+      this.feesCollectorService.clear_tournament();
+      this.toastService.showError('Gestion tournoi', 'Impossible de vérifier ou d’ouvrir ce tournoi. Vérifiez la connexion et réessayez.');
+      return;
+    }
+    if (this.cashierView && tournament.status === this.GAME_STATUS.COMPLETED) {
+      this.clear_session();
+      this.toastService.showWarning('Encaissement tournoi', 'Ce tournoi est déjà clôturé.');
+      return;
+    }
+    if (!this.cashierView) this.saveOperationalSession();
+    if (!this.cashierView && tournament.status === this.GAME_STATUS.RECOVERED) {
       const modalRef = this.modalService.open(GetConfirmationComponent, { centered: true });
       modalRef.componentInstance.title = 'Pointage existant';
       modalRef.componentInstance.subtitle = 'Un pointage a été retrouvé pour ce tournoi.';
@@ -328,6 +429,7 @@ export class FeesCollectorComponent implements OnDestroy, AfterViewInit {
       modalRef.result.then(async (answer: boolean) => {
         if (answer) {
           const reset = await this.feesCollectorService.reset_tournament_state(tournament);
+          this.recoveryDecisionPending = false;
           if (!reset) return;
           this.next_tournaments.map(t => {
             if (t.id === this.selected_tournament?.id) {
@@ -336,10 +438,13 @@ export class FeesCollectorComponent implements OnDestroy, AfterViewInit {
           });
           this.toastService.showSuccess('Gestion tournoi', 'Le pointage a été effacé. Vous pouvez recommencer.');
         } else {
+          this.recoveryDecisionPending = false;
           this.toastService.showInfo('Gestion tournoi', 'Le pointage existant a été restauré.');
           this.check_status();
         }
       });
+    } else {
+      this.recoveryDecisionPending = false;
     }
   }
 
@@ -347,16 +452,15 @@ export class FeesCollectorComponent implements OnDestroy, AfterViewInit {
     try {
       const saved = sessionStorage.getItem(COLLECTOR_SESSION_KEY);
       if (!saved) return null;
-      const session: { tournamentId?: string; mode?: string; operatorPresent?: boolean } = JSON.parse(saved);
+      const session: { tournamentId?: string; mode?: string; remoteCashier?: boolean } = JSON.parse(saved);
       if (typeof session.tournamentId !== 'string'
-        || (session.operatorPresent !== undefined && typeof session.operatorPresent !== 'boolean')
         || (session.mode !== 'classic' && session.mode !== 'cashier' && session.mode !== 'nfc' && session.mode !== 'nfc-two' && session.mode !== 'nfc-one')) {
         throw new Error('Invalid saved operational session');
       }
       return {
         tournamentId: session.tournamentId,
-        mode: session.mode === 'classic' || session.mode === 'cashier' ? session.mode : 'nfc',
-        operatorPresent: session.operatorPresent ?? true,
+        mode: session.mode === 'cashier' ? 'cashier' : 'classic',
+        remoteCashier: session.remoteCashier === true,
       };
     } catch (error) {
       console.error('[FeesCollector] Unable to restore operational mode', error);
@@ -365,17 +469,11 @@ export class FeesCollectorComponent implements OnDestroy, AfterViewInit {
     }
   }
 
-  private restoreOperationalMode(tournamentId: number | string): void {
-    const session = this.readOperationalSession();
-    this.operationalMode = session?.tournamentId === String(tournamentId) ? session.mode : 'classic';
-    this.operatorPresent = session?.tournamentId === String(tournamentId) ? session.operatorPresent : true;
-  }
-
   private saveOperationalSession(): void {
     if (!this.selected_tournament) return;
     try {
       sessionStorage.setItem(COLLECTOR_SESSION_KEY, JSON.stringify({
-        tournamentId: String(this.selected_tournament.id), mode: this.operationalMode, operatorPresent: this.operatorPresent,
+        tournamentId: String(this.selected_tournament.id), mode: this.operationalMode, remoteCashier: this.remoteCashier,
       }));
     } catch (error) {
       console.error('[FeesCollector] Unable to persist operational mode', error);
@@ -383,107 +481,69 @@ export class FeesCollectorComponent implements OnDestroy, AfterViewInit {
     }
   }
 
-  async changeOperationalMode(mode: OperationalMode): Promise<void> {
-    if (mode === this.operationalMode || this.changingOperationalMode || this.quickSaleModalOpen
-      || this.quickSaleSaving || this.pairChangePending || this.pendingCheckIns.size > 0 || this.cashierSalePending) return;
-    if (mode === 'nfc' && !this.nfcCheckInEnabled) {
-      this.toastService.showWarning('Mode de pointage', 'Activez le pointage NFC dans la configuration avant de choisir ce mode.');
-      return;
-    }
-    const modal = this.modalService.open(GetConfirmationComponent, { centered: true, backdrop: 'static', keyboard: false });
-    modal.componentInstance.title = 'Changer de mode de pointage';
-    modal.componentInstance.message = mode === 'nfc'
-      ? 'Les pointages déjà enregistrés seront conservés. Le pointage NFC pourra démarrer sur ce poste.'
-      : 'Le pointage NFC sera arrêté. Les pointages déjà enregistrés seront conservés.'
-        + (mode === 'cashier' ? ' Ce poste assurera les ventes et les règlements espèces du tournoi.' : '');
-    modal.componentInstance.confirmLabel = 'Changer de mode';
-    modal.componentInstance.cancelLabel = 'Annuler';
-    this.changingOperationalMode = true;
-    try {
-      if (!await modal.result) return;
-      if (mode !== 'nfc' && this.nfcControl && !await this.nfcControl.stopForModeChange()) {
-        this.toastService.showWarning('Mode de pointage', 'Attendez la fin de l’opération NFC avant de changer de mode.');
-        return;
-      }
-      this.clearManualConfirmation();
-      this.operationalMode = mode;
-      this.saveOperationalSession();
-    } finally {
-      this.changingOperationalMode = false;
-      this.resumeDeferredCheckStatus();
-    }
-  }
-
-  onOperationalModeChange(event: Event, mode: OperationalMode): void {
-    event.preventDefault();
-    void this.changeOperationalMode(mode);
-  }
-
-  toggleOperatorPresence(): void {
-    this.operatorPresent = !this.operatorPresent;
+  setRemoteCashier(value: boolean): void {
+    if (this.quickSaleModalOpen || this.quickSaleSaving || this.pendingCheckIns.size > 0) return;
+    this.remoteCashier = value;
     this.saveOperationalSession();
   }
 
   onNfcLockBusy(message: string): void {
-    if (this.operationalMode !== 'nfc') return;
-    this.operationalMode = 'classic';
-    this.saveOperationalSession();
-    this.toastService.showWarning('Pointage NFC', `${message} Ce poste reste en mode Manuel.`, true);
+    this.toastService.showWarning('Pointage NFC', `${message} Le pointage manuel reste disponible.`, true);
   }
 
-  get protectCollectorExit(): boolean {
-    return this.nfcCheckInEnabled && this.operationalMode === 'nfc'
-      && !!this.selected_tournament && this.selected_tournament.status !== Game_status.COMPLETED;
+  private get leaveOperationPending(): boolean {
+    return !!(this.quickSaleModalOpen || this.quickSaleSaving || this.quickSalePaidEntryId || this.changingOperationalMode
+      || this.pendingCheckIns.size || this.pairChangePending || this.pairsModalOpen || this.settlementInProgress
+      || this.autoSettlementInProgress || this.autoSettlementTimer || this.recoveryDecisionPending || this.openingTournament || this.nfcControl?.busy
+      || this.nfcControl?.checkInState === 'checking');
   }
 
-  canLeave(): boolean {
-    if (this.quickSaleSaving || this.quickSalePaidEntryId || this.changingOperationalMode || this.cashierSalePending || this.cashierCashPending) {
+  get cashierCloseDisabled(): boolean {
+    return this.leaveOperationPending || this.leaveConfirmationPending;
+  }
+
+  canLeave(): boolean | Promise<boolean> {
+    if (this.leaveOperationPending || this.leaveConfirmationPending) {
       this.toastService.showWarning('Opération en cours', 'Terminez l’opération en cours avant de quitter.');
       return false;
     }
-    if (this.protectCollectorExit) {
-      this.toastService.showWarning('Pointage en cours', 'Clôturez le tournoi ou suspendez explicitement le pointage avant de quitter.');
-      return false;
-    }
+    if (!this.cashierView && (this.nfcControl?.sessionPending || this.nfcControl?.recovering)) return this.confirmNfcExit();
     return true;
+  }
+
+  private async confirmNfcExit(): Promise<boolean> {
+    this.leaveConfirmationPending = true;
+    try {
+      const modal = this.modalService.open(GetConfirmationComponent, { centered: true, backdrop: 'static', keyboard: false });
+      modal.componentInstance.title = 'Quitter le pointage';
+      modal.componentInstance.message = 'Le pointage automatique NFC sera interrompu. Le tournoi et ses pointages restent enregistrés.';
+      modal.componentInstance.confirmLabel = 'Arrêter et quitter';
+      modal.componentInstance.cancelLabel = 'Rester';
+      if (!await modal.result) return false;
+      if (this.leaveOperationPending || !await this.nfcControl?.stopForModeChange()) {
+        this.toastService.showWarning('Opération en cours', 'Terminez l’opération NFC en cours avant de quitter.');
+        return false;
+      }
+      if (this.leaveOperationPending) {
+        this.toastService.showWarning('Opération en cours', 'Terminez l’opération en cours avant de quitter.');
+        return false;
+      }
+      return true;
+    } catch (error) {
+      console.error('[FeesCollector] Unable to confirm NFC exit', error);
+      this.toastService.showWarning('Pointage NFC', 'Impossible de confirmer l’arrêt du pointage. Réessayez.');
+      return false;
+    } finally {
+      this.leaveConfirmationPending = false;
+    }
   }
 
   @HostListener('window:beforeunload', ['$event'])
   warnBeforeUnload(event: BeforeUnloadEvent): void {
-    if (this.protectCollectorExit || this.quickSaleSaving || this.quickSalePaidEntryId || this.changingOperationalMode || this.cashierSalePending || this.cashierCashPending) {
+    if (this.leaveOperationPending || this.leaveConfirmationPending
+      || (!this.cashierView && (this.nfcControl?.sessionPending || this.nfcControl?.recovering))) {
       event.preventDefault();
       event.returnValue = '';
-    }
-  }
-
-  async suspendCollector(): Promise<void> {
-    if (!this.protectCollectorExit || this.quickSaleModalOpen || this.quickSaleSaving
-      || this.changingOperationalMode || this.pendingCheckIns.size || this.pairChangePending) return;
-    const modal = this.modalService.open(GetConfirmationComponent, { centered: true, backdrop: 'static', keyboard: false });
-    modal.componentInstance.title = 'Suspendre le pointage';
-    modal.componentInstance.message = this.operationalMode === 'nfc'
-      ? 'Le pointage NFC sera arrêté. Le tournoi restera ouvert et devra être repris ou clôturé.'
-      : 'Le tournoi restera ouvert et devra être repris ou clôturé.';
-    modal.componentInstance.confirmLabel = 'Suspendre';
-    modal.componentInstance.cancelLabel = 'Continuer le pointage';
-    this.changingOperationalMode = true;
-    try {
-      if (!await modal.result) return;
-      if (this.nfcControl && !await this.nfcControl.stopForModeChange()) {
-        this.toastService.showWarning('Pointage NFC', 'Attendez la fin de l’opération NFC avant de suspendre.');
-        return;
-      }
-      this.clear_session(true, true);
-    } finally {
-      this.changingOperationalMode = false;
-      this.resumeDeferredCheckStatus();
-    }
-  }
-
-  private resumeDeferredCheckStatus(): void {
-    if (this.checkStatusAfterAdvance && !this.quickSaleModalOpen && this.selected_tournament) {
-      this.checkStatusAfterAdvance = false;
-      this.check_status();
     }
   }
 
@@ -525,12 +585,36 @@ export class FeesCollectorComponent implements OnDestroy, AfterViewInit {
     this.new_player = null; // or this.new_player = undefined;
   }
 
-  check_status() {
+  check_status(automatic = false) {
+    if (automatic && (this.recoveryDecisionPending || this.nfcControl?.verdictUnconfirmed)) return;
+    if (automatic && (!this.selected_tournament || this.selected_tournament.status === Game_status.COMPLETED
+      || !this.all_gamers_validated())) return;
+    if (automatic && this.selected_tournament && (this.quickSaleModalOpen || this.quickSaleSaving || this.quickSalePaidEntryId
+      || this.pendingCheckIns.size
+      || this.changingOperationalMode || this.pairChangePending || this.nfcControl?.checkInState === 'checking')) {
+      if (!this.autoSettlementTimer) {
+        const tournamentId = this.selected_tournament.id;
+        this.autoSettlementTimer = setTimeout(() => {
+          this.autoSettlementTimer = undefined;
+          if (!this.destroyed && this.selected_tournament?.id === tournamentId) this.check_status(true);
+        }, 500);
+      }
+      return;
+    }
     if (this.quickSaleModalOpen || this.changingOperationalMode) {
       this.checkStatusAfterAdvance = true;
       return;
     }
     if (this.selected_tournament && this.selected_tournament.status !== Game_status.COMPLETED && this.all_gamers_validated()) {
+      if (automatic) {
+        if (this.autoSettlementInProgress) return;
+        this.autoSettlementInProgress = true;
+        void this.validate_fees().catch(error => {
+          console.error('[FeesCollector] Automatic settlement failed:', error);
+          this.toastService.showError('Clôture automatique', 'La clôture n’a pas pu être terminée. Vérifiez le tournoi avant de reprendre.');
+        }).finally(() => { this.autoSettlementInProgress = false; });
+        return;
+      }
       const modalRef = this.modalService.open(GetConfirmationComponent, { centered: true });
       modalRef.componentInstance.title = 'Tous les joueurs sont pointés';
       modalRef.componentInstance.subtitle = 'Cette opération débitera les cartes de parties et créera l’écriture comptable des droits de table.';
@@ -553,8 +637,19 @@ export class FeesCollectorComponent implements OnDestroy, AfterViewInit {
 
   }
 
-  clear_session(force = false, preserveSession = false) {
-    if (this.quickSaleSaving || this.quickSalePaidEntryId || this.cashierSalePending || this.cashierCashPending || (!force && this.protectCollectorExit)) return;
+  async closePointerTournament(): Promise<void> {
+    if (!await this.canLeave()) return;
+    this.clear_session(this.selected_tournament?.status !== Game_status.COMPLETED);
+  }
+
+  closeCashierPanel(): void {
+    if (this.cashierCloseDisabled) return;
+    if (this.selected_tournament) this.clear_session();
+    else this.cashierPanelClosed.emit();
+  }
+
+  clear_session(preserveSession = false) {
+    if (this.quickSaleSaving || this.quickSalePaidEntryId || this.cashierCashPending) return;
     this.clearManualConfirmation();
     this.checkStatusAfterAdvance = false;
     this.cancelQuickSale();
@@ -563,30 +658,33 @@ export class FeesCollectorComponent implements OnDestroy, AfterViewInit {
     this.game = null!;
     this.selected_tournament = null!;
     this.feesCollectorService.clear_tournament();
-    if (!preserveSession) {
+    if (!preserveSession && !this.cashierView) {
       try { sessionStorage.removeItem(COLLECTOR_SESSION_KEY); }
       catch (error) { console.error('[FeesCollector] Unable to clear operational session', error); }
     }
+    if (this.cashierView) this.cashierPanelClosed.emit();
   }
 
   setAlphabeticSort(alphabeticSort: boolean): void {
     this.feesCollectorService.set_alphabetic_sort(alphabeticSort);
   }
 
-  setValidatedFilter(hideValidated: boolean): void {
+  setValidatedFilter(hideValidated: boolean, compactValidated = false): void {
     this.visibleGamerLicenses = new Set(
       this.game.gamers.filter(gamer => !gamer.validated).map(gamer => gamer.license),
     );
-    this.hideValidated = this.feesCollectorService.set_hide_validated(hideValidated);
+    this.hideValidated = this.feesCollectorService.set_hide_validated(hideValidated, compactValidated);
+    this.compactValidated = hideValidated && compactValidated;
   }
 
   shouldShowGamer(gamer: Gamer): boolean {
-    return !this.hideValidated || !gamer.validated || this.visibleGamerLicenses.has(gamer.license);
+    return !this.hideValidated || !gamer.validated
+      || (!this.compactValidated && this.visibleGamerLicenses.has(gamer.license));
   }
 
   async collectCash(gamer: Gamer): Promise<void> {
-    if (this.operationalMode !== 'cashier' || this.pairManagementDisabled
-      || this.cashierPaymentBusy || this.pendingCheckIns.size > 0) return;
+    if (this.operationalMode !== 'cashier' || this.pairManagementDisabled || this.pendingCheckIns.size > 0
+      || (this.paymentPreference !== 'euro' && this.canUseCard(gamer))) return;
     if (gamer.validated) {
       this.toastService.showWarning('Encaissement espèces', 'Ce joueur est déjà pointé. Vérifiez son règlement avant d’encaisser.');
       return;
@@ -594,6 +692,7 @@ export class FeesCollectorComponent implements OnDestroy, AfterViewInit {
     this.pendingCheckIns.add(gamer.license);
     const tournamentId = this.game.tournament?.id;
     const price = gamer.price;
+    let saved = false;
     try {
       const modal = this.modalService.open(GetConfirmationComponent, { centered: true, backdrop: 'static', keyboard: false });
       modal.componentInstance.title = 'Encaisser et pointer';
@@ -606,20 +705,24 @@ export class FeesCollectorComponent implements OnDestroy, AfterViewInit {
         this.toastService.showWarning('Encaissement espèces', 'Le tournoi ou le tarif a changé. Vérifiez le montant avant de recommencer.');
         return;
       }
-      const saved = await this.feesCollectorService.collectGamerCash(gamer);
+      saved = await this.feesCollectorService.collectGamerCash(gamer);
       if (!saved) {
         this.toastService.showWarning('Encaissement espèces', 'Encaissement non confirmé : vérifiez le pointage et les espèces reçues avant de recommencer.');
         return;
       }
       this.toastService.showSuccess('Encaissement espèces', `${gamer.firstname} ${gamer.lastname} : ${price.toFixed(2)} € reçus, pointage confirmé.`);
-      this.check_status();
     } finally {
       this.pendingCheckIns.delete(gamer.license);
+      if (saved) this.check_status(true);
     }
   }
 
   async setGamerPayment(gamer: Gamer, mode: 'card' | 'euro' | 'none'): Promise<void> {
-    if (this.changingOperationalMode || this.pendingCheckIns.has(gamer.license)) return;
+    if (this.pairManagementDisabled || this.pendingCheckIns.has(gamer.license)
+      || (this.cashierView && this.pendingCheckIns.size > 0)) return;
+    if (!this.cashierView && this.remoteCashier && mode === 'euro') return;
+    if (mode === 'euro' && this.paymentPreference === 'card' && this.canUseCard(gamer)) return;
+    if (this.cashierView && (this.paymentPreference !== 'euro' || mode !== 'card' || !this.canUseCard(gamer))) return;
     const generation = this.manualConfirmationGeneration;
     const tournamentId = this.selected_tournament?.id;
     this.pendingCheckIns.add(gamer.license);
@@ -634,7 +737,7 @@ export class FeesCollectorComponent implements OnDestroy, AfterViewInit {
         this.manualCheckInConfirmation = null;
         this.manualConfirmationTimer = undefined;
       }, CHECK_IN_CONFIRMATION_DURATION_MS);
-      this.check_status();
+      this.check_status(true);
     } finally {
       this.pendingCheckIns.delete(gamer.license);
     }
@@ -662,6 +765,42 @@ export class FeesCollectorComponent implements OnDestroy, AfterViewInit {
     return canSelectGameCard(gamer, this.game.fees_doubled);
   }
 
+  guestClubDescription(gamer: Gamer): string {
+    return this.guestClubs.get(gamer.license)?.description ?? 'Club : recherche en cours…';
+  }
+
+  async loadGuestClub(gamer: Gamer): Promise<void> {
+    if (gamer.is_member) return;
+    const current = this.guestClubs.get(gamer.license);
+    if (current && current.status !== 'error') return;
+    this.guestClubs.set(gamer.license, { status: 'loading', description: 'Club : recherche en cours…' });
+    const hints = [gamer.license.replace(/^0+/, ''), `${gamer.lastname} ${gamer.firstname}`.trim()]
+      .filter((hint, index, all) => hint.length > 3 && all.indexOf(hint) === index);
+    try {
+      for (const hint of hints) {
+        let page = 1;
+        let totalPages: number;
+        do {
+          const result = await this.ffbService.searchPlayersSuchAs(hint, { currentPage: page, maxPerPage: 80 });
+          const player = result.items.find(item => item.license_number.trim().padStart(8, '0') === gamer.license);
+          if (player) {
+            const club = player.club?.label || player.club?.name || player.club?.ffbCode;
+            this.guestClubs.set(gamer.license, {
+              status: 'loaded', description: club || 'Club non renseigné',
+            });
+            return;
+          }
+          totalPages = result.totalPages;
+          page++;
+        } while (page <= totalPages);
+      }
+      this.guestClubs.set(gamer.license, { status: 'loaded', description: 'Club introuvable dans l’annuaire FFB' });
+    } catch (error) {
+      console.error('[FeesCollector] Recherche du club extérieur impossible', error);
+      this.guestClubs.set(gamer.license, { status: 'error', description: 'Club indisponible : survolez à nouveau pour réessayer' });
+    }
+  }
+
   displayedGameCredits(gamer: Gamer): number {
     const creditsToDebit = this.selected_tournament?.status !== Game_status.COMPLETED
       && gamer.validated && gamer.enabled && !gamer.in_euro
@@ -678,17 +817,18 @@ export class FeesCollectorComponent implements OnDestroy, AfterViewInit {
   }
 
   async validate_fees(): Promise<boolean> {
-    const progressModal = this.modalService.open(SettlementProgressComponent, {
-      backdrop: 'static',
-      centered: true,
-      keyboard: false,
+    if (this.settlementInProgress) return false;
+    this.settlementInProgress = true;
+    const progressModal = this.cashierView ? null : this.modalService.open(SettlementProgressComponent, {
+      backdrop: 'static', centered: true, keyboard: false,
     });
-    progressModal.componentInstance.progress$ = this.feesCollectorService.settlementProgress$;
+    if (progressModal) progressModal.componentInstance.progress$ = this.feesCollectorService.settlementProgress$;
     let saved = false;
     try {
       saved = await this.feesCollectorService.save_fees(() => this.tables_to_pdf());
     } finally {
-      progressModal.close();
+      progressModal?.close();
+      this.settlementInProgress = false;
     }
     if (!saved) return false;
     this.next_tournaments.forEach(t => {
@@ -704,7 +844,7 @@ export class FeesCollectorComponent implements OnDestroy, AfterViewInit {
   }
 
   get pairManagementDisabled(): boolean {
-    return this.changingOperationalMode || this.pairChangePending || this.feesCollectorService.playersLoading
+    return this.changingOperationalMode || this.pairChangePending || this.settlementInProgress || this.feesCollectorService.playersLoading
       || this.selected_tournament?.status === Game_status.COMPLETED
       || this.feesCollectorService.rosterLocked;
   }
@@ -796,7 +936,7 @@ export class FeesCollectorComponent implements OnDestroy, AfterViewInit {
   }
 
   quickSale(gamer: Gamer) {
-    if (this.changingOperationalMode || this.quickSaleSaving || this.quickSaleModalOpen) return;
+    if (this.remoteCashier || this.changingOperationalMode || this.quickSaleSaving || this.quickSaleModalOpen) return;
     const member = this.membersService.getMemberbyLicense(gamer.license);
     if (!member?.id || !member.license_number) {
       this.toastService.showError('Avance de carte', 'Adhérent ou licence introuvable. Vérifiez sa fiche.');
@@ -913,13 +1053,18 @@ export class FeesCollectorComponent implements OnDestroy, AfterViewInit {
   }
 
   private async syncAdvanceData(): Promise<void> {
-    if (this.destroyed || !this.selected_tournament
+    const tournament = this.selected_tournament;
+    if (this.destroyed || !tournament || this.openingTournament || this.recoveryDecisionPending
       || this.advanceSyncRunning || this.quickSaleSaving) return;
     this.advanceSyncRunning = true;
     try {
       await this.feesCollectorService.refreshAdvanceData();
-      this.advanceSyncFailed = false;
+      if (!this.destroyed && this.selected_tournament === tournament) this.advanceSyncFailed = false;
     } catch (error) {
+      if (this.destroyed || this.selected_tournament !== tournament) {
+        console.warn('[FeesCollector] Advance synchronization ended after the tournament changed', error);
+        return;
+      }
       console.error('[FeesCollector] Advance synchronization failed', error);
       if (!this.advanceSyncFailed) {
         this.toastService.showWarning('Synchronisation des cartes', 'Les cartes et dettes n’ont pas pu être actualisées.');

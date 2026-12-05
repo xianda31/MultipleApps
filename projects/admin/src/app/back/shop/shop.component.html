@@ -1,4 +1,15 @@
-<div class="container-lg" [class.shop-embedded]="embedded">
+<div class="shop-and-tournament">
+  <app-fees-collector *ngIf="!onlineMode && !embedded && tournamentPanelVisible" [cashierView]="true"
+    (cashierPanelClosed)="tournamentPanelVisible = false"
+    class="shop-tournament"></app-fees-collector>
+<div class="container-lg" [class.shop-embedded]="embedded"
+  [class.shop-container-with-opener]="!onlineMode && !embedded && !tournamentPanelVisible">
+  <button *ngIf="!onlineMode && !embedded && !tournamentPanelVisible" type="button"
+    class="shop-tournament-open" aria-label="Ouvrir l'encart paiement tournoi"
+    ngbTooltip="Ouvrir l'encart paiement tournoi" container="body" placement="bottom"
+    (click)="tournamentPanelVisible = true">
+    <i class="bi bi-suit-spade-fill" aria-hidden="true"></i>
+  </button>
   <!-- shop -->
   <div class="shop-layout">
 
@@ -220,6 +231,7 @@
       </button>
     </nav>
   </div>
+</div>
 </div>
 
 <ng-template #catalogueTypes let-offcanvas="offcanvas">

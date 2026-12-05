@@ -1,4 +1,6 @@
 import { fakeAsync, flushMicrotasks, TestBed, tick } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
+import { NgbTooltip } from '@ng-bootstrap/ng-bootstrap';
 import { Member } from '../../../common/interfaces/member.interface';
 import {
   MemberNfcCard, MemberNfcCardService, NfcCaptureTimeoutError,
@@ -10,6 +12,7 @@ import { ToastService } from '../../../common/services/toast.service';
 import { FEE_RATE, Game, Gamer } from '../fees.interface';
 import { FeesCollectorService } from './fees-collector.service';
 import { FeesNfcControlComponent } from './fees-nfc-control.component';
+import { FeesNfcSoundService } from './fees-nfc-sound.service';
 
 describe('FeesNfcControlComponent', () => {
   const token = 'b814482e-3c45-4df4-a3ef-b7a4ec0446e7';
@@ -64,12 +67,83 @@ describe('FeesNfcControlComponent', () => {
     const lock = jasmine.createSpyObj<NfcLockService>('NfcLockService', ['acquire']);
     const lease = { token, release: jasmine.createSpy('release').and.resolveTo() };
     lock.acquire.and.resolveTo(lease);
-    const component = new FeesNfcControlComponent(bridge, members, fees, toast, tablet, lock);
+    const sound = jasmine.createSpyObj<FeesNfcSoundService>('FeesNfcSoundService', ['play']);
+    const component = new FeesNfcControlComponent(bridge, members, fees, toast, tablet, lock, sound);
     component.game = game;
-    return { component, bridge, members, fees, game, gamer, member, toast, tablet, lock, lease };
+    return { component, bridge, members, fees, game, gamer, member, toast, tablet, lock, lease, sound };
   }
 
-  it('waits for an in-flight NFC check-in before completing a mode change', fakeAsync(() => {
+  it('uses a single concise tooltip for an unavailable reader', () => {
+    const { bridge, members, fees, game, toast, tablet, lock } = setup();
+    TestBed.configureTestingModule({
+      imports: [FeesNfcControlComponent],
+      providers: [
+        { provide: MemberNfcCardService, useValue: bridge },
+        { provide: MembersService, useValue: members },
+        { provide: FeesCollectorService, useValue: fees },
+        { provide: ToastService, useValue: toast },
+        { provide: TabletNfcBridgeService, useValue: tablet },
+        { provide: NfcLockService, useValue: lock },
+      ],
+    });
+    const fixture = TestBed.createComponent(FeesNfcControlComponent);
+    fixture.componentInstance.game = game;
+    fixture.componentInstance.error = 'Aucune tablette connectée : instructions détaillées.';
+    fixture.detectChanges();
+    const button: HTMLButtonElement = fixture.nativeElement.querySelector('.nfc-indicator');
+    const icon = button.querySelector<HTMLElement>('.nfc-reader-icon')!;
+    expect(button.getAttribute('aria-label')).toBe('Commandes de la badgeuse NFC : Lecteur NFC non trouvé / non connecté');
+    expect(icon.hasAttribute('title')).toBeFalse();
+    expect(icon.querySelector('svg')).not.toBeNull();
+    expect(icon.textContent).toContain('NFC');
+    expect(icon.querySelector('.nfc-reader-status')).toBeNull();
+    expect(getComputedStyle(icon).backgroundColor).toBe('rgb(108, 117, 125)');
+    expect(getComputedStyle(icon).animationName).toBe('none');
+    expect(fixture.componentInstance.readerIndicatorMessage).toContain('instructions détaillées');
+    button.dispatchEvent(new Event('mouseenter'));
+    fixture.detectChanges();
+    const tooltip = document.body.querySelector<HTMLElement>('[role="tooltip"]')!;
+    expect(tooltip.textContent).toContain('Lecteur NFC non trouvé / non connecté');
+    expect(fixture.debugElement.query(By.css('.nfc-indicator')).injector.get(NgbTooltip).placement).toBe('bottom');
+    fixture.componentInstance.error = '';
+    fixture.detectChanges();
+    expect(document.body.querySelector('[role="tooltip"]')?.textContent).toContain('Lecteur NFC : état non vérifié');
+    fixture.destroy();
+  });
+
+  it('keeps the compact tooltip meaningful when pointage is active or paused', () => {
+    const { component } = setup();
+    component.reader = { version: 'ppTPE', readerStatus: 'Ready', readerName: 'ACR1555U',
+      message: 'Prêt', capturing: false };
+    component.active = true;
+    expect(component.compactIndicatorDescription).toBe('Pointage NFC actif');
+    component.active = false;
+    component.paused = true;
+    expect(component.compactIndicatorDescription).toBe('Pointage NFC suspendu');
+  });
+
+  it('uses the reader connection for the indicator independently of check-in state', () => {
+    const { component } = setup();
+    component.reader = {
+      version: 'ppTPE', readerStatus: 'Ready', readerName: 'ACR1555U', message: 'Prêt', capturing: false,
+      hardwareProbe: { state: 'Responsive', pcdPiccStatus: 1, message: 'Connecté', checkedAt: '' },
+    };
+    expect(component.compactIndicatorState).toBe('connected');
+    component.paused = true;
+    expect(component.compactIndicatorState).toBe('connected');
+    component.active = true;
+    Object.assign(component, { checkInFeedback: 'checking' });
+    expect(component.compactIndicatorState).toBe('connected');
+    Object.assign(component, { checkInFeedback: 'refused' });
+    expect(component.compactIndicatorState).toBe('connected');
+    component.recovering = true;
+    expect(component.compactIndicatorState).toBe('disconnected');
+    component.recovering = false;
+    component.reader.readerStatus = 'Disconnected';
+    expect(component.compactIndicatorState).toBe('disconnected');
+  });
+
+  it('refuses to stop while an NFC check-in is in flight', fakeAsync(() => {
     const { component, fees } = setup();
     let finish!: (value: boolean) => void;
     fees.checkInByNfc.and.returnValue(new Promise<boolean>(resolve => finish = resolve));
@@ -77,11 +151,14 @@ describe('FeesNfcControlComponent', () => {
     flushMicrotasks();
     expect(fees.checkInByNfc).toHaveBeenCalled();
 
-    let stopped = false;
+    let stopped: boolean | undefined;
     void component.stopForModeChange().then(result => stopped = result);
     flushMicrotasks();
     expect(stopped).toBeFalse();
+    expect(component.sessionPending).toBeTrue();
     finish(true);
+    flushMicrotasks();
+    void component.stopForModeChange().then(result => stopped = result);
     flushMicrotasks();
     expect(stopped).toBeTrue();
     expect(component.sessionPending).toBeFalse();
@@ -109,13 +186,18 @@ describe('FeesNfcControlComponent', () => {
   }));
 
   it('does not display a stale confirmation when the guarded verdict is rejected', fakeAsync(() => {
-    const { component, tablet } = setup();
+    const { component, tablet, toast } = setup();
     tablet.report.and.rejectWith(new Error('Verrou expiré'));
     spyOn(console, 'error');
+    const checkedIn = spyOn(component.checkedIn, 'emit');
     void component.startSession();
     flushMicrotasks();
     expect(component.highlightedPlayer).toBeNull();
     expect(component.error).toContain('verdict');
+    expect(checkedIn).not.toHaveBeenCalled();
+    expect(toast.showWarning).toHaveBeenCalledWith(
+      'Pointage NFC', jasmine.stringMatching(/pointage a été enregistré.*validez les droits manuellement/), true,
+    );
     expect(component.active).toBeFalse();
     component.stopSession();
     flushMicrotasks();
@@ -141,8 +223,8 @@ describe('FeesNfcControlComponent', () => {
     fixture.componentRef.setInput('paymentPreference', 'euro');
     fixture.detectChanges();
     const root: HTMLElement = fixture.nativeElement;
-    expect(root.querySelector('.nfc-reader-indicator img')?.getAttribute('src')).toBe('/ACR1555.jpg');
-    expect(root.querySelector('.nfc-reader-indicator')?.getAttribute('aria-label')).toContain('Pointage');
+    expect(root.querySelector('.nfc-reader-indicator .nfc-reader-icon svg')).not.toBeNull();
+    expect(root.querySelector('.nfc-reader-indicator')?.getAttribute('aria-label')).toContain('Lecteur NFC');
     root.style.height = '80px';
     root.style.overflow = 'hidden';
     fixture.nativeElement.querySelector('button').click();
@@ -162,8 +244,11 @@ describe('FeesNfcControlComponent', () => {
     expect(panel.textContent).toContain('aucun pointage effectué');
     const readerButton = root.querySelector<HTMLButtonElement>('button.nfc-reader-indicator')!;
     expect(root.querySelectorAll('.nfc-reader-indicator').length).toBe(1);
-    expect(readerButton.querySelector('.nfc-reader-img.state-paused')).not.toBeNull();
-    expect(readerButton.getAttribute('aria-label')).toContain('Vérifiez la lecture avec une carte');
+    const readerIcon = readerButton.querySelector<HTMLElement>('.nfc-reader-icon.state-connected')!;
+    expect(readerIcon).not.toBeNull();
+    expect(getComputedStyle(readerIcon).backgroundColor).toBe('rgb(32, 146, 51)');
+    expect(getComputedStyle(readerIcon).animationName).toBe('none');
+    expect(readerButton.getAttribute('aria-label')).toContain('Lecteur NFC connecté');
     const activate = Array.from(panel.querySelectorAll('button')).find(button => button.textContent?.includes('Activer le pointage'));
     expect(activate?.disabled).toBeTrue();
     expect(bridge.get).not.toHaveBeenCalled();
@@ -175,8 +260,8 @@ describe('FeesNfcControlComponent', () => {
   });
 
   for (const [accepted, alreadyCheckedIn] of [[true, false], [true, true], [false, false]] as const) {
-    it(`separates reader status from pointage and resets feedback after five seconds (accepted: ${accepted}, already checked in: ${alreadyCheckedIn})`, fakeAsync(() => {
-      const { component, bridge, fees, gamer, tablet } = setup();
+    it(`separates reader status from pointage and resets feedback on time (accepted: ${accepted}, already checked in: ${alreadyCheckedIn})`, fakeAsync(() => {
+      const { component, bridge, fees, gamer, tablet, sound } = setup();
       gamer.validated = alreadyCheckedIn;
       let resolveUid!: (value: string) => void;
       let resolveCheckIn!: (value: boolean) => void;
@@ -201,6 +286,7 @@ describe('FeesNfcControlComponent', () => {
 
       resolveCheckIn(accepted);
       flushMicrotasks();
+      expect(sound.play).toHaveBeenCalledOnceWith(accepted);
       expect(component.checkInState).toBe(accepted ? 'accepted' : 'refused');
       expect(component.checkInIndicatorMessage).toContain(accepted
         ? alreadyCheckedIn ? 'déjà pointé par carte' : 'pointage carte confirmé'
@@ -209,7 +295,7 @@ describe('FeesNfcControlComponent', () => {
       if (accepted) expect(component.highlightedPlayer?.alreadyCheckedIn).toBe(alreadyCheckedIn);
       expect(component.reader).toBe(reader);
       expect(component.readerIndicatorColor).toBe('success');
-      tick(4999);
+      tick(accepted ? 2499 : 4999);
       expect(component.checkInState).toBe(accepted ? 'accepted' : 'refused');
       tick(1);
       expect(component.checkInState).toBe('ready');
@@ -243,7 +329,9 @@ describe('FeesNfcControlComponent', () => {
     expect(component.highlightedPlayer).not.toBe(firstHighlight);
     tick(1000);
     expect(component.checkInState).toBe('accepted');
-    tick(4000);
+    tick(1499);
+    expect(component.checkInState).toBe('accepted');
+    tick(1);
     expect(component.checkInState).toBe('ready');
     component.ngOnDestroy();
     flushMicrotasks();

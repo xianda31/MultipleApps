@@ -2,7 +2,7 @@ import { CommonModule } from '@angular/common';
 import { Component, Input, OnChanges } from '@angular/core';
 import { Gamer } from '../fees.interface';
 
-export const CHECK_IN_CONFIRMATION_DURATION_MS = 5_000;
+export const CHECK_IN_CONFIRMATION_DURATION_MS = 2_500;
 
 export interface CheckInConfirmation {
   gamer: Gamer;

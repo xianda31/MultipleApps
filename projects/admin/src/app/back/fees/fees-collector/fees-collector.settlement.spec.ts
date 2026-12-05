@@ -290,6 +290,36 @@ describe('FeesCollectorService settlement protection', () => {
     );
   });
 
+  it('does not debit a stale card payer when payment changes between the two preflights', async () => {
+    const service = Object.create(FeesCollectorService.prototype) as FeesCollectorService;
+    const db = jasmine.createSpyObj('DBhandler', [
+      'create_custom_key', 'acquireGameSettlement', 'deleteGameSettlement', 'touchGameSettlement',
+    ]);
+    db.create_custom_key.and.returnValue('game-1');
+    db.acquireGameSettlement.and.resolveTo({
+      outcome: 'acquired', settlement: { gameId: 'game-1', status: 'closing', phase: 'locked' },
+    });
+    db.deleteGameSettlement.and.resolveTo();
+    const card = jasmine.createSpyObj('GameCardService', ['stamp_member_card']);
+    const toast = jasmine.createSpyObj('ToastService', ['showWarning', 'showError']);
+    const gamer = { license: '1', is_member: true, enabled: true, validated: true, in_euro: false };
+    Object.assign(service, {
+      DBhandler: db, gameCardService: card, toastService: toast, settlementInProgress: false,
+      game: { season: '2026', tournament: { id: 1 }, gamers: [gamer] },
+    });
+    spyOn<any>(service, 'currentSettlementOwner').and.resolveTo('operator');
+    spyOn<any>(service, 'settlementBrowserIdentity').and.returnValue({ resumeToken: 'device', tabId: 'tab' });
+    let preflights = 0;
+    spyOn<any>(service, 'runSettlementPreflight').and.callFake(async () => {
+      if (++preflights === 2) gamer.in_euro = true;
+    });
+
+    expect(await service.save_fees()).toBeFalse();
+    expect(db.deleteGameSettlement).toHaveBeenCalledOnceWith('game-1');
+    expect(card.stamp_member_card).not.toHaveBeenCalled();
+    expect(toast.showWarning).toHaveBeenCalled();
+  });
+
   it('resumes only the missing stamp after interruption during a doubled card debit', async () => {
     const service = Object.create(FeesCollectorService.prototype) as FeesCollectorService;
     const finalizationOrder: string[] = [];

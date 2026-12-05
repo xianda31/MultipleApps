@@ -1,6 +1,6 @@
 import { AfterViewInit, Component, Input, OnDestroy, OnInit, TemplateRef, ViewChild } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
-import { NgbOffcanvas, NgbOffcanvasRef } from '@ng-bootstrap/ng-bootstrap';
+import { NgbOffcanvas, NgbOffcanvasRef, NgbTooltipModule } from '@ng-bootstrap/ng-bootstrap';
 import { FormGroup, FormControl, Validators, ReactiveFormsModule, FormsModule } from '@angular/forms';
 import { LicenseStatus, Member } from '../../common/interfaces/member.interface';
 import { CartService } from './cart/cart.service';
@@ -27,6 +27,7 @@ import { TpeReaderIndicatorComponent } from './tpe-reader-indicator.component';
 import { BookService, FulfillmentError } from '../services/book.service';
 import { EventTicketGuardService, SETTLE_TICKETING_RESERVATION } from '../collecte/event-ticket-guard.service';
 import { Subscription } from 'rxjs';
+import { FeesCollectorComponent } from '../fees/fees-collector/fees-collector.component';
 
 interface ProductType {
   code: string;
@@ -68,16 +69,18 @@ interface ProductType {
 @Component({
   selector: 'app-shop',
   standalone: true,
-  imports: [ReactiveFormsModule, CommonModule, FormsModule, InputMemberComponent, CartComponent, SharedTpeStatusComponent, TpeReaderIndicatorComponent],
+  imports: [ReactiveFormsModule, CommonModule, FormsModule, NgbTooltipModule, InputMemberComponent, CartComponent, SharedTpeStatusComponent, TpeReaderIndicatorComponent, FeesCollectorComponent],
   templateUrl: './shop.component.html',
   styleUrl: './shop.component.scss'
 })
 export class ShopComponent implements OnInit, OnDestroy, AfterViewInit {
   @ViewChild('buyerInput') buyerInput?: InputMemberComponent;
+  @ViewChild(FeesCollectorComponent) tournamentCollector?: FeesCollectorComponent;
 
   @Input() member_id: string | null = null;
   @Input() onlineMode !: boolean;
   @Input() embedded = false;
+  tournamentPanelVisible = false;
   members: Member[] = [];
   membersLoading = true;
 
@@ -132,6 +135,10 @@ export class ShopComponent implements OnInit, OnDestroy, AfterViewInit {
 
   get hasPendingSale(): boolean {
     return this.isSaving || this.tpePaymentInProgress || this.showPairedModal || this.cartItemsSnapshot.length > 0;
+  }
+
+  canLeave(): boolean | Promise<boolean> {
+    return this.tournamentCollector?.canLeave() ?? true;
   }
   private traceModeEnabled = false;
   membershipCheckoutBlocked = false;

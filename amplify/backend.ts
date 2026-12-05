@@ -89,6 +89,9 @@ backend.memberUsage.addEnvironment('ANONYMOUS_DAILY_TABLE', anonymousUsageTable.
 backend.data.resources.cfnResources.amplifyDynamoDbTables['AnonymousUsageDaily'].timeToLiveAttribute = {
   enabled: true, attributeName: 'ttl',
 };
+backend.data.resources.cfnResources.amplifyDynamoDbTables['TournamentCashierPresence'].timeToLiveAttribute = {
+  enabled: true, attributeName: 'ttl',
+};
 
 const nfcLockTable = new Table(Stack.of(backend.nfcLock.resources.lambda), 'NfcExclusiveLock', {
   partitionKey: { name: 'id', type: AttributeType.STRING },

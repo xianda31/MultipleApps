@@ -105,7 +105,19 @@
     min-width: 0;
 }
 
-.shop-heading-icon {
+.shop-container-with-opener {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.75rem;
+
+    .shop-layout {
+        flex: 1 1 0;
+        min-width: 0;
+    }
+}
+
+.shop-heading-icon,
+.shop-tournament-open {
     display: grid;
     place-items: center;
     width: 2.5rem;
@@ -116,6 +128,22 @@
     background: linear-gradient(145deg, #1b6b7a, #174b5a);
     box-shadow: 0 7px 16px rgba(23, 75, 90, 0.2);
     font-size: 1.15rem;
+}
+
+.shop-tournament-open {
+    margin-top: 1rem;
+    padding: 0;
+    border: 0;
+    cursor: pointer;
+
+    &:hover {
+        filter: brightness(1.15);
+    }
+
+    &:focus-visible {
+        outline: 3px solid #1b6b7a;
+        outline-offset: 3px;
+    }
 }
 
 .shop-heading-title {
@@ -782,6 +810,10 @@
 
 /* Mobile landscape layouts use compact, independently scrolling panels. */
 @media (max-width: 900px) and (orientation: landscape) {
+    .shop-tournament-open {
+        margin-top: 0.25rem;
+    }
+
     .shop-layout,
     .shop-embedded .shop-layout {
         height: calc(100dvh - 60px);
@@ -1084,5 +1116,30 @@
 
     .shop-type-copy strong {
         white-space: normal;
+    }
+}
+.shop-and-tournament {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.75rem;
+}
+
+.shop-tournament {
+    flex: 0 0 min(24rem, 32%);
+    min-width: 0;
+}
+
+.shop-and-tournament > .container-lg {
+    min-width: 0;
+    flex: 1 1 auto;
+}
+
+@media (max-width: 900px) {
+    .shop-and-tournament {
+        flex-direction: column;
+    }
+
+    .shop-tournament {
+        width: 100%;
     }
 }

@@ -1,11 +1,52 @@
 import { BehaviorSubject, EMPTY, Subject } from 'rxjs';
-import { TemplateRef } from '@angular/core';
-import { fakeAsync, tick } from '@angular/core/testing';
+import { CommonModule } from '@angular/common';
+import { Component, EventEmitter, Input, NO_ERRORS_SCHEMA, Output, TemplateRef, forwardRef } from '@angular/core';
+import { fakeAsync, TestBed, tick } from '@angular/core/testing';
+import { ControlValueAccessor, FormsModule, NG_VALUE_ACCESSOR, ReactiveFormsModule } from '@angular/forms';
+import { By } from '@angular/platform-browser';
+import { NgbTooltip, NgbTooltipModule } from '@ng-bootstrap/ng-bootstrap';
 import { Member } from '../../common/interfaces/member.interface';
 import { Product } from '../products/product.interface';
 import { ShopComponent } from './shop.component';
 import { SystemDataService } from '../../common/services/system-data.service';
 import { SystemConfiguration } from '../../common/interfaces/system-conf.interface';
+import { FeesCollectorComponent } from '../fees/fees-collector/fees-collector.component';
+
+@Component({ selector: 'app-fees-collector', standalone: true, template: '' })
+class TournamentPanelStub {
+  @Input() cashierView = false;
+  @Output() cashierPanelClosed = new EventEmitter<void>();
+}
+
+@Component({ selector: 'app-cart', standalone: true, template: '' })
+class CartStub {
+  @Input() onlineMode = false;
+  @Input() onlinePaymentActive = false;
+}
+
+@Component({
+  selector: 'app-input-member', standalone: true, template: '',
+  providers: [{ provide: NG_VALUE_ACCESSOR, useExisting: forwardRef(() => MemberInputStub), multi: true }],
+})
+class MemberInputStub implements ControlValueAccessor {
+  writeValue(): void {}
+  registerOnChange(): void {}
+  registerOnTouched(): void {}
+}
+
+let shopDependencies: ConstructorParameters<typeof ShopComponent>;
+
+@Component({
+  standalone: true,
+  templateUrl: './shop.component.html',
+  imports: [CommonModule, FormsModule, ReactiveFormsModule, NgbTooltipModule, TournamentPanelStub, MemberInputStub, CartStub],
+  schemas: [NO_ERRORS_SCHEMA],
+})
+class ShopTemplateHarness extends ShopComponent {
+  constructor() { super(...shopDependencies); }
+  override ngOnInit(): void {}
+  override ngAfterViewInit(): void {}
+}
 
 describe('ShopComponent buyer list', () => {
   function createComponent(onlineMode = false) {
@@ -64,7 +105,7 @@ describe('ShopComponent buyer list', () => {
     const eventTicketGuard = jasmine.createSpyObj('EventTicketGuardService', ['refusalReason']);
     eventTicketGuard.refusalReason.and.resolveTo(null);
     const offcanvas = jasmine.createSpyObj('NgbOffcanvas', ['open']);
-    const component = new ShopComponent(
+    const dependencies: ConstructorParameters<typeof ShopComponent> = [
       cartService,
       membersService,
       toast,
@@ -88,9 +129,90 @@ describe('ShopComponent buyer list', () => {
       eventTicketGuard,
       jasmine.createSpyObj('CardSaleService', ['start']),
       offcanvas,
-    );
-    return { component, members$, membersService, toast, cartService, loggedMember$, buyerContext, stripeCheckout, eventTicketGuard, products, cart$, configuration, offcanvas };
+    ];
+    const component = new ShopComponent(...dependencies);
+    return { component, dependencies, members$, membersService, toast, cartService, loggedMember$, buyerContext, stripeCheckout, eventTicketGuard, products, cart$, configuration, offcanvas };
   }
+
+  it('starts with the tournament panel closed and reopens it without resetting the sale', async () => {
+    const { dependencies, cartService } = createComponent();
+    shopDependencies = dependencies;
+    await TestBed.configureTestingModule({ imports: [ShopTemplateHarness] }).compileComponents();
+    const fixture = TestBed.createComponent(ShopTemplateHarness);
+    const component = fixture.componentInstance;
+    const buyer = { id: 'buyer', firstname: 'Jean', lastname: 'Test' } as Member;
+    component.onlineMode = false;
+    component.buyerForm.setValue({ buyer });
+    const cart = [{ productId: 'item' }];
+    cartService.getCartItems.and.returnValue(cart);
+    fixture.detectChanges();
+
+    const cartElement = fixture.nativeElement.querySelector('app-cart');
+    expect(cartElement).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('app-fees-collector')).toBeNull();
+    expect(component.buyer).toBe(buyer);
+    expect(cartService.getCartItems()).toBe(cart);
+    expect(cartService.clearCart).not.toHaveBeenCalled();
+    expect(fixture.nativeElement.querySelector('app-cart')).toBe(cartElement);
+    const opener = fixture.nativeElement.querySelector('.shop-tournament-open') as HTMLButtonElement;
+    expect(opener.getAttribute('aria-label')).toBe("Ouvrir l'encart paiement tournoi");
+    const tooltip = fixture.debugElement.query(By.css('.shop-tournament-open')).injector.get(NgbTooltip);
+    expect(tooltip.placement).toBe('bottom');
+    tooltip.animation = false;
+    opener.dispatchEvent(new Event('mouseenter'));
+    fixture.detectChanges();
+    expect(document.body.querySelector('.tooltip-inner')?.textContent).toContain("Ouvrir l'encart paiement tournoi");
+    opener.dispatchEvent(new Event('mouseleave'));
+    fixture.detectChanges();
+    expect(opener.querySelector('.bi-suit-spade-fill')).not.toBeNull();
+    expect(opener.nextElementSibling?.classList.contains('shop-layout')).toBeTrue();
+    opener.click();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('app-fees-collector')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('.shop-tournament-open')).toBeNull();
+    expect(component.buyer).toBe(buyer);
+    expect(cartService.clearCart).not.toHaveBeenCalled();
+    expect(fixture.nativeElement.querySelector('app-cart')).toBe(cartElement);
+
+    const panel = fixture.debugElement.query(By.directive(TournamentPanelStub)).componentInstance as TournamentPanelStub;
+    panel.cashierPanelClosed.emit();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('app-fees-collector')).toBeNull();
+    fixture.nativeElement.querySelector('.shop-tournament-open').click();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('app-fees-collector')).not.toBeNull();
+    expect(component.buyer).toBe(buyer);
+    expect(cartService.getCartItems()).toBe(cart);
+    expect(cartService.clearCart).not.toHaveBeenCalled();
+    expect(fixture.nativeElement.querySelector('app-cart')).toBe(cartElement);
+
+    component.onlineMode = true;
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.shop-tournament-open')).toBeNull();
+    expect(fixture.nativeElement.querySelector('app-fees-collector')).toBeNull();
+    component.tournamentPanelVisible = false;
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.shop-tournament-open')).toBeNull();
+    component.onlineMode = false;
+    component.embedded = true;
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.shop-tournament-open')).toBeNull();
+    expect(fixture.nativeElement.querySelector('app-fees-collector')).toBeNull();
+    component.tournamentPanelVisible = true;
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('app-fees-collector')).toBeNull();
+  });
+
+  it('prevents leaving while a tournament operation is pending without clearing the cart', () => {
+    const { component, cartService } = createComponent();
+    const tournament = jasmine.createSpyObj<FeesCollectorComponent>('FeesCollectorComponent', ['canLeave']);
+    tournament.canLeave.and.returnValue(false);
+    component.tournamentCollector = tournament;
+    expect(component.canLeave()).toBeFalse();
+    expect(cartService.clearCart).not.toHaveBeenCalled();
+    tournament.canLeave.and.returnValue(true);
+    expect(component.canLeave()).toBeTrue();
+  });
 
   it('opens only one catalogue and cleans it up on dismissal or destruction', () => {
     const { component, offcanvas } = createComponent();

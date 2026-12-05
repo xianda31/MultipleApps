@@ -6,42 +6,52 @@ export type NfcIndicatorState = 'connected' | 'checking' | 'refused' | 'paused' 
   selector: 'app-nfc-reader-indicator',
   standalone: true,
   template: `
-    <img src="/ACR1555.jpg" class="nfc-reader-img"
+    <span class="nfc-reader-icon" role="img"
       [class.state-connected]="state === 'connected'"
       [class.state-checking]="state === 'checking'"
       [class.state-refused]="state === 'refused'"
       [class.state-paused]="state === 'paused'"
       [class.state-disconnected]="state === 'disconnected'"
-      [title]="description" [alt]="description">
+      [attr.title]="showTitle ? description : null" [attr.aria-label]="description">
+      <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+        <path d="M5 10c1.2 1.1 1.2 2.9 0 4M8 7c3.5 2.8 3.5 7.2 0 10M11 4c5.8 4.4 5.8 11.6 0 16"></path>
+      </svg>
+      <span class="nfc-reader-label" aria-hidden="true">NFC</span>
+    </span>
   `,
   styles: [`
     :host { display: inline-flex; }
-    .nfc-reader-img {
+    .nfc-reader-icon {
+      position: relative;
+      display: inline-flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
       height: 36px;
       width: 36px;
-      object-fit: cover;
+      border: 1px solid #6c757d;
       border-radius: 6px;
-      transition: filter .3s, box-shadow .3s, opacity .3s;
+      background: #6c757d;
+      color: #fff;
+      line-height: 1;
     }
+    svg {
+      width: 20px;
+      height: 20px;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.8;
+      stroke-linecap: round;
+    }
+    .nfc-reader-label { font-size: 7px; font-weight: 700; letter-spacing: .03em; }
     .state-connected {
-      box-shadow: 0 0 0 2px #198754, 0 0 7px rgba(25, 135, 84, .4);
-      animation: nfc-blink 3s ease-in-out infinite;
-    }
-    .state-checking { animation: nfc-scan-pulse 1.2s ease-in-out infinite; }
-    .state-refused { box-shadow: 0 0 0 2px #dc3545; }
-    .state-paused { filter: grayscale(100%); opacity: .65; }
-    .state-disconnected { filter: grayscale(100%); opacity: .35; }
-    @keyframes nfc-blink {
-      0%, 85%, 100% { opacity: 1; }
-      90% { opacity: .15; }
-    }
-    @keyframes nfc-scan-pulse {
-      0%, 100% { opacity: .85; box-shadow: 0 0 0 2px rgba(255, 193, 7, .55); }
-      50% { opacity: 1; box-shadow: 0 0 0 5px rgba(255, 193, 7, .7); }
+      border-color: var(--bs-success, #198754);
+      background: var(--bs-success, #198754);
     }
   `],
 })
 export class NfcReaderIndicatorComponent {
   @Input() state: NfcIndicatorState = 'checking';
   @Input() description = 'État du lecteur NFC en cours de vérification';
+  @Input() showTitle = true;
 }

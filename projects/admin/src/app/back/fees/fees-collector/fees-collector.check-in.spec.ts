@@ -1,4 +1,4 @@
-import { BehaviorSubject, of } from 'rxjs';
+import { BehaviorSubject, of, Subject } from 'rxjs';
 import { FEE_RATE, Game, Gamer, GameCheckIn, GameFeeConfiguration } from '../fees.interface';
 import { FeesCollectorService } from './fees-collector.service';
 import { FeesCollectorComponent } from './fees-collector.component';
@@ -48,6 +48,31 @@ describe('shared check-in cancellation', () => {
     spyOn(service, 'log_game_state').and.resolveTo();
     return { service, gamer, db, toast, current };
   }
+
+  it('signals a shared manual check-in from the player subscription, but not NFC updates', async () => {
+    const { service, db, gamer } = setup();
+    const snapshots = new Subject<Game>();
+    const manualEvents = new Subject<number>();
+    Object.assign(service, { sharedManualCheckInSubject: manualEvents, playersSyncGeneration: 0 });
+    Object.assign(db, {
+      initializeGamePlayers: jasmine.createSpy().and.resolveTo(service.game),
+      observeGamePlayers: jasmine.createSpy().and.returnValue(snapshots),
+    });
+    spyOn(service, 'refreshGamePlayers').and.resolveTo();
+    spyOn<any>(service, 'applyGamePlayers').and.callFake((game: Game) => { service.game = game; });
+    const notified = jasmine.createSpy('sharedManualCheckIn');
+    manualEvents.subscribe(notified);
+    await service['startPlayersSync']();
+    snapshots.next({ ...service.game, gamers: [{
+      ...gamer, in_euro: true, check_in_updated_at: '2026-11-15T08:01:00.000Z',
+    }] });
+    expect(notified).toHaveBeenCalledOnceWith(1);
+    snapshots.next({ ...service.game, gamers: [{
+      ...service.game.gamers[0], check_in_source: 'nfc', check_in_updated_at: '2026-11-15T08:02:00.000Z',
+    }] });
+    expect(notified).toHaveBeenCalledTimes(1);
+    snapshots.complete();
+  });
 
   for (const alphabeticSort of [false, true]) {
     it(`keeps checked-in slots until explicitly regrouped (alphabetic: ${alphabeticSort})`, () => {

@@ -81,7 +81,8 @@ export const routes: Routes = [
     children: secureBackRoutes([
 
       { path: BACK_ROUTE_PATHS.Shop + '/:member_id', component: ShopComponent, canActivate: [AuthGuard] },
-      { path: BACK_ROUTE_PATHS.Shop, component: ShopComponent, data: { onlineMode: false }, canActivate: [AuthGuard] },
+      { path: BACK_ROUTE_PATHS.Shop, component: ShopComponent, data: { onlineMode: false }, canActivate: [AuthGuard],
+        canDeactivate: [(component: ShopComponent) => component.canLeave()] },
       { path: BACK_ROUTE_PATHS.FeesCollector, component: FeesCollectorComponent, canActivate: [AuthGuard],
         canDeactivate: [(component: FeesCollectorComponent) => component.canLeave()] },
       { path: BACK_ROUTE_PATHS.Products, component: ProductsComponent, canActivate: [AuthGuard] },

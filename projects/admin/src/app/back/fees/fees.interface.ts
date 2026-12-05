@@ -86,6 +86,7 @@ export interface GameFeeConfiguration {
     feesDoubled: boolean;
     paymentPreference?: 'card' | 'euro' | null;
     updatedBy: string;
+    createdAt?: string;
     updatedAt?: string;
 }
 
