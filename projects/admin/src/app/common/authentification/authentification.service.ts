@@ -478,8 +478,13 @@ export class AuthentificationService {
     } catch (error) {
       const name = error instanceof Error ? error.name : '';
       const message = error instanceof Error ? error.message : String(error);
+      if (name === 'UserUnAuthenticatedException') {
+        // A guest has no user session; signing out would reset their anonymous identity.
+        this._logged_member$.next(null);
+        clearAuthSessionPolicy();
+        return null;
+      }
       const invalidSession = name === 'NotAuthorizedException'
-        || name === 'UserUnAuthenticatedException'
         || /access token has been revoked|token.*expired/i.test(message);
 
       if (invalidSession) {
