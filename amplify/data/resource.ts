@@ -1052,6 +1052,7 @@ AssistanceRequest: a.model({
     status: a.enum(['scanning', 'ready', 'not_found', 'error', 'stopped']),
     message: a.string(),
     readerUpdatedAt: a.integer(),      // epoch seconds, heartbeat ppTPE
+    readerBattery: a.integer(),        // niveau de batterie ACR en %, null si inconnu
     collectorStatus: a.ref('NfcCollectorStatus').authorization(allow => [
       allow.group(Group_names.System).to(['read']), allow.group(Group_names.Admin).to(['read']),
       allow.group(Group_names.Editor).to(['read']), allow.group(Group_names.Support).to(['read']),

@@ -53,7 +53,7 @@ describe('FeesNfcControlComponent', () => {
       ['status', 'watch', 'unwatch', 'acquire', 'report', 'reportRead', 'publishCollector']);
     tablet.status.and.resolveTo({
       version: 'ppTPE', readerStatus: 'Ready', readerName: 'ACR1555U-A1-001714 PICC', message: 'Lecteur prêt',
-      capturing: false, sessionId: 'tablet-1',
+      capturing: false, sessionId: 'tablet-1', batteryLevel: 78,
       hardwareProbe: { state: 'Responsive', pcdPiccStatus: 1, message: 'Lecteur connecté à la tablette ppTPE.', checkedAt: '' },
     });
     let firstTabletRead = true;
@@ -119,7 +119,7 @@ describe('FeesNfcControlComponent', () => {
     expect(component.compactIndicatorDescription).toBe('Pointage NFC actif');
     component.active = false;
     component.paused = true;
-    expect(component.compactIndicatorDescription).toBe('Pointage NFC suspendu');
+    expect(component.compactIndicatorDescription).toBe('Pointage NFC suspendu sur ce poste');
   });
 
   it('uses the reader connection for the indicator independently of check-in state', () => {
@@ -130,7 +130,8 @@ describe('FeesNfcControlComponent', () => {
     };
     expect(component.compactIndicatorState).toBe('connected');
     component.paused = true;
-    expect(component.compactIndicatorState).toBe('connected');
+    expect(component.compactIndicatorState).toBe('paused');
+    component.paused = false;
     component.active = true;
     Object.assign(component, { checkInFeedback: 'checking' });
     expect(component.compactIndicatorState).toBe('connected');
@@ -203,7 +204,7 @@ describe('FeesNfcControlComponent', () => {
     flushMicrotasks();
   }));
 
-  it('keeps diagnostics and a read-only test available with euro priority', async () => {
+  it('keeps diagnostics available with euro priority', async () => {
     const { bridge, members, fees, game, toast, tablet, lock } = setup();
     localStorage.setItem('fees-nfc-source', 'pc');
     Object.assign(fees, { sys_conf: { trace_mode: true } });
@@ -229,19 +230,23 @@ describe('FeesNfcControlComponent', () => {
     root.style.overflow = 'hidden';
     fixture.nativeElement.querySelector('button').click();
     await fixture.whenStable();
-    await fixture.componentInstance.testRead();
     fixture.detectChanges();
     const panel = document.body.querySelector<HTMLElement>('.nfc-panel')!;
     expect(root.contains(panel)).toBeFalse();
     expect(panel.getBoundingClientRect().height).toBeGreaterThan(0);
     expect(panel.getBoundingClientRect().height).toBeLessThan(window.innerHeight);
     expect(getComputedStyle(panel).overflowY).toBe('auto');
-    expect(panel.textContent).toContain('Joignable');
+    expect(panel.textContent).toContain('Android joignable');
     expect(panel.textContent).toContain('Lecteur connecté');
+    expect(panel.textContent).toContain('batterie 78 %');
+    expect(panel.querySelectorAll('.nfc-chain-node.is-ok').length).toBe(2);
+    expect(panel.querySelector('.nfc-chain-node .bi-android2')).not.toBeNull();
+    expect(panel.querySelector('.nfc-chain-link.is-ok')).not.toBeNull();
     expect(panel.textContent).not.toContain('ppNFC');
-    expect(tablet.acquire).toHaveBeenCalled();
+    expect(panel.textContent).not.toContain('ppTPE');
+    expect(panel.textContent).not.toContain('Tester une lecture');
+    expect(tablet.acquire).not.toHaveBeenCalled();
     expect(panel.textContent).toContain('priorité Euro');
-    expect(panel.textContent).toContain('aucun pointage effectué');
     const readerButton = root.querySelector<HTMLButtonElement>('button.nfc-reader-indicator')!;
     expect(root.querySelectorAll('.nfc-reader-indicator').length).toBe(1);
     const readerIcon = readerButton.querySelector<HTMLElement>('.nfc-reader-icon.state-connected')!;
@@ -421,22 +426,6 @@ describe('FeesNfcControlComponent', () => {
       fixture.destroy();
     }));
   }
-
-  it('does not infer reader sleep or disconnection from a read test timeout', fakeAsync(() => {
-    const { component, bridge, fees, tablet } = setup();
-    void component.refreshStatus();
-    flushMicrotasks();
-    const reader = component.reader;
-    tablet.acquire.and.rejectWith(new NfcCaptureTimeoutError('Aucune carte détectée'));
-    void component.testRead();
-    flushMicrotasks();
-    expect(component.error).toBe('Aucune carte détectée');
-    expect(component.reader).toBe(reader);
-    expect(component.readerIndicatorColor).toBe('success');
-    expect(component.readerIndicatorMessage).toContain('Vérifiez la lecture avec une carte');
-    expect(component.checkInState).toBe('inactive');
-    expect(fees.checkInByNfc).not.toHaveBeenCalled();
-  }));
 
   it('does not start pointage when the tablet reports an unavailable reader', fakeAsync(() => {
     const { component, bridge, fees, tablet } = setup();

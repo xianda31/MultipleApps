@@ -37,6 +37,7 @@ export function toNfcReaderStatus(session: ReaderSession): NfcReaderStatus {
     readerName: session.readerName ?? null,
     message: session.message ?? '',
     capturing: false,
+    batteryLevel: session.readerBattery ?? null,
     hardwareProbe: {
       state: ready ? 'Responsive' : 'Unresponsive',
       pcdPiccStatus: ready ? 1 : null,
@@ -75,7 +76,7 @@ export class TabletNfcBridgeService {
       .filter(item => isFreshReaderSession(item))
       .sort((left, right) => (right.readerUpdatedAt ?? 0) - (left.readerUpdatedAt ?? 0))[0];
     if (!session) {
-      throw new Error('Aucune tablette connectée : ouvrez ppBCSTO ou ppTPE, connectez-vous et vérifiez le lecteur ACR1555U.');
+      throw new Error('Aucune passerelle (ppBCSTO) active sur le réseau.');
     }
     return { ...toNfcReaderStatus(session), sessionId: session.id };
   }

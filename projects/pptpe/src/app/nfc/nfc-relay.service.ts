@@ -172,11 +172,12 @@ export class NfcRelayService {
       status: toReaderSessionStatus(state.status),
       message: state.message,
       readerName: state.terminal ?? null,
+      readerBattery: this.reader.battery().level,
     });
   }
 
   private async upsertSession(fields: {
-    status: ReaderSessionStatus; message: string; readerName?: string | null;
+    status: ReaderSessionStatus; message: string; readerName?: string | null; readerBattery?: number | null;
   }): Promise<void> {
     const id = this.sessionId;
     const client = this.client;

@@ -48,6 +48,20 @@ export type NfcIndicatorState = 'connected' | 'checking' | 'refused' | 'paused' 
       border-color: var(--bs-success, #198754);
       background: var(--bs-success, #198754);
     }
+    .state-paused {
+      border-color: var(--bs-warning, #ffc107);
+      background: var(--bs-warning, #ffc107);
+      color: #343a40;
+    }
+    .state-paused svg { opacity: 0.35; }
+    .state-paused::before {
+      content: '❚❚';
+      position: absolute;
+      top: 4px;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 2px;
+    }
   `],
 })
 export class NfcReaderIndicatorComponent {

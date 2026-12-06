@@ -43,6 +43,62 @@ const REFUSED_CHECK_IN_DURATION_MS = 5_000;
       overflow-y: auto;
       overscroll-behavior: contain;
     }
+    .nfc-chain {
+      display: inline-flex;
+      flex: none;
+      align-items: center;
+    }
+    .nfc-chain-node {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 30px;
+      height: 30px;
+      border: 1px solid #6c757d;
+      border-radius: 6px;
+      background: #6c757d;
+      color: #fff;
+      font-size: 17px;
+      line-height: 1;
+    }
+    .nfc-chain-node svg {
+      width: 18px;
+      height: 18px;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.8;
+      stroke-linecap: round;
+    }
+    .nfc-chain-node.is-ok {
+      border-color: var(--bs-success, #198754);
+      background: var(--bs-success, #198754);
+    }
+    .nfc-chain-link {
+      width: 14px;
+      height: 2px;
+      background: #6c757d;
+    }
+    .nfc-chain-link.is-ok {
+      background: var(--bs-success, #198754);
+    }
+    .nfc-chain-session {
+      position: relative;
+    }
+    .nfc-chain-session.is-cut {
+      background: transparent;
+      background-image: linear-gradient(to right, #6c757d 0 4px, transparent 4px 10px, #6c757d 10px 14px);
+    }
+    .nfc-chain-cross {
+      position: absolute;
+      inset: -8px -2px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--bs-danger, #dc3545);
+      font-size: 13px;
+      font-weight: 700;
+      line-height: 1;
+    }
   `],
 })
 export class FeesNfcControlComponent implements OnChanges, OnDestroy {
@@ -56,7 +112,6 @@ export class FeesNfcControlComponent implements OnChanges, OnDestroy {
   reader: NfcReaderStatus | null = null;
   panelOpen = false;
   checking = false;
-  testing = false;
   active = false;
   verdictUnconfirmed = false;
   starting = false;
@@ -109,7 +164,7 @@ export class FeesNfcControlComponent implements OnChanges, OnDestroy {
   /** En mode tablette, ouvre le flux des lectures et annonce la session à ppTPE (heartbeat). */
   private async openTabletSession(tournament: string, lease: NfcLease, abort: AbortController): Promise<void> {
     const sessionId = this.tabletSessionId;
-    if (!sessionId) throw new Error('Session de tablette absente.');
+    if (!sessionId) throw new Error('Session de badgeuse absente.');
     this.tablet.watch(sessionId, lease.token);
     this.tabletSessionOpen = true;
     await this.tablet.publishCollector(sessionId, lease.token, 'active', tournament);
@@ -117,7 +172,7 @@ export class FeesNfcControlComponent implements OnChanges, OnDestroy {
       this.collectorPublish = this.collectorPublish.then(() =>
         this.tablet.publishCollector(sessionId, lease.token, 'active', tournament)).catch(error => {
         console.error('[Pointage NFC] État non transmis à la tablette', error);
-        this.error = 'L’état du pointage ne peut plus être transmis à la tablette.';
+        this.error = 'L’état du pointage ne peut plus être transmis à la badgeuse.';
         if (this.session === abort) this.recovering = true;
         abort.abort('lock-lost');
       });
@@ -152,7 +207,7 @@ export class FeesNfcControlComponent implements OnChanges, OnDestroy {
     try { await this.closeTabletSession(); }
     catch (error) {
       console.error('[Pointage NFC] Arrêt de la tablette non confirmé', error);
-      if (!this.destroyed) this.error = 'Arrêt de la session tablette non confirmé.';
+      if (!this.destroyed) this.error = 'Arrêt de la session badgeuse non confirmé.';
     }
     try { await this.releaseLease(); }
     catch (error) {
@@ -172,7 +227,7 @@ export class FeesNfcControlComponent implements OnChanges, OnDestroy {
   }
 
   get sessionPending(): boolean { return !!this.session; }
-  get busy(): boolean { return this.checking || this.testing; }
+  get busy(): boolean { return this.checking; }
   private get gameKey(): string { return `${this.game?.season}:${this.game?.tournament?.id}`; }
 
   get unavailableReason(): string {
@@ -197,6 +252,45 @@ export class FeesNfcControlComponent implements OnChanges, OnDestroy {
       Error: 'Erreur lecteur',
     };
     return labels[this.reader.readerStatus];
+  }
+
+  get gatewayState(): 'ok' | 'unknown' {
+    if (this.checking || this.starting) return 'unknown';
+    return this.reader ? 'ok' : 'unknown';
+  }
+
+  get gatewayStatusLabel(): string {
+    if (this.checking || this.starting) return 'Vérification…';
+    return this.reader ? 'Appli Android joignable' : 'Appli Android non vérifiée';
+  }
+
+  get readerState(): 'ok' | 'ko' | 'unknown' {
+    const reader = this.reader;
+    if (!reader || this.checking || this.starting) return 'unknown';
+    if (reader.readerStatus === 'Disconnected' || reader.readerStatus === 'Error'
+      || reader.hardwareProbe?.state === 'Unresponsive') return 'ko';
+    if (reader.hardwareProbe?.state === 'Responsive'
+      && (reader.readerStatus === 'Ready' || reader.readerStatus === 'CardRead')) return 'ok';
+    return 'unknown';
+  }
+
+  get sessionLinkLabel(): string {
+    if (this.active) return 'Session de pointage active sur ce poste';
+    if (this.paused) return 'Pointage suspendu sur ce poste';
+    if (this.recovering) return 'Reconnexion de la session en cours';
+    return 'Pointage arrêté sur ce poste';
+  }
+
+  get stopButtonLabel(): string {
+    if (this.starting) return 'Annuler l’activation';
+    if (this.recovering && !this.sessionPending) return 'Arrêter les tentatives';
+    return 'Suspendre le pointage';
+  }
+
+  get stopButtonTooltip(): string {
+    if (this.starting) return 'Interrompt l’activation de la badgeuse en cours.';
+    if (this.recovering && !this.sessionPending) return 'Arrête les tentatives de reconnexion automatique à la badgeuse.';
+    return 'Arrête les lectures de badge sur ce poste et libère la badgeuse pour un autre poste. Le pointage manuel reste disponible.';
   }
 
   get readerIndicatorColor(): 'secondary' | 'warning' | 'danger' | 'success' {
@@ -242,7 +336,7 @@ export class FeesNfcControlComponent implements OnChanges, OnDestroy {
     }
     if (probe?.state === 'Unverified') return `${this.readerLabel}. ${probe.message}`;
     const error = this.error ? ` ${this.error}.` : '';
-    return `${this.readerLabel}.${error} Cliquez pour ouvrir le diagnostic et tester une lecture sans pointage.`;
+    return `${this.readerLabel}.${error} Cliquez pour ouvrir le diagnostic.`;
   }
 
   get checkInState(): 'inactive' | 'ready' | CheckInFeedback {
@@ -278,6 +372,7 @@ export class FeesNfcControlComponent implements OnChanges, OnDestroy {
 
   get compactIndicatorDescription(): string {
     if (this.checking || this.starting) return 'Vérification du lecteur NFC';
+    if (this.paused) return 'Pointage NFC suspendu sur ce poste';
     if (!this.reader) return this.error ? 'Lecteur NFC non trouvé / non connecté' : 'Lecteur NFC : état non vérifié';
     if (this.reader.readerStatus === 'Disconnected'
       || this.reader.hardwareProbe?.state === 'Unresponsive') return 'Lecteur NFC non trouvé / non connecté';
@@ -287,12 +382,12 @@ export class FeesNfcControlComponent implements OnChanges, OnDestroy {
     if (this.checkInState === 'refused') return 'Pointage NFC refusé';
     if (this.active) return 'Pointage NFC actif';
     if (this.recovering) return 'Lecteur NFC : reconnexion en cours';
-    if (this.paused) return 'Pointage NFC suspendu';
     if (this.reader.hardwareProbe?.state === 'Responsive') return 'Lecteur NFC connecté · pointage arrêté';
     return 'Lecteur NFC : état non vérifié';
   }
 
   get compactIndicatorState(): NfcIndicatorState {
+    if (this.paused) return 'paused';
     if (!this.recovering && !(this.error && this.readerErrorConfirmed)
       && this.reader?.hardwareProbe?.state === 'Responsive'
       && this.reader.readerStatus !== 'Disconnected' && this.reader.readerStatus !== 'Error') return 'connected';
@@ -358,7 +453,7 @@ export class FeesNfcControlComponent implements OnChanges, OnDestroy {
       this.reportError(error, abort);
       if (!abort.signal.aborted || abort.signal.reason === 'timeout') {
         const recover = this.sessionPending && !this.paused;
-        this.stopSession('Pointage NFC arrêté : la liaison avec la tablette n’est plus vérifiée.', false);
+        this.stopSession('Pointage NFC arrêté : la liaison avec la badgeuse est perdue.', false);
         if (recover) this.recovering = true;
       }
     } finally {
@@ -366,41 +461,6 @@ export class FeesNfcControlComponent implements OnChanges, OnDestroy {
       if (this.operation === abort) this.operation = undefined;
       this.startAutomaticallyIfRequested();
     }
-  }
-
-  async testRead(): Promise<void> {
-    if (this.busy || this.sessionPending) return;
-    const abort = new AbortController();
-    this.operation = abort;
-    this.testing = true;
-    this.error = '';
-    this.readerErrorConfirmed = false;
-    this.notice = 'Présentez une carte. Ce test ne pointe aucun joueur.';
-    try {
-      await this.timed(abort, 5000, signal => this.readStatus(signal));
-      const lease = await this.acquireLease('workspace', 'Test de lecture', abort);
-      if (abort.signal.aborted) return;
-      await this.openTabletSession('Test de lecture (sans pointage)', lease, abort);
-      const uid = await this.timed(abort, 35000, signal => this.acquireUid(signal));
-      if (!abort.signal.aborted) {
-        this.lastReading = { uid, message: 'Lecture test réussie : aucun pointage effectué.', accepted: false, at: new Date() };
-        this.notice = '';
-        await this.tablet.reportRead('Lecture test sur le PC : aucun pointage effectué.');
-      }
-    } catch (error) {
-      if (!abort.signal.aborted || abort.signal.reason === 'timeout') this.notice = '';
-      this.reportError(error, abort);
-    } finally {
-      await this.finishTabletSession();
-      this.testing = false;
-      if (this.operation === abort) this.operation = undefined;
-      this.startAutomaticallyIfRequested();
-    }
-  }
-
-  cancelTest(): void {
-    this.operation?.abort('cancelled');
-    this.notice = 'Lecture test annulée.';
   }
 
   async startSession(): Promise<void> {
@@ -624,12 +684,12 @@ export class FeesNfcControlComponent implements OnChanges, OnDestroy {
       return true;
     } catch (error) {
       console.error('[Pointage NFC] Verdict non transmis à la tablette', error);
-      this.error = 'Le verdict n’a pas pu être transmis à la tablette. Vérifiez le pointage avant de réessayer.';
+      this.error = 'Le verdict n’a pas pu être transmis à la badgeuse. Vérifiez le pointage avant de réessayer.';
       if (this.lastReading.accepted) {
         this.verdictUnconfirmed = true;
         this.toast.showWarning(
           'Pointage NFC',
-          'Le pointage a été enregistré mais le verdict n’a pas atteint la tablette. Vérifiez le tournoi ; si tous les joueurs sont pointés, validez les droits manuellement.',
+          'Le pointage a été enregistré mais le verdict n’a pas atteint la badgeuse. Vérifiez le tournoi ; si tous les joueurs sont pointés, validez les droits manuellement.',
           true,
         );
       }
@@ -677,7 +737,7 @@ export class FeesNfcControlComponent implements OnChanges, OnDestroy {
     console.error('[Pointage NFC]', error);
     this.readerErrorConfirmed = !(error instanceof NfcCaptureTimeoutError || abort.signal.reason === 'timeout');
     this.error = abort.signal.reason === 'timeout'
-      ? 'La tablette ppTPE ne répond pas dans le délai prévu. Vérifiez la connexion puis réessayez.'
+      ? 'La badgeuse ne répond pas dans le délai prévu. Vérifiez la connexion puis réessayez.'
       : error instanceof Error ? error.message : 'Opération NFC impossible.';
   }
 }
