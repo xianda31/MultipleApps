@@ -1,5 +1,6 @@
 <app-fees-check-in-confirmation [feedback]="manualCheckInConfirmation"></app-fees-check-in-confirmation>
-<div class="card shadow-lg mt-3 g-0 fees-collector-root" [class.compact-footer-visible]="compactFooterVisible || operationalMode === 'cashier'">
+<div class="card shadow-lg mt-3 g-0 fees-collector-root" [class.compact-footer-visible]="compactFooterVisible || operationalMode === 'cashier'"
+    [class.fees-collector-root--fill]="game && !cashierView && operationalMode !== 'cashier'">
     <div class="card-header fees-collector-header" [class.fees-collector-header--cashier]="cashierView">
         <!-- bandeau tournoi date, mode roy rené , alread_charges ? , add_team -->
 
@@ -226,7 +227,7 @@
         </div>
         </ng-template>
 
-        <div class="fee-receipt mt-2">
+        <div class="fee-receipt">
             Recette prévue : <strong>{{ stamps_collected() }} tampon(s)</strong>
             <span aria-hidden="true"> · </span>
             <strong>{{ euros_collected() }} €</strong>

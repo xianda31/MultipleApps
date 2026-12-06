@@ -4,7 +4,6 @@
 }
 
 .fees-collector-root {
-  --fee-player-card-width: 10rem;
   border: 1px solid #dfe6ef;
   border-radius: 0.75rem;
   overflow: clip;
@@ -308,6 +307,10 @@
   font-size: 0.82rem;
 }
 
+.fee-receipt {
+  margin-top: 0.5rem;
+}
+
 .fee-progress {
   display: inline-flex;
   align-items: center;
@@ -544,9 +547,49 @@
 
 /* Laptop/desktop paysage : autant de fiches que la largeur le permet. */
 @media (orientation: landscape) and (min-width: 992px) {
+  /* Plein écran : fiches, recette et boutons calés dans la hauteur de la fenêtre. */
+  .fees-collector-root--fill {
+    display: flex;
+    flex-direction: column;
+    height: calc(100dvh - var(--fee-collector-top, 0px) - 0.5rem);
+  }
+
+  .fees-collector-root--fill .fees-collector-body {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 0;
+    padding-bottom: 0.3rem;
+  }
+
+  .fees-collector-root--fill .fees-workspace {
+    flex: 1 1 auto;
+    align-items: stretch;
+    min-height: 0;
+  }
+
+  .fees-collector-root--fill .fees-gamers-scroll {
+    overflow-y: auto; /* sécurité si l'estimation de hauteur déborde légèrement */
+  }
+
+  .fees-collector-root--fill .fee-receipt {
+    margin-top: auto;
+    padding-top: 0.2rem;
+  }
+
+  .fees-collector-root--fill .fees-collector-footer {
+    padding-top: 0.3rem;
+    padding-bottom: 0.3rem;
+  }
+
   .fees-gamers-grid {
+    --fee-player-padding: calc(0.65rem - 0.35rem * var(--fee-player-density, 1));
+    --fee-player-gap: calc(0.55rem - 0.25rem * var(--fee-player-density, 1));
+    --fee-player-avatar-size: calc(3.4rem - 1.2rem * var(--fee-player-density, 1));
+    --fee-player-name-size: calc(1.08rem - 0.26rem * var(--fee-player-density, 1));
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(var(--fee-player-card-width), 1fr));
+    /* Nombre pair de colonnes, calculé par le composant, pour garder les paires alignées. */
+    grid-template-columns: repeat(var(--fee-player-cols, 4), minmax(0, 1fr));
     gap: 0.35rem;
     margin: 0;
   }
@@ -559,21 +602,21 @@
   }
 
   .fee-player-card {
-    padding: 0.3rem;
+    padding: var(--fee-player-padding, 0.3rem);
   }
 
   .fee-player-main {
-    gap: 0.3rem;
+    gap: var(--fee-player-gap, 0.3rem);
   }
 
   .fee-avatar {
-    flex-basis: 2.2rem;
-    width: 2.2rem;
-    height: 2.2rem;
+    flex-basis: var(--fee-player-avatar-size, 2.2rem);
+    width: var(--fee-player-avatar-size, 2.2rem);
+    height: var(--fee-player-avatar-size, 2.2rem);
   }
 
   .fee-player-name {
-    font-size: 0.82rem;
+    font-size: var(--fee-player-name-size, 0.82rem);
   }
 
   .fee-player-credit {

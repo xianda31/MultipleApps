@@ -15,7 +15,7 @@ import { ToastService } from '../../../common/services/toast.service';
 import { ProductService } from '../../../common/services/product.service';
 import { BreakingNewsService } from '../../breaking-news/breaking-news.service';
 import { FEE_RATE, Game, Gamer, Game_status } from '../fees.interface';
-import { FeesCollectorComponent } from './fees-collector.component';
+import { FeesCollectorComponent, computePlayerGridLayout } from './fees-collector.component';
 import { FeesCollectorService } from './fees-collector.service';
 import { FFB_proxyService } from '../../../common/ffb/services/ffb.service';
 import { ClubMember } from '../../../common/ffb/interface/club-member.interface';
@@ -62,6 +62,48 @@ class CashierConflictStub {
 }
 
 describe('FeesCollectorComponent player cards', () => {
+  it('counts rendered slots, preserving placeholders until the list is compacted', () => {
+    const component = Object.create(FeesCollectorComponent.prototype) as FeesCollectorComponent;
+    const gamers = Array.from({ length: 54 }, (_, index) => ({
+      license: String(index), validated: false,
+    } as Gamer));
+    Object.assign(component, {
+      game: { gamers }, hideValidated: false, compactValidated: false,
+      visibleGamerLicenses: new Set(gamers.map(gamer => gamer.license)),
+    });
+    expect(component.visiblePlayerSlotCount).toBe(54);
+    component.hideValidated = true;
+    gamers.slice(16).forEach(gamer => gamer.validated = true);
+    expect(component.visiblePlayerSlotCount).toBe(54);
+    component.compactValidated = true;
+    expect(component.visiblePlayerSlotCount).toBe(16);
+    component.game.gamers = [];
+    expect(component.visiblePlayerSlotCount).toBe(0);
+  });
+
+  it('lays out an even column count that fills the visible height when possible', () => {
+    const rem = 16;
+    const small = computePlayerGridLayout(16, 1264, 640, rem);
+    const medium = computePlayerGridLayout(36, 1264, 640, rem);
+    const huge = computePlayerGridLayout(54, 1264, 640, rem);
+    expect(small.cols).toBeLessThan(medium.cols);
+    expect(small.density).toBeLessThan(medium.density);
+    expect(huge.cols).toBe(medium.cols);
+    expect(huge.density).toBeGreaterThanOrEqual(medium.density);
+    for (const slots of [2, 8, 18, 30, 52, 80]) {
+      const layout = computePlayerGridLayout(slots, 1264, 640, rem);
+      expect(layout.cols % 2).toBe(0);
+      expect(layout.density).toBeGreaterThanOrEqual(0);
+      expect(layout.density).toBeLessThanOrEqual(1);
+    }
+    const short = computePlayerGridLayout(16, 1264, 320, rem);
+    expect(short.cols).toBeGreaterThan(small.cols);
+    // Viewport très large (ex. zoom 75 % sur écran 1920) : grandes fiches sur 6 colonnes.
+    expect(computePlayerGridLayout(12, 2560, 1100, rem)).toEqual({ cols: 6, density: 0 });
+    expect(computePlayerGridLayout(0, 1264, 640, rem).cols % 2).toBe(0);
+    expect(computePlayerGridLayout(16, 3200, 640, rem).cols % 2).toBe(0);
+  });
+
   it('looks up guest clubs by license, falls back to the name and retries failures', async () => {
     const component = Object.create(FeesCollectorComponent.prototype) as FeesCollectorComponent;
     const search = jasmine.createSpy('searchPlayersSuchAs');
@@ -485,6 +527,46 @@ describe('FeesCollectorComponent player cards', () => {
       fixture.detectChanges();
       expect(document.body.querySelector('.tooltip-inner')?.textContent).toContain(tooltip);
       filterLabel.dispatchEvent(new Event('mouseleave'));
+      fixture.detectChanges();
+    }
+    if (matchMedia('(orientation: landscape) and (min-width: 992px)').matches) {
+      const originalGamers = game.gamers;
+      fixture.nativeElement.style.width = '1280px';
+      const widths: number[] = [];
+      const fontSizes: number[] = [];
+      for (const count of [16, 36, 54]) {
+        game.gamers = Array.from({ length: count }, (_, index) => ({
+          ...gamer, index, license: String(index),
+        }));
+        fixture.detectChanges();
+        const grid = fixture.nativeElement.querySelector('.fees-gamers-grid') as HTMLElement;
+        const card = grid.querySelector<HTMLElement>('.fee-player-card')!;
+        expect(getComputedStyle(grid).gridTemplateColumns.split(' ').length % 2).toBe(0);
+        expect(grid.scrollWidth).toBeLessThanOrEqual(grid.clientWidth);
+        widths.push(card.getBoundingClientRect().width);
+        fontSizes.push(parseFloat(getComputedStyle(card.querySelector('.fee-player-name')!).fontSize));
+      }
+      expect(widths[0]).toBeGreaterThanOrEqual(widths[1]);
+      expect(widths[1]).toBeGreaterThanOrEqual(widths[2]);
+      expect(widths[0]).toBeGreaterThan(widths[2]);
+      expect(fontSizes[0]).toBeGreaterThanOrEqual(fontSizes[1]);
+      expect(fontSizes[1]).toBeGreaterThanOrEqual(fontSizes[2]);
+      expect(fontSizes[0]).toBeGreaterThan(fontSizes[2]);
+      const rootEl = fixture.nativeElement.querySelector('.fees-collector-root') as HTMLElement;
+      expect(rootEl.classList.contains('fees-collector-root--fill')).toBeTrue();
+      expect(Math.abs(rootEl.getBoundingClientRect().bottom - window.innerHeight)).toBeLessThan(24);
+      const receiptEl = fixture.nativeElement.querySelector('.fee-receipt') as HTMLElement;
+      const footerEl = fixture.nativeElement.querySelector('.fees-collector-footer') as HTMLElement;
+      expect(footerEl.getBoundingClientRect().top - receiptEl.getBoundingClientRect().bottom).toBeLessThan(16);
+      expect(footerEl.getBoundingClientRect().bottom).toBeLessThanOrEqual(rootEl.getBoundingClientRect().bottom + 1);
+      fixture.componentInstance.setValidatedFilter(true, true);
+      game.gamers.slice(16).forEach(player => player.validated = true);
+      fixture.detectChanges();
+      const enlargedCard = fixture.nativeElement.querySelector('.fees-gamers-grid .fee-player-card') as HTMLElement;
+      expect(enlargedCard.getBoundingClientRect().width).toBeGreaterThan(widths[2]);
+      game.gamers = originalGamers;
+      fixture.componentInstance.setValidatedFilter(false);
+      fixture.nativeElement.style.width = '';
       fixture.detectChanges();
     }
     const initialCards: HTMLElement[] = Array.from(fixture.nativeElement.querySelectorAll('.fee-player-card'));

@@ -1,4 +1,4 @@
-import { AfterViewInit, Component, ElementRef, EventEmitter, HostListener, Input, NgZone, OnDestroy, Output, ViewChild } from '@angular/core';
+import { AfterViewChecked, AfterViewInit, Component, ElementRef, EventEmitter, HostListener, inject, Input, NgZone, OnDestroy, Output, ViewChild } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { ReactiveFormsModule, FormsModule } from '@angular/forms';
 import { TournamentService } from '../../../common/services/tournament.service';
@@ -45,6 +45,39 @@ type OperationalMode = 'classic' | 'cashier';
 type OperationalSession = { tournamentId: string; mode: OperationalMode; remoteCashier?: boolean };
 const COLLECTOR_SESSION_KEY = 'fees-collector.operational-session';
 
+export interface PlayerGridLayout {
+  cols: number;
+  density: number;
+}
+
+/**
+ * Choisit un nombre pair de colonnes (paires alignées) remplissant au mieux la
+ * zone visible : le moins de colonnes possible — donc les fiches les plus
+ * grandes — sans dépasser la hauteur disponible, sinon la grille la plus dense
+ * pour limiter le défilement. La densité (0 = fiche la plus grande,
+ * 1 = la plus compacte) pilote les tailles de police, avatar et marges en CSS.
+ */
+export function computePlayerGridLayout(slots: number, width: number, height: number, rem: number): PlayerGridLayout {
+  const gap = 0.35 * rem;
+  const minTrack = 9 * rem;
+  const maxTrack = 24 * rem; // saturation de densité : fiche « pleine taille »
+  const maxWidth = 28 * rem; // largeur maximale d'une colonne (très grands viewports)
+  const density = (track: number): number => Math.min(1, Math.max(0, (maxTrack - track) / (maxTrack - minTrack)));
+  // Hauteur estimée d'une fiche selon sa densité, pour décider si tout tient à l'écran.
+  const cardHeight = (track: number): number => (9 - 2.5 * density(track)) * rem;
+  if (slots <= 0 || width <= 0) return { cols: 4, density: 1 };
+  let densest: PlayerGridLayout | null = null;
+  for (let cols = 2; cols <= 100; cols += 2) {
+    const track = (width - gap * (cols - 1)) / cols;
+    if (track < minTrack) break;
+    if (track > maxWidth) continue;
+    densest = { cols, density: density(track) };
+    const rows = Math.ceil(slots / cols);
+    if (rows * cardHeight(track) + gap * (rows - 1) <= height) return densest;
+  }
+  return densest ?? { cols: 2, density: 0 };
+}
+
 
 @Component({
   selector: 'app-fees-collector',
@@ -55,7 +88,7 @@ const COLLECTOR_SESSION_KEY = 'fees-collector.operational-session';
   styleUrl: './fees-collector.component.scss'
 })
 
-export class FeesCollectorComponent implements OnDestroy, AfterViewInit {
+export class FeesCollectorComponent implements OnDestroy, AfterViewInit, AfterViewChecked {
   @Input() cashierView = false;
   @Output() cashierPanelClosed = new EventEmitter<void>();
   GAME_STATUS = Game_status;
@@ -133,6 +166,8 @@ export class FeesCollectorComponent implements OnDestroy, AfterViewInit {
   banks: Bank[] = [];
   readonly paymentModes = PaymentMode;
   @ViewChild('feesGamersScroll') feesGamersScroll?: ElementRef<HTMLDivElement>;
+  private readonly hostRef = inject<ElementRef<HTMLElement>>(ElementRef);
+  private playerGridLayoutCache?: PlayerGridLayout & { key: string };
   @ViewChild(FeesNfcControlComponent) nfcControl?: FeesNfcControlComponent;
   get cashierCashPending(): boolean {
     return this.operationalMode === 'cashier' && this.pendingCheckIns.size > 0;
@@ -680,6 +715,47 @@ export class FeesCollectorComponent implements OnDestroy, AfterViewInit {
   shouldShowGamer(gamer: Gamer): boolean {
     return !this.hideValidated || !gamer.validated
       || (!this.compactValidated && this.visibleGamerLicenses.has(gamer.license));
+  }
+
+  get visiblePlayerSlotCount(): number {
+    return this.game?.gamers.filter(gamer => this.shouldShowGamer(gamer)).length ?? 0;
+  }
+
+  ngAfterViewChecked(): void {
+    this.applyPlayerGridLayout();
+  }
+
+  // Dimensionne la grille hors binding Angular : mesurer le DOM pendant la
+  // détection de changements déclencherait des erreurs NG0100.
+  private applyPlayerGridLayout(): void {
+    const host = this.hostRef.nativeElement;
+    const root = host.querySelector<HTMLElement>('.fees-collector-root');
+    // Position du haut de la carte dans la page, pour caler sa hauteur sur la fenêtre.
+    root?.style.setProperty('--fee-collector-top',
+      `${Math.max(0, Math.round(root.getBoundingClientRect().top + window.scrollY))}px`);
+    const grid = host.querySelector<HTMLElement>('.fees-gamers-grid');
+    const scroll = this.feesGamersScroll?.nativeElement;
+    if (!grid || !scroll) {
+      this.playerGridLayoutCache = undefined;
+      return;
+    }
+    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+    const width = scroll.clientWidth;
+    // Hauteur disponible : fenêtre moins le haut de la grille et la place réelle
+    // de la recette et du pied de page (plus stable que la hauteur flex du cadre).
+    const reserved = ['.fee-receipt', '.fees-collector-footer']
+      .reduce((total, selector) => total + (host.querySelector(selector)?.getBoundingClientRect().height ?? 0), rem);
+    const height = Math.max(12 * rem, window.innerHeight - scroll.getBoundingClientRect().top - reserved);
+    const key = `${this.visiblePlayerSlotCount}|${width}|${height}`;
+    if (this.playerGridLayoutCache?.key === key) return;
+    this.playerGridLayoutCache = { key, ...computePlayerGridLayout(this.visiblePlayerSlotCount, width, height, rem) };
+    grid.style.setProperty('--fee-player-cols', String(this.playerGridLayoutCache.cols));
+    grid.style.setProperty('--fee-player-density', String(this.playerGridLayoutCache.density));
+  }
+
+  @HostListener('window:resize')
+  onWindowResize(): void {
+    this.playerGridLayoutCache = undefined;
   }
 
   async collectCash(gamer: Gamer): Promise<void> {
