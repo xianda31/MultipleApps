@@ -257,6 +257,24 @@
   right: 0.75rem;
 }
 
+/* Mobile portrait : blocs Opérateur et Affichage côte à côte, sans libellés. */
+@media (orientation: portrait) and (max-width: 767.98px) {
+  .fee-operator-controls .fee-block-label,
+  .fee-display-controls .fee-block-label,
+  .fee-display-controls .text-muted {
+    display: none;
+  }
+
+  .fee-display-controls {
+    padding: 0.25rem 0.35rem !important;
+    gap: 0.35rem !important;
+  }
+
+  .fee-operator-controls {
+    gap: 0.35rem !important;
+  }
+}
+
 .fee-operational-mode {
   display: inline-flex;
   align-items: center;

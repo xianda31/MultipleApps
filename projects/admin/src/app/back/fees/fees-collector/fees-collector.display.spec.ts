@@ -478,6 +478,9 @@ describe('FeesCollectorComponent player cards', () => {
     const fixture = TestBed.createComponent(FeesCollectorComponent);
     fixture.detectChanges();
     await fixture.whenStable();
+    // Le scénario vérifie la bascule depuis l'état « caisse déportée » ; le défaut (caisse locale)
+    // est couvert par fees-collector.restore.spec.ts.
+    fixture.componentInstance.remoteCashier = true;
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('app-fees-nfc-control')).toBeNull();
     expect(fixture.nativeElement.querySelector('#operationalMode-nfc')).toBeNull();
@@ -1658,13 +1661,13 @@ describe('FeesCollectorComponent player cards', () => {
     expect(nfc.stopForModeChange).not.toHaveBeenCalled();
   });
 
-  it('closes the pointer view without deleting the resumable tournament', async () => {
+  it('closes the pointer view, proposing resume only when check-ins exist', async () => {
     const component = Object.create(FeesCollectorComponent.prototype) as FeesCollectorComponent;
     const clearTournament = jasmine.createSpy();
     Object.assign(component, {
       operationalMode: 'classic', nfcCheckInEnabled: false,
       selected_tournament: { id: 987, status: Game_status.RECOVERED },
-      game: { gamers: [] }, quickSaleSaving: false, quickSalePaidEntryId: 'paid-entry',
+      game: { gamers: [{ validated: true }] }, quickSaleSaving: false, quickSalePaidEntryId: 'paid-entry',
       pendingCheckIns: new Set<string>(), toastService: jasmine.createSpyObj('ToastService', ['showWarning']),
       feesCollectorService: { clear_tournament: clearTournament },
     });
@@ -1677,6 +1680,13 @@ describe('FeesCollectorComponent player cards', () => {
     expect(clearTournament).toHaveBeenCalledTimes(1);
     expect(component.selected_tournament).toBeNull();
     expect(component.resumeTournament).toBe(tournament);
+    Object.assign(component, {
+      selected_tournament: { id: 988, status: Game_status.RECOVERED },
+      game: { gamers: [{ validated: false }, { validated: false }] },
+    });
+    await component.closePointerTournament();
+    expect(clearTournament).toHaveBeenCalledTimes(2);
+    expect(component.resumeTournament).toBeNull();
   });
 
 });

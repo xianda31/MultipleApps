@@ -156,7 +156,7 @@ export class FeesCollectorComponent implements OnDestroy, AfterViewInit, AfterVi
   nfcCheckInEnabled = false;
   stationRoleReady = false;
   operationalMode: OperationalMode = 'classic';
-  remoteCashier = true;
+  remoteCashier = false;
   showAllTournaments = false;
   tournamentsLoading = true;
   tournamentsLoadFailed = false;
@@ -284,7 +284,7 @@ export class FeesCollectorComponent implements OnDestroy, AfterViewInit, AfterVi
         this.tournamentsLoading = false;
         const previous = this.readOperationalSession();
         this.resumeTournament = !this.selected_tournament && previous
-          ? withStatus.find(t => String(t.id) === previous.tournamentId && t.status !== Game_status.COMPLETED) ?? null
+          ? withStatus.find(t => String(t.id) === previous.tournamentId && t.status === Game_status.RECOVERED) ?? null
           : null;
       },
       error: (err) => {
@@ -431,8 +431,9 @@ export class FeesCollectorComponent implements OnDestroy, AfterViewInit, AfterVi
     this.operationalMode = this.cashierView ? 'cashier' : 'classic';
     this.stationRoleReady = true;
     const previous = this.readOperationalSession();
+    // Par défaut, le poste de pointage tient la caisse ; un choix explicite de caisse déportée est restauré.
     this.remoteCashier = !this.cashierView && previous?.tournamentId === String(tournament.id)
-      ? previous.remoteCashier === true : true;
+      ? previous.remoteCashier === true : false;
     this.recoveryDecisionPending = true;
     this.selected_tournament = tournament;
     try {
@@ -674,7 +675,10 @@ export class FeesCollectorComponent implements OnDestroy, AfterViewInit, AfterVi
 
   async closePointerTournament(): Promise<void> {
     if (!await this.canLeave()) return;
-    this.clear_session(this.selected_tournament?.status !== Game_status.COMPLETED);
+    // Ne propose « Reprendre » que si un pointage est réellement en cours.
+    const checkInsInProgress = this.selected_tournament?.status !== Game_status.COMPLETED
+      && !!this.game?.gamers?.some(gamer => gamer.validated);
+    this.clear_session(checkInsInProgress);
   }
 
   closeCashierPanel(): void {

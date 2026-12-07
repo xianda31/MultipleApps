@@ -76,7 +76,7 @@ describe('FeesCollectorComponent restored tournament', () => {
     expect(modal.componentInstance).toEqual(jasmine.objectContaining({ title: 'Encaissement tournoi', confirmLabel: 'Ouvrir' }));
   });
 
-  it('defaults to a remote cashier for a new tournament and restores an explicit local choice', async () => {
+  it('defaults to a local cashier for a new tournament and restores an explicit remote choice', async () => {
     const key = 'fees-collector.operational-session';
     const previous = sessionStorage.getItem(key);
     const tournament = { id: 338130, date: '2026-11-11', title: 'Tournoi', entryCount: 0, status: Game_status.INITIAL };
@@ -92,12 +92,12 @@ describe('FeesCollectorComponent restored tournament', () => {
       sessionStorage.removeItem(key);
       const first = createComponent();
       await first.set_tournament(tournament);
-      expect(first.remoteCashier).toBeTrue();
+      expect(first.remoteCashier).toBeFalse();
       first.pendingCheckIns = new Set<string>();
-      first.setRemoteCashier(false);
+      first.setRemoteCashier(true);
       const resumed = createComponent();
       await resumed.set_tournament(tournament);
-      expect(resumed.remoteCashier).toBeFalse();
+      expect(resumed.remoteCashier).toBeTrue();
     } finally {
       if (previous === null) sessionStorage.removeItem(key);
       else sessionStorage.setItem(key, previous);
