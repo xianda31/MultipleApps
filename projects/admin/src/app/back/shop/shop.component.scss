@@ -82,6 +82,7 @@
     height: 100dvh;              /* fill viewport */
     padding: 1rem 0.75rem 0;
     overflow: hidden;            /* no double scroll */
+    container: shop-layout / inline-size; /* la largeur utile dépend de l'encart tournoi */
     background:
         radial-gradient(circle at 12% 0%, rgba(27, 107, 122, 0.07), transparent 32rem),
         #f4f6f8;
@@ -220,6 +221,42 @@
     gap: 0.85rem;
     grid-template-columns: max-content minmax(22rem, 1fr) minmax(27rem, 0.95fr);
     grid-template-rows: 1fr;
+}
+
+/* Largeur intermédiaire (ex. fenêtre à demi-écran, encart tournoi ouvert) :
+   catalogue compacté puis panier replié sous les produits, sans débordement. */
+@container shop-layout (max-width: 64rem) {
+    .shop-panels {
+        grid-template-columns: 10.5rem minmax(0, 1fr) minmax(0, 0.95fr);
+        gap: 0.5rem;
+    }
+
+    .shop-panel-types .shop-type-button {
+        width: 100%;
+        min-width: 0;
+    }
+
+    .shop-panel-products,
+    .shop-panel-cart {
+        min-width: 0;
+    }
+}
+
+@container shop-layout (max-width: 46rem) {
+    .shop-panels {
+        grid-template-columns: 10.5rem minmax(0, 1fr);
+        grid-template-rows: minmax(0, 1.1fr) minmax(0, 1fr);
+    }
+
+    .shop-panel-types {
+        grid-row: 1 / span 2;
+    }
+
+    .shop-panel-cart {
+        grid-column: 2;
+        border-left: 0;
+        border-top: 1px solid #dce3e8;
+    }
 }
 
 .shop-panel-types {
@@ -1125,8 +1162,10 @@
 }
 
 .shop-tournament {
-    flex: 0 0 min(24rem, 32%);
+    display: block;
+    width: 100%;
     min-width: 0;
+    margin-bottom: 0.6rem;
 }
 
 .shop-and-tournament > .container-lg {
@@ -1137,9 +1176,5 @@
 @media (max-width: 900px) {
     .shop-and-tournament {
         flex-direction: column;
-    }
-
-    .shop-tournament {
-        width: 100%;
     }
 }

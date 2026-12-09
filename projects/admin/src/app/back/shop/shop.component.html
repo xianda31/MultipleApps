@@ -1,7 +1,4 @@
 <div class="shop-and-tournament">
-  <app-fees-collector *ngIf="!onlineMode && !embedded && tournamentPanelVisible" [cashierView]="true"
-    (cashierPanelClosed)="tournamentPanelVisible = false"
-    class="shop-tournament"></app-fees-collector>
 <div class="container-lg" [class.shop-embedded]="embedded"
   [class.shop-container-with-opener]="!onlineMode && !embedded && !tournamentPanelVisible">
   <button *ngIf="!onlineMode && !embedded && !tournamentPanelVisible" type="button"
@@ -113,7 +110,7 @@
     }
 
     <!-- Main content: 2-panel layout -->
-    <div class="shop-panels" [class.cart-hidden]="!buyer && !onlineMode">
+    <div class="shop-panels" [class.cart-hidden]="!buyer && !onlineMode && !tournamentPanelVisible">
 
       <!-- Panel: Product types -->
       <aside class="shop-panel-types" aria-label="Types de produits">
@@ -181,6 +178,9 @@
 
       <!-- Panel: Buyer + Cart (fixed panel — never scrolls away) -->
       <div class="shop-panel-cart" [class.mobile-hidden]="mobileView !== 'cart'">
+        <app-fees-collector *ngIf="!onlineMode && !embedded && tournamentPanelVisible" [cashierView]="true"
+          (cashierPanelClosed)="tournamentPanelVisible = false"
+          class="shop-tournament"></app-fees-collector>
         <div *ngIf="buyer || onlineMode">
           <app-cart [message]="message" [onlineMode]="onlineMode" [canEditPrice]="canEditPrice" [members]="members"
             [onlinePaymentActive]="onlinePaymentActive" [tpePaymentActive]="tpePaymentActive"
