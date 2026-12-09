@@ -1,0 +1,85 @@
+<div ngbDropdown class="d-inline-flex flex-wrap align-items-center gap-2" container="body"
+  placement="bottom-end" autoClose="outside" (openChange)="panelOpened($event); indicatorTip.close()">
+  <button type="button" class="nfc-indicator nfc-reader-indicator" ngbDropdownToggle
+    [attr.aria-label]="'Commandes de la badgeuse NFC : ' + compactIndicatorDescription"
+    container="body" placement="bottom" [disableTooltip]="panelOpen"
+    #indicatorTip="ngbTooltip" [ngbTooltip]="nfcTooltip">
+    <app-nfc-reader-indicator [state]="compactIndicatorState" [showTitle]="false" aria-hidden="true"
+      [description]="compactIndicatorDescription"></app-nfc-reader-indicator>
+    <span class="visually-hidden" role="status">{{ compactIndicatorDescription }}</span>
+  </button>
+  <ng-template #nfcTooltip>{{ compactIndicatorDescription }}</ng-template>
+  <div ngbDropdownMenu class="nfc-panel p-3">
+    <section aria-label="Contrôle de la badgeuse NFC">
+      <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
+        <h6 class="mb-0">Badgeuse NFC</h6>
+        <span class="nfc-chain" role="img"
+          [attr.aria-label]="sessionLinkLabel + '. ' + gatewayStatusLabel + '. ' + readerLabel + (reader?.readerName ? ' — ' + reader?.readerName : '')">
+          <span class="nfc-chain-link nfc-chain-session" [class.is-ok]="active" [class.is-cut]="paused"
+            [ngbTooltip]="sessionLinkLabel" container="body" placement="bottom">
+            <span *ngIf="paused" class="nfc-chain-cross" aria-hidden="true">✕</span>
+          </span>
+          <span class="nfc-chain-node" [class.is-ok]="gatewayState === 'ok'"
+            ngbTooltip="Appli Android de badge" container="body" placement="bottom">
+            <i class="bi bi-android2" aria-hidden="true"></i>
+          </span>
+          <span class="nfc-chain-link" [class.is-ok]="gatewayState === 'ok' && readerState === 'ok'" aria-hidden="true"></span>
+          <span class="nfc-chain-node" [class.is-ok]="readerState === 'ok'"
+            [ngbTooltip]="readerState === 'unknown' ? 'Lecteur NFC : état inconnu' : 'Lecteur NFC' + (reader?.readerName ? ' — ' + reader?.readerName : '')"
+            container="body" placement="bottom">
+            <svg *ngIf="readerState !== 'unknown'" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <path d="M5 10c1.2 1.1 1.2 2.9 0 4M8 7c3.5 2.8 3.5 7.2 0 10M11 4c5.8 4.4 5.8 11.6 0 16"></path>
+            </svg>
+            <span *ngIf="readerState === 'unknown'" aria-hidden="true">?</span>
+          </span>
+        </span>
+        <button type="button" class="btn btn-sm btn-outline-secondary" [disabled]="busy || starting"
+          (click)="refreshStatus()" aria-label="Actualiser l’état"
+          ngbTooltip="Actualiser l’état" container="body" placement="bottom">
+          <i class="bi bi-arrow-clockwise" aria-hidden="true"></i>
+        </button>
+      </div>
+      <div *ngIf="paused" class="alert alert-secondary small p-2 mb-2" role="status">
+        Pointage suspendu sur ce poste : la badgeuse est disponible pour un autre poste.
+      </div>
+      <div *ngIf="!paused && (reader || checking || starting)" class="alert small p-2 mb-2" role="status"
+        [class.alert-info]="readerState !== 'ko'" [class.alert-warning]="readerState === 'ko'">
+        <div>
+          {{ gatewayStatusLabel }}
+          <ng-container *ngIf="reader"> · {{ readerLabel }}<span *ngIf="reader.readerName"> — {{ reader.readerName }}</span><span
+              *ngIf="reader.hardwareProbe as probe"> · vérifié à {{ probe.checkedAt | date:'HH:mm:ss' }}</span><span
+              *ngIf="reader.batteryLevel != null" [class.text-danger]="reader.batteryLevel <= 20"
+              [class.fw-semibold]="reader.batteryLevel <= 20"> · batterie {{ reader.batteryLevel }} %</span></ng-container>
+        </div>
+        <div *ngIf="reader?.hardwareProbe?.state !== 'Responsive' && reader?.hardwareProbe?.message" class="fw-semibold">
+          {{ reader?.hardwareProbe?.message }}
+        </div>
+        <div *ngIf="readerState === 'ko'" class="mt-1">
+          Lecteur éteint ? Maintenez le bouton POWER (à droite) ≈ 3 s ; un appui bref le réveille.
+        </div>
+      </div>
+      <div *ngIf="error && readerState !== 'ko'" class="alert alert-warning small p-2" role="alert">{{ error }}</div>
+      <p *ngIf="notice && !paused" class="small" role="status">{{ notice }}</p>
+      <div *ngIf="lastReading" class="border rounded p-2 small mb-2" aria-live="polite">
+        <div>{{ lastReading.at | date:'HH:mm:ss' }} — {{ lastReading.uid }}</div>
+        <div [class.text-success]="lastReading.accepted">{{ lastReading.message }}</div>
+      </div>
+      <p *ngIf="unavailableReason" class="small text-muted mb-2">{{ unavailableReason }}</p>
+      <p *ngIf="recovering && !sessionPending" class="small text-muted mb-2" role="status">
+        Reconnexion automatique en cours : le pointage reprendra dès que la badgeuse répondra.
+      </p>
+      <button *ngIf="!sessionPending && !recovering" type="button" class="btn btn-sm btn-primary"
+        [disabled]="busy || !!unavailableReason" (click)="startSession()"
+        ngbTooltip="Prend la badgeuse pour ce tournoi : chaque carte présentée pointe son joueur."
+        container="body" placement="top">
+        {{ paused ? 'Reprendre le pointage' : 'Activer le pointage' }}
+      </button>
+      <button *ngIf="sessionPending || recovering" type="button" class="btn btn-sm btn-outline-danger"
+        (click)="stopSession()" [ngbTooltip]="stopButtonTooltip" container="body" placement="top">
+        {{ stopButtonLabel }}
+      </button>
+    </section>
+  </div>
+</div>
+<app-fees-check-in-confirmation [feedback]="highlightedPlayer"
+  [refused]="checkInState === 'refused'"></app-fees-check-in-confirmation>

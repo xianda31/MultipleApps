@@ -4,7 +4,7 @@ import { ShopComponent } from './shop/shop.component';
 import { FeesCollectorComponent } from './fees/fees-collector/fees-collector.component';
 import { BooksOverviewComponent } from './books/books-overview/books-overview.component';
 import { BooksEditorComponent } from './books/books-edit/books-editor.component';
-import { CashBoxStatusComponent } from './books/cash-box-status/cash-box-status.component';
+import { CashAndChequesComponent } from './books/cash-and-cheques/cash-and-cheques.component';
 import { BankReconciliationComponent } from './bank-reconciliation/bank-reconciliation.component';
 import { BalanceComponent } from './balance/balance.component';
 import { ImportExcelComponent } from './books/import-excel/import-excel.component';
@@ -45,7 +45,6 @@ import { SondageEditorComponent } from './sondage/sondage-editor/sondage-editor.
 import { SondageResultatsComponent } from './sondage/sondage-resultats/sondage-resultats.component';
 import { BilletterieComponent } from './collecte/collecte-vente.component';
 import { ImageToolsComponent } from './image-tools/image-tools.component';
-import { ChequeExplorerComponent } from './books/cheque-explorer/cheque-explorer.component';
 import { devOnlyGuard } from '../dev-only.guard';
 import { WebPushAdminComponent } from './web-push/web-push-admin.component';
 
@@ -83,20 +82,23 @@ export const routes: Routes = [
     children: secureBackRoutes([
 
       { path: BACK_ROUTE_PATHS.Shop + '/:member_id', component: ShopComponent, canActivate: [AuthGuard] },
-      { path: BACK_ROUTE_PATHS.Shop, component: ShopComponent, data: { onlineMode: false }, canActivate: [AuthGuard] },
-      { path: BACK_ROUTE_PATHS.FeesCollector, component: FeesCollectorComponent, canActivate: [AuthGuard] },
+      { path: BACK_ROUTE_PATHS.Shop, component: ShopComponent, data: { onlineMode: false }, canActivate: [AuthGuard],
+        canDeactivate: [(component: ShopComponent) => component.canLeave()] },
+      { path: BACK_ROUTE_PATHS.FeesCollector, component: FeesCollectorComponent, canActivate: [AuthGuard],
+        canDeactivate: [(component: FeesCollectorComponent) => component.canLeave()] },
       { path: BACK_ROUTE_PATHS.Products, component: ProductsComponent, canActivate: [AuthGuard] },
       { path: BACK_ROUTE_PATHS.Billetterie, component: BilletterieComponent, canActivate: [AuthGuard] },
       { path: 'caisse/collecte', component: BilletterieComponent, canActivate: [AuthGuard] },
 
 
       { path: BACK_ROUTE_PATHS.MembersDatabase, component: MembersComponent, canActivate: [AuthGuard] },
+      { path: BACK_ROUTE_PATHS.Nfc, loadComponent: () => import('./nfc/nfc-workspace.component').then(module => module.NfcWorkspaceComponent) },
       { path: BACK_ROUTE_PATHS.GameCardsEditor, component: GameCardsEditorComponent, canActivate: [AuthGuard] },
       { path: BACK_ROUTE_PATHS.MemberSales, component: MemberSalesComponent, canActivate: [AuthGuard] },
 
 
-      { path: BACK_ROUTE_PATHS.CashBoxStatus, component: CashBoxStatusComponent, canActivate: [AuthGuard] },
-      { path: BACK_ROUTE_PATHS.Cheques, component: ChequeExplorerComponent, canActivate: [AuthGuard] },
+      { path: BACK_ROUTE_PATHS.CashBoxStatus, component: CashAndChequesComponent, data: { initialTab: 'especes' } },
+      { path: BACK_ROUTE_PATHS.Cheques, component: CashAndChequesComponent, data: { initialTab: 'cheques' } },
       { path: BACK_ROUTE_PATHS.BankReconciliation, component: BankReconciliationComponent, canActivate: [AuthGuard] },
       { path: BACK_ROUTE_PATHS.ExpenseAndRevenue, component: ExpenseAndRevenueComponent, canActivate: [AuthGuard] },
       { path: BACK_ROUTE_PATHS.BooksEditor, component: BooksEditorComponent, canActivate: [AuthGuard] },

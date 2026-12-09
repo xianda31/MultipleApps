@@ -26,6 +26,7 @@ const MENU_DEFINITIONS: NavbarMenu[] = [
         icon: 'bi-people',
         subMenus: [
             { label: 'répertoire', route: BACK_ROUTE_PATHS.MembersDatabase },
+            { label: 'cartes NFC / badgeuse', route: BACK_ROUTE_PATHS.Nfc },
             { label: 'cartes admission', route: BACK_ROUTE_PATHS.GameCardsEditor },
             { label: 'contrôles', route: BACK_ROUTE_PATHS.MemberSales },
         ]
@@ -35,8 +36,7 @@ const MENU_DEFINITIONS: NavbarMenu[] = [
         key: 'comptabilite',
         icon: 'bi-calculator',
         subMenus: [
-            { label: 'état de caisse', route: BACK_ROUTE_PATHS.CashBoxStatus },
-            { label: 'chèques', route: BACK_ROUTE_PATHS.Cheques },
+            { label: 'espèces et chèques', route: BACK_ROUTE_PATHS.CashBoxStatus },
             { label: 'rapprochement bancaire', route: BACK_ROUTE_PATHS.BankReconciliation },
             { label: 'écriture', route: BACK_ROUTE_PATHS.BooksEditor },
             { label: 'résultats', route: BACK_ROUTE_PATHS.ExpenseAndRevenue },

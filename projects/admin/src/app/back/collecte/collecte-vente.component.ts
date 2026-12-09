@@ -1,7 +1,8 @@
-import { Component, OnDestroy, OnInit } from '@angular/core';
+import { Component, OnDestroy, OnInit, TemplateRef } from '@angular/core';
 import { CommonModule, CurrencyPipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Subscription } from 'rxjs';
+import { NgbModal, NgbModalRef, NgbTooltipModule } from '@ng-bootstrap/ng-bootstrap';
 
 import { Product } from '../products/product.interface';
 import { ProductService } from '../../common/services/product.service';
@@ -21,7 +22,18 @@ import {
   TRANSACTION_ID,
 } from '../../common/interfaces/accounting.interface';
 import { TRANSACTION_DIRECTORY } from '../../common/interfaces/transaction.definition';
-import { TicketingPayment, TicketingService, TicketingReservation } from './ticketing.service';
+import { TicketingClosure, TicketingPayment, TicketingService, TicketingReservation } from './ticketing.service';
+import { BILLETTERIE_CSV_HEADERS, billetterieCsvRows, paidChannelLabel, paymentModeLabel } from './billetterie-export';
+
+const EVENT_PRODUCT_KEY = 'billetterie-event-product';
+
+function readStoredEventProductId(): string {
+  try { return localStorage.getItem(EVENT_PRODUCT_KEY) ?? ''; } catch { return ''; }
+}
+
+function storeEventProductId(productId: string): void {
+  try { localStorage.setItem(EVENT_PRODUCT_KEY, productId); } catch { /* stockage indisponible */ }
+}
 
 interface ReservationView extends TicketingReservation {
   selected: boolean;
@@ -32,7 +44,7 @@ interface ReservationView extends TicketingReservation {
 @Component({
   selector: 'app-billetterie',
   standalone: true,
-  imports: [CommonModule, FormsModule, CurrencyPipe],
+  imports: [CommonModule, FormsModule, CurrencyPipe, NgbTooltipModule],
   templateUrl: './collecte-vente.component.html',
   styleUrl: './collecte-vente.component.scss',
 })
@@ -49,34 +61,50 @@ export class BilletterieComponent implements OnInit, OnDestroy {
   saleSubmitInProgress = false;
   accountingInProgress = false;
 
-  todayLabel = '';
-  eventTitle = '';
-
-  memberProduct: Product | null = null;
-  nonMemberProduct: Product | null = null;
-  private batchProducts: Product[] = [];
+  /** Événement suivi : un produit « Billetterie » dédié (ex. « Repas de Noël 2026 »). */
+  eventProduct: Product | null = null;
+  eventProducts: Product[] = [];
 
   reservations: ReservationView[] = [];
   soldReservations: ReservationView[] = [];
   payments: TicketingPayment[] = [];
+  eventClosure: TicketingClosure | null = null;
+  closureReports: TicketingClosure[] = [];
+  closureLoaded = false;
+  closureSequence = 1;
+  closureExpectedCashCents = 0;
+  closureExpectedChequeCents = 0;
+  closureCash: number | null = null;
+  closureCheque: number | null = null;
+  closureComment = '';
+  closureDate = '';
 
-  memberFilter = '';
+  paymentFilter = '';
+  paymentsEnabled = false;
   showOnlyUnpaid = true;
+  summaryExpanded = false;
+  paymentSummaryExpanded = false;
 
   // ── Ingestion sondage ─────────────────────────────────────────────────────
   availableSurveys: SurveyItem[] = [];
-  selectedSurveyId = '';
   loadingSurveys = false;
   importingSurvey = false;
 
   soldCount = 0;
   notSoldCount = 0;
+  dueAmount = 0;
+  soldByChannelText = '';
   chequeAmountsByValue: Array<{ amount: number; count: number }> = [];
   cashAmount = 0;
   cbAccumulatedAmount = 0;
 
   private session = { date: '', season: '' };
   private subs: Subscription[] = [];
+  private surveyLoadPromise: Promise<void> | null = null;
+  private checkoutModal: NgbModalRef | null = null;
+  private closureModal: NgbModalRef | null = null;
+  private paymentsConfirmationModal: NgbModalRef | null = null;
+  private reopenModal: NgbModalRef | null = null;
 
   constructor(
     private productService: ProductService,
@@ -89,6 +117,7 @@ export class BilletterieComponent implements OnInit, OnDestroy {
     private cardPaymentOrchestrator: CardPaymentOrchestratorService,
     private surveyResults: SurveyResultsService,
     private sondageService: SondageService,
+    private modalService: NgbModal,
   ) {}
 
   ngOnInit(): void {
@@ -97,13 +126,23 @@ export class BilletterieComponent implements OnInit, OnDestroy {
       date: today.toISOString().split('T')[0],
       season: this.systemDataService.get_season(today),
     };
-    this.todayLabel = this._formatDateFr(this.session.date);
+    this.surveyLoadPromise = this.loadAvailableSurveys();
 
     this.subs.push(
-      this.productService.listProducts().subscribe((products) => {
-        this.batchProducts = products.filter((p) => !!p.batchEnabled && !!p.active);
-        this._resolvePricingProducts();
-        this._applyPricing();
+      this.productService.listProducts(true).subscribe({
+        next: (products) => {
+          this.eventProducts = products
+            .filter((p) => !!p.batchEnabled && !!p.active)
+            .sort((a, b) => (a.name ?? '').localeCompare(b.name ?? '', 'fr'));
+          const current = this.eventProducts.find((p) => p.id === this.eventProduct?.id);
+          const remembered = this.eventProducts.find((p) => p.id === readStoredEventProductId());
+          this.eventProduct = current ?? remembered ?? (this.eventProducts.length === 1 ? this.eventProducts[0] : null);
+          void this.synchronizeEventReservations();
+        },
+        error: (error: unknown) => this.toastService.showError(
+          'Billetterie',
+          error instanceof Error ? error.message : 'Erreur de chargement des produits',
+        ),
       }),
     );
 
@@ -122,11 +161,28 @@ export class BilletterieComponent implements OnInit, OnDestroy {
     this.subs.push(this.stripeTerminal.status$.subscribe((s) => (this.tpeStatus = s)));
     this.subs.push(this.shopInit.tpeScanning$.subscribe((v) => (this.tpeReaderScanning = v)));
 
-    void this.refreshFromDb();
-    void this.loadAvailableSurveys();
+  }
+
+  get eventTitle(): string {
+    return this.eventProduct?.name?.trim() ?? '';
+  }
+
+  onEventProductSelected(product: Product | null): void {
+    if (this.checkoutOpen || this.selectionLocked) return;
+    this.paymentsEnabled = false;
+    this.closureLoaded = false;
+    this.eventClosure = null;
+    this.closureReports = [];
+    this.eventProduct = product;
+    storeEventProductId(product?.id ?? '');
+    void this.synchronizeEventReservations();
   }
 
   ngOnDestroy(): void {
+    this.checkoutModal?.close();
+    this.closureModal?.close();
+    this.paymentsConfirmationModal?.close();
+    this.reopenModal?.close();
     this.cardPaymentOrchestrator.cancelRemotePayment();
     this.subs.forEach((s) => s.unsubscribe());
   }
@@ -160,14 +216,63 @@ export class BilletterieComponent implements OnInit, OnDestroy {
   }
 
   get filteredReservations(): ReservationView[] {
-    const term = this._normalize(this.memberFilter);
-    return this.reservations
-      .filter((row) => {
-        if (this.showOnlyUnpaid && row.reservationStatus === 'sold') return false;
-        if (!term) return true;
-        return this._normalize(row.memberName).includes(term);
-      })
+    return [...this.reservations, ...(this.showOnlyUnpaid ? [] : this.soldReservations)]
       .sort((a, b) => a.memberName.localeCompare(b.memberName, 'fr', { sensitivity: 'base' }));
+  }
+
+  paidChannelLabel(channel: string | null | undefined): string {
+    return paidChannelLabel(channel);
+  }
+
+  get selectedReservations(): ReservationView[] {
+    return this.reservations.filter((row) => row.selected);
+  }
+
+  get checkoutOpen(): boolean {
+    return this.checkoutModal !== null;
+  }
+
+  togglePayments(template: TemplateRef<unknown>): void {
+    if (!this.eventProduct || !this.closureLoaded || this.eventClosure || this.selectionLocked || this.checkoutOpen) return;
+    if (this.paymentsEnabled) {
+      this.paymentsEnabled = false;
+      return;
+    }
+    const modal = this.modalService.open(template, { centered: true, ariaLabelledBy: 'payments-confirmation-title' });
+    this.paymentsConfirmationModal = modal;
+    this.subs.push(modal.hidden.subscribe(() => {
+      if (this.paymentsConfirmationModal === modal) this.paymentsConfirmationModal = null;
+    }));
+  }
+
+  confirmPayments(): void {
+    if (!this.paymentsConfirmationModal || !this.eventProduct || !this.closureLoaded || this.eventClosure) return;
+    this.paymentsEnabled = true;
+    this.paymentsConfirmationModal.close();
+  }
+
+  get canOpenCheckout(): boolean {
+    return this.paymentsEnabled && this.closureLoaded && !this.eventClosure && !!this.eventTitle.trim() && this.selectedCount > 0
+      && !this.selectionLocked && !this.loadingSurveys && !this.checkoutOpen;
+  }
+
+  openCheckout(template: TemplateRef<unknown>): void {
+    if (!this.canOpenCheckout) return;
+    const modal = this.modalService.open(template, {
+      centered: true,
+      scrollable: true,
+      ariaLabelledBy: 'checkout-title',
+      beforeDismiss: () => !this.saleSubmitInProgress && !this.tpePaymentInProgress,
+    });
+    this.checkoutModal = modal;
+    this.subs.push(modal.hidden.subscribe(() => {
+      if (this.checkoutModal === modal) this.checkoutModal = null;
+    }));
+  }
+
+  get selectionLocked(): boolean {
+    return this.saleSubmitInProgress || this.tpePaymentInProgress || this.accountingInProgress || this.importingSurvey
+      || this.closureModal !== null || this.paymentsConfirmationModal !== null || this.reopenModal !== null;
   }
 
   get selectedCount(): number {
@@ -183,16 +288,17 @@ export class BilletterieComponent implements OnInit, OnDestroy {
   }
 
   get canValidateMiniCart(): boolean {
-    if (this.saleSubmitInProgress || this.accountingInProgress) return false;
+    if (!this.paymentsEnabled || !this.closureLoaded || this.eventClosure) return false;
+    if (this.selectionLocked) return false;
     if (!this.eventTitle.trim()) return false;
     if (this.selectedCount === 0) return false;
-    if (!this.memberProduct || !this.nonMemberProduct) return false;
+    if (!this.eventProduct) return false;
     if (this.selectedPaymentMode !== PaymentMode.CARD) return true;
     return this.tpePaymentActive && this.tpeReaderConnected;
   }
 
   get canWriteAccountingEntry(): boolean {
-    return !this.accountingInProgress
+    return this.closureLoaded && !this.eventClosure && !this.selectionLocked && !this.checkoutOpen
       && !!this.eventTitle.trim()
       && this.soldReservations.some((row) => !row.accountedAt);
   }
@@ -201,26 +307,29 @@ export class BilletterieComponent implements OnInit, OnDestroy {
     return this.payments.filter((payment) => payment.status !== 'cancelled');
   }
 
+  get filteredPayments(): TicketingPayment[] {
+    const term = this._normalize(this.paymentFilter);
+    return this.activePayments
+      .filter((payment) => !term || this._normalize(this.getPaymentLinkedNames(payment)).includes(term))
+      .sort((a, b) => (b.createdAt ?? b.date).localeCompare(a.createdAt ?? a.date));
+  }
+
   selectPaymentMode(mode: PaymentMode): void {
+    if (this.saleSubmitInProgress || this.tpePaymentInProgress || this.accountingInProgress) return;
+    if (this.eventClosure && (mode === PaymentMode.CASH || mode === PaymentMode.CHEQUE)) return;
     if (mode === PaymentMode.CARD && !this.tpePaymentActive) return;
     this.selectedPaymentMode = mode;
   }
 
   toggleReservationSelection(id: string): void {
+    if (this.selectionLocked || this.eventClosure || !this.closureLoaded) return;
     const row = this.reservations.find((r) => r.id === id);
     if (!row) return;
     row.selected = !row.selected;
   }
 
-  selectAllVisibleUnpaid(): void {
-    this.filteredReservations
-      .filter((row) => row.reservationStatus !== 'sold')
-      .forEach((row) => {
-        row.selected = true;
-      });
-  }
-
   clearSelection(): void {
+    if (this.selectionLocked) return;
     this.reservations.forEach((row) => {
       row.selected = false;
     });
@@ -239,6 +348,109 @@ export class BilletterieComponent implements OnInit, OnDestroy {
     }
   }
 
+  private amountInCents(value: number | null): number | null {
+    if (value === null || !Number.isFinite(value) || value < 0
+      || !Number.isSafeInteger(Math.round(value * 100))
+      || Math.abs(value * 100 - Math.round(value * 100)) > 1e-6) return null;
+    return Math.round(value * 100);
+  }
+
+  get canConfirmClosure(): boolean {
+    const cash = this.amountInCents(this.closureCash);
+    const cheque = this.amountInCents(this.closureCheque);
+    return !this.accountingInProgress && !!this.closureDate
+      && cash !== null && cheque !== null
+      && ((cash === this.closureExpectedCashCents && cheque === this.closureExpectedChequeCents)
+        || !!this.closureComment.trim());
+  }
+
+  async openClosure(template: TemplateRef<unknown>): Promise<void> {
+    const eventId = this.eventProduct?.id;
+    if (!eventId || !this.closureLoaded || this.eventClosure || this.selectionLocked || this.checkoutOpen) return;
+    this.accountingInProgress = true;
+    try {
+      const expected = await this.ticketingService.previewClosure(eventId);
+      if (this.eventProduct?.id !== eventId) return;
+      this.closureExpectedCashCents = expected.expectedCashCents;
+      this.closureExpectedChequeCents = expected.expectedChequeCents;
+      this.closureSequence = expected.sequence;
+      this.closureCash = null;
+      this.closureCheque = null;
+      this.closureComment = '';
+      this.closureDate = this.session.date;
+      const modal = this.modalService.open(template, {
+        centered: true, scrollable: true, ariaLabelledBy: 'closure-title',
+        beforeDismiss: () => !this.accountingInProgress,
+      });
+      this.closureModal = modal;
+      this.subs.push(modal.hidden.subscribe(() => {
+        if (this.closureModal === modal) this.closureModal = null;
+      }));
+    } catch (error: unknown) {
+      this.toastService.showError('Clôture', error instanceof Error ? error.message : 'Préparation de la clôture impossible.');
+    } finally {
+      this.accountingInProgress = false;
+    }
+  }
+
+  async confirmClosure(): Promise<void> {
+    const cash = this.amountInCents(this.closureCash);
+    const cheque = this.amountInCents(this.closureCheque);
+    const eventId = this.eventProduct?.id;
+    if (!this.closureModal || !eventId || !this.canConfirmClosure || cash === null || cheque === null) return;
+    this.accountingInProgress = true;
+    try {
+      await this.ticketingService.closeEvent({
+        eventId, sequence: this.closureSequence,
+        expectedCashCents: this.closureExpectedCashCents, expectedChequeCents: this.closureExpectedChequeCents,
+        countedCashCents: cash, countedChequeCents: cheque, comment: this.closureComment.trim(), date: this.closureDate,
+      });
+      await this.refreshFromDb();
+      if (!this.eventClosure) throw new Error('Clôture enregistrée mais fiche non rechargée : actualisez la page.');
+      this.closureModal.close();
+      this.toastService.showSuccess('Clôture', 'Caisse événement clôturée et montants comptabilisés.');
+      try {
+        await this.bookService.refresh_book_entries();
+      } catch (error: unknown) {
+        this.toastService.showError('Comptabilité',
+          `Clôture enregistrée, mais actualisation comptable impossible : ${error instanceof Error ? error.message : 'rechargez l’application.'}`);
+      }
+    } catch (error: unknown) {
+      this.toastService.showError('Clôture', error instanceof Error ? error.message : 'Clôture impossible.');
+    } finally {
+      this.accountingInProgress = false;
+    }
+  }
+
+  openReopenConfirmation(template: TemplateRef<unknown>): void {
+    if (!this.eventClosure || !this.closureLoaded || this.selectionLocked || this.checkoutOpen) return;
+    const modal = this.modalService.open(template, {
+      centered: true, ariaLabelledBy: 'reopen-title',
+      beforeDismiss: () => !this.accountingInProgress,
+    });
+    this.reopenModal = modal;
+    this.subs.push(modal.hidden.subscribe(() => {
+      if (this.reopenModal === modal) this.reopenModal = null;
+    }));
+  }
+
+  async confirmReopen(): Promise<void> {
+    const eventId = this.eventProduct?.id;
+    if (!eventId || !this.eventClosure || !this.reopenModal || this.accountingInProgress) return;
+    this.accountingInProgress = true;
+    try {
+      await this.ticketingService.reopenEvent(eventId, this.closureReports.length);
+      await this.refreshFromDb();
+      if (!this.closureLoaded || this.eventClosure) throw new Error('Réouverture enregistrée mais état non rechargé : actualisez la page.');
+      this.reopenModal.close();
+      this.toastService.showSuccess('Clôture', 'Billetterie rouverte pour les encaissements complémentaires.');
+    } catch (error: unknown) {
+      this.toastService.showError('Clôture', error instanceof Error ? error.message : 'Réouverture impossible.');
+    } finally {
+      this.accountingInProgress = false;
+    }
+  }
+
   async validateMiniCart(): Promise<void> {
     if (!this.canValidateMiniCart) return;
 
@@ -252,7 +464,8 @@ export class BilletterieComponent implements OnInit, OnDestroy {
       const payment = await this.ticketingService.createPayment({
         season: this.session.season,
         date: this.session.date,
-        eventTitle: this.eventTitle.trim(),
+        eventTitle: this.eventTitle,
+        productId: this.eventProduct!.id,
         paymentMode: this._toTicketingMode(this.selectedPaymentMode),
         totalAmount: total,
         reservationCount: selected.length,
@@ -273,6 +486,7 @@ export class BilletterieComponent implements OnInit, OnDestroy {
           ]),
         ),
       });
+      this.checkoutModal?.close();
     };
 
     if (this.selectedPaymentMode === PaymentMode.CASH || this.selectedPaymentMode === PaymentMode.CHEQUE) {
@@ -301,6 +515,7 @@ export class BilletterieComponent implements OnInit, OnDestroy {
       memberName: 'Ticketing',
       season: this.session.season,
       date: this.session.date,
+      origin: 'ticketing' as const,
     };
 
     const onSuccess = async () => {
@@ -375,13 +590,18 @@ export class BilletterieComponent implements OnInit, OnDestroy {
     this.accountingInProgress = true;
 
     try {
-      await this._writeModeAccounting(PaymentMode.CASH, pending.filter((row) => row.paymentMode === 'cash'));
-      await this._writeModeAccounting(PaymentMode.CHEQUE, pending.filter((row) => row.paymentMode === 'cheque'));
-      await this._writeModeAccounting(PaymentMode.CARD, pending.filter((row) => row.paymentMode === 'card'));
+      const bookEntryIdByReservationId: Record<string, string> = {};
+      for (const mode of [PaymentMode.CASH, PaymentMode.CHEQUE, PaymentMode.CARD]) {
+        const modeKey = mode === PaymentMode.CASH ? 'cash' : mode === PaymentMode.CHEQUE ? 'cheque' : 'card';
+        const rows = pending.filter((row) => row.paymentMode === modeKey);
+        const bookEntryId = await this._writeModeAccounting(mode, rows);
+        if (bookEntryId) rows.forEach((row) => { bookEntryIdByReservationId[row.id] = bookEntryId; });
+      }
 
       await this.ticketingService.markAccounted({
         reservationIds: pending.map((row) => row.id),
         paymentIds: [...new Set(pending.map((row) => row.paymentId).filter((id): id is string => !!id))],
+        bookEntryIdByReservationId,
       });
 
       this.toastService.showSuccess('Comptabilité', `${pending.length} réservation(s) intégrée(s) en compta`);
@@ -394,78 +614,84 @@ export class BilletterieComponent implements OnInit, OnDestroy {
   }
 
   exportBilletterieCsv(): void {
-    const headers = ['nom', 'adhérent', 'montant réglé', 'type de paiement'];
-    const rows = this.soldReservations
-      .sort((a, b) => a.memberName.localeCompare(b.memberName, 'fr', { sensitivity: 'base' }))
-      .map((row) => [
-        row.memberName,
-        row.isMember ? 'oui' : 'non',
-        (row.paidAmount ?? 0).toFixed(2),
-        row.paymentId && this._paymentIsGrouped(row.paymentId) ? 'autre' : this._paymentLabel(row.paymentMode),
-      ]);
+    const rows = billetterieCsvRows(this.soldReservations);
 
-    const csv = [headers, ...rows].map((line) => line.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(';')).join('\n');
+    const csv = [BILLETTERIE_CSV_HEADERS, ...rows].map((line) => line.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(';')).join('\n');
     const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement('a');
     anchor.href = url;
-    anchor.download = `ticketing-${this.session.date}.csv`;
+    anchor.download = `billetterie-${this._slug(this.eventTitle) || this.session.date}.csv`;
     anchor.click();
     URL.revokeObjectURL(url);
   }
 
   async refreshFromDb(): Promise<void> {
+    const eventId = this.eventProduct?.id;
     try {
-      if (!this.eventTitle.trim()) {
-        const fromDate = await this.ticketingService.listReservationsForDate(this.session.date);
-        if (fromDate.length === 1) {
-          this.eventTitle = fromDate[0].eventTitle;
-        }
-      }
-
-      if (!this.eventTitle.trim()) {
+      if (!eventId) {
         this.reservations = [];
         this.soldReservations = [];
         this.payments = [];
+        this.eventClosure = null;
+        this.closureReports = [];
+        this.closureLoaded = false;
         this._refreshSummary();
         return;
       }
 
       const [allReservations, payments] = await Promise.all([
-        this.ticketingService.listReservations(this.session.date, this.eventTitle.trim()),
-        this.ticketingService.listPayments(this.session.date, this.eventTitle.trim()),
+        this.ticketingService.listEventReservations(eventId),
+        this.ticketingService.listEventPayments(eventId),
       ]);
-      this.reservations = allReservations
+      if (this.eventProduct?.id !== eventId) return;
+      let closure: TicketingClosure | null = null;
+      let reports: TicketingClosure[] = [];
+      try {
+        const state = await this.ticketingService.getEventClosureState(eventId);
+        closure = state.closure;
+        reports = state.reports;
+        if (this.eventProduct?.id !== eventId) return;
+        this.closureLoaded = true;
+      } catch (error: unknown) {
+        if (this.eventProduct?.id !== eventId) return;
+        this.closureLoaded = false;
+        this.toastService.showError('Billetterie', error instanceof Error ? error.message : 'État de clôture indisponible.');
+      }
+      this.eventClosure = closure;
+      this.closureReports = reports;
+      if (closure) this.paymentsEnabled = false;
+      const closedReservationDates = new Map(reports.flatMap(report =>
+        report.reconciliation.modes.flatMap(mode => mode.reservationIds.map(id => [id, report.createdAt] as const))));
+      const closedPaymentDates = new Map(reports.flatMap(report =>
+        report.reconciliation.modes.flatMap(mode => mode.paymentIds.map(id => [id, report.createdAt] as const))));
+      const active = allReservations.filter((row) => row.reservationStatus !== 'cancelled')
+        .map(row => closedReservationDates.has(row.id) ? { ...row, accountedAt: closedReservationDates.get(row.id)! } : row);
+      this.reservations = active
         .filter((row) => row.reservationStatus !== 'sold')
         .map((row) => ({ ...row, selected: false, ...this._priceForReservation(row) }));
 
-      this.soldReservations = allReservations
+      this.soldReservations = active
         .filter((row) => row.reservationStatus === 'sold')
         .map((row) => ({ ...row, selected: false, ...this._priceForReservation(row) }));
 
-      this.payments = payments;
+      this.payments = payments.map(payment => closedPaymentDates.has(payment.id)
+        ? { ...payment, accountedAt: closedPaymentDates.get(payment.id)! } : payment);
 
       this._refreshSummary();
     } catch (err: any) {
+      if (this.eventProduct?.id !== eventId) return;
+      this.closureLoaded = false;
       this.toastService.showError('Billetterie', err?.message ?? 'Erreur de chargement ticketing');
     }
   }
 
-  onEventTitleBlur(): void {
-    void this.refreshFromDb();
-  }
-
-  onSurveySelected(surveyId: string): void {
-    if (!surveyId) {
-      this.eventTitle = '';
-      void this.refreshFromDb();
-      return;
-    }
-    const survey = this.availableSurveys.find(s => s.id === surveyId);
-    if (survey?.title) {
-      this.eventTitle = survey.title;
-    }
-    void this.importFromSurvey();
+  get linkedSurveyText(): string {
+    if (!this.eventProduct) return 'Choisissez un événement';
+    const linkedSurveys = this.availableSurveys.filter((survey) => survey.productTag === this.eventProduct?.id);
+    if (linkedSurveys.length === 0) return 'Aucun sondage rattaché';
+    if (linkedSurveys.length === 1) return `Sondage : ${linkedSurveys[0].title}`;
+    return `${linkedSurveys.length} sondages rattachés`;
   }
 
   async loadAvailableSurveys(): Promise<void> {
@@ -479,42 +705,91 @@ export class BilletterieComponent implements OnInit, OnDestroy {
     }
   }
 
-  async importFromSurvey(): Promise<void> {
-    if (!this.selectedSurveyId) {
-      this.toastService.showWarning('Billetterie', 'Sélectionnez un sondage.');
+  async synchronizeEventReservations(showFeedback = false): Promise<void> {
+    const product = this.eventProduct;
+    if (!product) {
+      await this.refreshFromDb();
       return;
     }
-    if (!this.eventTitle.trim()) {
-      this.toastService.showWarning('Billetterie', 'Renseignez le titre de l\'\u00e9vénement avant import.');
+
+    if (showFeedback) {
+      await this.loadAvailableSurveys();
+    } else if (this.surveyLoadPromise) {
+      await this.surveyLoadPromise;
+    }
+    if (this.eventProduct?.id !== product.id) return;
+
+    try {
+      const closure = await this.ticketingService.getEventClosure(product.id);
+      if (this.eventProduct?.id !== product.id) return;
+      if (closure) {
+        await this.refreshFromDb();
+        return;
+      }
+    } catch (error: unknown) {
+      if (this.eventProduct?.id !== product.id) return;
+      this.closureLoaded = false;
+      this.toastService.showError('Billetterie', error instanceof Error ? error.message : 'État de clôture indisponible.');
+      return;
+    }
+
+    const linkedSurveys = this.availableSurveys.filter((survey) => survey.productTag === product.id);
+    if (linkedSurveys.length === 0) {
+      await this.refreshFromDb();
+      if (showFeedback) {
+        this.toastService.showWarning(
+          'Billetterie',
+          'Aucun sondage n’est rattaché à cet événement. Les réservations enregistrées ont été rechargées.',
+        );
+      }
       return;
     }
 
     this.importingSurvey = true;
     try {
-      const rows = await this.surveyResults.getReservationsFromSurvey(this.selectedSurveyId);
+      const surveyRows = await Promise.all(
+        linkedSurveys.map((survey) => this.surveyResults.getReservationsFromSurvey(survey.id)),
+      );
+      const rowsByKey = new Map(
+        surveyRows.flat().map((row) => [
+          row.memberId ? `member:${row.memberId}` : `name:${this._normalize(row.memberName)}`,
+          row,
+        ]),
+      );
+      const rows = [...rowsByKey.values()];
       if (rows.length === 0) {
-        this.toastService.showWarning('Billetterie', 'Aucune réponse payable dans ce questionnaire.');
+        await this.refreshFromDb();
+        if (showFeedback) {
+          this.toastService.showWarning('Billetterie', 'Aucune réponse payable dans le ou les sondages rattachés.');
+        }
         return;
       }
 
       const result = await this.ticketingService.importReservations(rows, {
+        productId: product.id,
         date: this.session.date,
         season: this.session.season,
-        eventTitle: this.eventTitle.trim(),
-        source: `survey:${this.selectedSurveyId}`,
+        eventTitle: product.name?.trim() ?? '',
+        source: `survey:${linkedSurveys.map((survey) => survey.id).join(',')}`,
       });
 
-      this.toastService.showSuccess('Billetterie', `${result.created} créée(s), ${result.updated} mise(s) à jour`);
       await this.refreshFromDb();
+      if (showFeedback) {
+        this.toastService.showSuccess(
+          'Billetterie',
+          `${result.created} créée(s), ${result.updated} mise(s) à jour`,
+        );
+      }
     } catch (err: any) {
-      this.toastService.showError('Billetterie', err?.message ?? 'Erreur d\'import depuis le sondage');
+      this.toastService.showError('Billetterie', err?.message ?? 'Erreur de synchronisation des sondages');
     } finally {
       this.importingSurvey = false;
     }
   }
 
   canCancelPayment(payment: TicketingPayment): boolean {
-    return payment.status !== 'cancelled' && !payment.accountedAt && !this.saleSubmitInProgress && !this.accountingInProgress;
+    return this.closureLoaded && !this.eventClosure
+      && payment.status !== 'cancelled' && !payment.accountedAt && !this.saleSubmitInProgress && !this.accountingInProgress;
   }
 
   getPaymentLinkedNames(payment: TicketingPayment): string {
@@ -532,7 +807,7 @@ export class BilletterieComponent implements OnInit, OnDestroy {
   }
 
   getPaymentModeLabel(mode: string | null | undefined): string {
-    return this._paymentLabel(mode);
+    return paymentModeLabel(mode);
   }
 
   async cancelPayment(payment: TicketingPayment): Promise<void> {
@@ -548,8 +823,8 @@ export class BilletterieComponent implements OnInit, OnDestroy {
     }
   }
 
-  private async _writeModeAccounting(mode: PaymentMode, reservations: ReservationView[]): Promise<void> {
-    if (reservations.length === 0) return;
+  private async _writeModeAccounting(mode: PaymentMode, reservations: ReservationView[]): Promise<string | null> {
+    if (reservations.length === 0) return null;
 
     const valuesByAccount: Record<string, number> = {};
     reservations.forEach((row) => {
@@ -559,7 +834,7 @@ export class BilletterieComponent implements OnInit, OnDestroy {
       valuesByAccount[key] = Math.round(((valuesByAccount[key] ?? 0) + amount) * 100) / 100;
     });
 
-    if (Object.keys(valuesByAccount).length === 0) return;
+    if (Object.keys(valuesByAccount).length === 0) return null;
 
     const transactionId = this._transactionIdForMode(mode);
     const financialAccount = this._getCollecteFinancialAccount(transactionId);
@@ -569,18 +844,27 @@ export class BilletterieComponent implements OnInit, OnDestroy {
       id: '',
       season: this.session.season,
       date: this.session.date,
-      tag: this.eventTitle.trim(),
+      tag: this.eventTitle,
       amounts: { [financialAccount]: total },
       operations: [{ label: `${reservations.length} encaissements billetterie`, values: valuesByAccount }],
       transaction_id: transactionId,
     };
 
-    await this.bookService.create_book_entry(entry);
+    const created = await this.bookService.create_book_entry(entry);
+    return created?.id ?? null;
   }
 
   private _refreshSummary(): void {
     this.soldCount = this.soldReservations.length;
     this.notSoldCount = this.reservations.length;
+    this.dueAmount = Math.round(this.reservations.reduce((sum, row) => sum + row.price, 0) * 100) / 100;
+
+    const byChannel = new Map<string, number>();
+    this.soldReservations.forEach((row) => {
+      const label = paidChannelLabel(row.paidChannel);
+      byChannel.set(label, (byChannel.get(label) ?? 0) + 1);
+    });
+    this.soldByChannelText = [...byChannel.entries()].map(([label, count]) => `${label} ${count}`).join(', ');
 
     this.cashAmount = Math.round(
       this.activePayments
@@ -607,35 +891,16 @@ export class BilletterieComponent implements OnInit, OnDestroy {
       .sort((a, b) => b.amount - a.amount);
   }
 
-  private _resolvePricingProducts(): void {
-    const byText = (product: Product) => this._normalize(`${product.name} ${product.productCode ?? ''}`);
-
-    this.memberProduct = this.batchProducts.find((product) => /adh|member/.test(byText(product))) ?? this.batchProducts[0] ?? null;
-    this.nonMemberProduct = this.batchProducts.find((product) => /non|ext|guest|invite/.test(byText(product)))
-      ?? this.batchProducts.find((product) => product.id !== this.memberProduct?.id)
-      ?? this.memberProduct;
-  }
-
-  private _applyPricing(): void {
-    this.reservations = this.reservations.map((row) => ({ ...row, ...this._priceForReservation(row) }));
-    this.soldReservations = this.soldReservations.map((row) => ({ ...row, ...this._priceForReservation(row) }));
-  }
-
   private _priceForReservation(reservation: TicketingReservation): { price: number; product: Product | null } {
-    const product = this.batchProducts.find(candidate => candidate.id === reservation.expectedProductId)
-      ?? (reservation.isMember ? this.memberProduct : this.nonMemberProduct);
-    return { price: product?.price ?? 0, product };
+    const product = this.eventProducts.find(candidate => candidate.id === reservation.expectedProductId) ?? this.eventProduct;
+    const price = reservation.reservationStatus === 'sold' && reservation.paidAmount != null
+      ? reservation.paidAmount
+      : !reservation.isMember ? (product?.nonMemberPrice ?? product?.price ?? 0) : (product?.price ?? 0);
+    return { price, product };
   }
 
-  private _paymentIsGrouped(paymentId: string): boolean {
-    return this.soldReservations.filter((row) => row.paymentId === paymentId).length > 1;
-  }
-
-  private _paymentLabel(mode: string | null | undefined): string {
-    if (mode === 'cash') return 'espèces';
-    if (mode === 'cheque') return 'chèque';
-    if (mode === 'card') return 'CB';
-    return 'autre';
+  private _slug(text: string): string {
+    return this._normalize(text).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
   }
 
   private _toTicketingMode(mode: PaymentMode): 'cash' | 'cheque' | 'card' | 'other' {
@@ -671,8 +936,4 @@ export class BilletterieComponent implements OnInit, OnDestroy {
       .trim();
   }
 
-  private _formatDateFr(isoDate: string): string {
-    const [year, month, day] = isoDate.split('-');
-    return `${day}/${month}/${year.slice(-2)}`;
-  }
 }

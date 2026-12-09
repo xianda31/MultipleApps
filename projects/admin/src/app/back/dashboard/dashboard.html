@@ -1,17 +1,23 @@
 <div class="container-fluid p-md-4">
+    <app-member-usage></app-member-usage>
 
     <!-- Visites Section -->
+    <details class="mb-4">
+    <summary>Anciennes sessions — historique technique</summary>
     <div class="row g-4 mb-5">
         <div class="col-12 col-md-4">
             <div class="card">
                 <div class="card-header bg-light visit-card-header">
-                    <h5 class="mb-0 fw-bold">Visites site — 12 derniers mois</h5>
+                    <h5 class="mb-0 fw-bold">Sessions site — 12 derniers mois</h5>
                     <div class="form-check form-switch visit-system-toggle">
                         <input id="include-system-visits" class="form-check-input" type="checkbox" role="switch"
-                            [checked]="includeSystemVisits" [disabled]="pageViewLoading"
+                            [checked]="includeSystemVisits" [disabled]="pageViewLoading || !!pageViewStats?.usesDailyFallback"
                             (change)="onSystemVisitsChange($event)">
                         <label class="form-check-label" for="include-system-visits">
-                            Système {{includeSystemVisits ? 'inclus' : 'exclu'}}
+                            <ng-container *ngIf="pageViewStats?.usesDailyFallback; else systemFilterLabel">
+                                Filtre indisponible
+                            </ng-container>
+                            <ng-template #systemFilterLabel>Système {{includeSystemVisits ? 'inclus' : 'exclu'}}</ng-template>
                         </label>
                     </div>
                 </div>
@@ -27,17 +33,46 @@
                         <canvas baseChart [data]="pageViewChartData" [options]="pageViewChartOptions" [type]="'bar'"></canvas>
                     </div>
                     <div *ngIf="pageViewStats" class="text-start text-muted small mt-3">
-                        Aujourd'hui :
+                        Sessions aujourd'hui :
                         <ng-container *ngIf="pageViewStats.usesDailyFallback; else detailedTodayVisits">
                             <span class="fw-bold text-warning">{{pageViewStats.todayUnclassifiedAuthenticated}}</span> authentifiés |
                         </ng-container>
                         <ng-template #detailedTodayVisits>
-                        <span class="fw-bold text-primary">{{pageViewStats.todayMembers}}</span> membres |
-                        <span class="fw-bold text-success">{{pageViewStats.todayStaff}}</span> admin
+                        <span class="fw-bold text-primary">{{pageViewStats.todayMembers}}</span> de membres |
+                        <span class="fw-bold text-success">{{pageViewStats.todayStaff}}</span> d'admin
                         ({{includeSystemVisits ? 'incl. Système' : 'excl. Système'}}) |
                         </ng-template>
                         <span class="fw-bold text-secondary">{{pageViewStats.todayAnonymous}}</span> anonymes
                     </div>
+                    <p *ngIf="pageViewStats" class="text-muted small mt-2 mb-0">
+                        Une session se termine après 30 minutes sans navigation ; ce ne sont pas des personnes uniques.
+                    </p>
+                    <div *ngIf="pageViewStats?.anonymousDetail as detail" class="small mt-3">
+                        <div class="fw-bold">Diagnostic des sessions anonymes</div>
+                        <div *ngIf="detail.measured; else noMeasuredSessions">
+                            Sur {{detail.measured}} sessions mesurées : {{detail.singlePage}} avec une page vue,
+                            {{detail.multiplePages}} avec plusieurs pages vues.
+                            <div *ngIf="detail.entryPages.length" class="mt-2">
+                                Pages d'entrée les plus fréquentes :
+                                <ul class="mb-0 ps-3">
+                                    <li *ngFor="let entry of detail.entryPages">{{entry.page}} : {{entry.count}}</li>
+                                </ul>
+                            </div>
+                        </div>
+                        <ng-template #noMeasuredSessions>
+                            Aucune session mesurée pour le moment. La mesure commence après la mise à jour du service.
+                        </ng-template>
+                        <div *ngIf="detail.unmeasured" class="text-muted mt-1">
+                            {{detail.unmeasured}} sessions plus anciennes ou non mesurées exclues du diagnostic.
+                        </div>
+                        <div class="text-muted mt-1">
+                            Une page vue ne signifie pas nécessairement un robot ; une même page peut être vue plusieurs fois.
+                        </div>
+                    </div>
+                    <p *ngIf="pageViewStats?.usesDailyFallback" class="small text-muted mt-3 mb-0">
+                        Diagnostic détaillé et filtre Système indisponibles avec les agrégats journaliers :
+                        ils incluent les sessions Système.
+                    </p>
                 </div>
                 <div *ngIf="pageViewStats" class="card-footer bg-light">
                     <div class="d-flex flex-wrap gap-3 justify-content-center mb-2">
@@ -63,8 +98,10 @@
         </div>
     </div>
 
+    </details>
+
     <!-- Finance Section -->
-    <div class="row row-cols-1 row-cols-md-3 g-4 mb-5">
+    <div class="row row-cols-1 row-cols-md-2 g-4 mb-5">
         <div class="col">
             <div class="card h-100">
                 <h5 class="card-header bg-light fw-bold">Recettes et dépenses {{season}} par section</h5>
@@ -128,16 +165,50 @@
         </div>
         <div class="col">
             <div class="card h-100">
-                <h5 class="card-header bg-light fw-bold">Historique des bilans</h5>
+                <div class="card-header bg-light d-flex align-items-center justify-content-between gap-2">
+                    <h5 class="fw-bold mb-0">Historique des bilans</h5>
+                    <div class="d-flex gap-2">
+                        <div class="btn-group btn-group-sm" role="group" aria-label="Présentation de l'historique des bilans">
+                            <button type="button" class="btn"
+                                [class.btn-primary]="!balanceWaterfall"
+                                [class.btn-outline-primary]="balanceWaterfall"
+                                (click)="setBalanceChartMode(false)">
+                                Bilan
+                            </button>
+                            <button type="button" class="btn"
+                                [class.btn-primary]="balanceWaterfall"
+                                [class.btn-outline-primary]="!balanceWaterfall"
+                                (click)="setBalanceChartMode(true)">
+                                Détail waterfall
+                            </button>
+                        </div>
+                        <button type="button" class="btn btn-sm btn-outline-secondary"
+                            (click)="copyHistoryChart(balanceHistoryChart, 'Historique des bilans')"
+                            title="Copier une image haute résolution">
+                            <i class="bi bi-clipboard"></i> Copier en HD
+                        </button>
+                    </div>
+                </div>
                 <div class="card-body p-4">
                     <div class="card-text text-center justify-content-center">
                         <div class="chart-container" style="position: relative;">
-                            <canvas baseChart [data]="balanceChartData" [options]="balanceChartOptions" [type]="'bar'">
+                            <canvas baseChart #balanceHistoryChart="base-chart"
+                                [data]="balanceChartData" [options]="balanceChartOptions"
+                                [plugins]="balanceChartPlugins" [type]="'bar'">
                             </canvas>
                         </div>
                     </div>
                 </div>
                 <div class="card-footer bg-light">
+                    @if (!balanceWaterfall) {
+                    <div class="d-flex justify-content-center">
+                        <span class="legend-item">
+                            <span class="legend-symbol"
+                                [style.backgroundColor]="balanceChartData?.datasets?.[0]?.backgroundColor"></span>
+                            <span>Bilan</span>
+                        </span>
+                    </div>
+                    } @else {
                     <!-- Légende personnalisée -->
                     <div class="d-flex flex-wrap gap-3 justify-content-center">
                         <span class="legend-item">
@@ -168,7 +239,49 @@
                                 <circle cx="8" cy="8" r="3"
                                     [ngStyle]="{'fill': balanceChartData?.datasets?.[5]?.pointBackgroundColor}" />
                             </svg>
-                            <span>Total actif</span>
+                            <span>Bilan</span>
+                        </span>
+                    </div>
+                    }
+                </div>
+            </div>
+        </div>
+        <div class="col">
+            <div class="card h-100">
+                <div class="card-header bg-light d-flex align-items-center justify-content-between gap-2">
+                    <h5 class="fw-bold mb-0">Historique des comptes de résultat</h5>
+                    <button type="button" class="btn btn-sm btn-outline-secondary"
+                        (click)="copyHistoryChart(profitAndLossHistoryChart, 'Historique des comptes de résultat')"
+                        title="Copier une image haute résolution">
+                        <i class="bi bi-clipboard"></i> Copier en HD
+                    </button>
+                </div>
+                <div class="card-body p-4">
+                    <div class="chart-container" style="position: relative;">
+                        <canvas baseChart #profitAndLossHistoryChart="base-chart"
+                            [data]="profitAndLossHistoryChartData"
+                            [options]="profitAndLossHistoryChartOptions"
+                            [plugins]="balanceChartPlugins" [type]="'bar'">
+                        </canvas>
+                    </div>
+                </div>
+                <div class="card-footer bg-light">
+                    <div class="d-flex flex-wrap gap-3 justify-content-center">
+                        <span class="legend-item">
+                            <span class="legend-symbol" style="background-color: #43A82FCC"></span>
+                            <span>Recettes</span>
+                        </span>
+                        <span class="legend-item">
+                            <span class="legend-symbol" style="background-color: #55BDE0CC"></span>
+                            <span>Charges</span>
+                        </span>
+                        <span class="legend-item">
+                            <span class="legend-symbol" style="background-color: #058DBFCC"></span>
+                            <span>Bénéfice</span>
+                        </span>
+                        <span class="legend-item">
+                            <span class="legend-symbol" style="background-color: #F59E0BCC"></span>
+                            <span>Déficit</span>
                         </span>
                     </div>
                 </div>

@@ -1,0 +1,241 @@
+<div class="container-fluid container-lg py-3">
+  <div class="d-flex flex-wrap justify-content-between gap-2 mb-3">
+    <h1 class="h3 mb-0">Espace NFC</h1>
+    <button class="btn btn-outline-secondary" [disabled]="busy" (click)="refresh()">Actualiser</button>
+  </div>
+  @if (error && !errorInCard) { <div class="alert alert-danger" role="alert">{{ error }}</div> }
+  <p class="small text-muted" role="status">{{ lockDescription }}</p>
+  @if (busy && !acquiring && !importing) { <p role="status">Opération en cours…</p> }
+  @if (!loaded && !busy) { <p>Les données NFC ne sont pas disponibles. Vérifiez le déploiement du backend puis actualisez.</p> }
+
+  <section class="mb-4" aria-labelledby="nfc-pools-heading">
+    <h2 id="nfc-pools-heading" class="h5">Parc des cartes</h2>
+    <div class="btn-group mb-3" role="group" aria-label="Pools de cartes à afficher">
+      <input id="nfc-show-white" class="btn-check" type="checkbox" [(ngModel)]="showWhiteCards">
+      <label class="btn btn-outline-primary" for="nfc-show-white">Blanches</label>
+      <input id="nfc-show-personal" class="btn-check" type="checkbox" [(ngModel)]="showPersonalCards">
+      <label class="btn btn-outline-primary" for="nfc-show-personal">Nominatives</label>
+    </div>
+    <label for="nfc-search" class="form-label d-block">Rechercher par nom, licence ou UID</label>
+    <div class="input-group mb-3">
+      <input id="nfc-search" class="form-control" [ngModel]="query" (ngModelChange)="searchCards($event)" placeholder="Tous les adhérents et cartes">
+      <button class="btn btn-outline-secondary" (click)="searchCards('')">Effacer</button>
+    </div>
+    @if (showWhiteCards) {
+      <h3 class="h6">Cartes blanches</h3>
+      <div class="alert alert-light border">
+        Cartes blanches : {{ stockCount('AVAILABLE') }} disponible(s) · {{ stockCount('ASSIGNED') }} prêtée(s), y compris désactivées ·
+        {{ stockCount('LOST') + stockCount('RETIRED') }} hors service.
+      </div>
+      <ng-container *ngTemplateOutlet="cardTable; context: { $implicit: whiteCards, surnameFirst: false }"></ng-container>
+    }
+    @if (showPersonalCards) {
+      <h3 class="h6">Cartes nominatives ({{ personalCards.length }})</h3>
+      <ng-container *ngTemplateOutlet="cardTable; context: { $implicit: personalCards, surnameFirst: true }"></ng-container>
+    }
+    @let unclassified = unclassifiedCards;
+    @if (unclassified.length) {
+      <h3 class="h6">Cartes dont le type reste à préciser</h3>
+      <ng-container *ngTemplateOutlet="cardTable; context: { $implicit: unclassified, surnameFirst: false }"></ng-container>
+    }
+  </section>
+
+  <section aria-labelledby="nfc-add-heading">
+    <h2 id="nfc-add-heading" class="h5">Ajouter et gérer des cartes</h2>
+    <div class="row g-3">
+      <div #cardDetails class="col-lg-6">
+        <ng-container *ngTemplateOutlet="unitCard"></ng-container>
+      </div>
+      <div class="col-lg-6">
+        <ng-container *ngTemplateOutlet="batchCards"></ng-container>
+      </div>
+    </div>
+  </section>
+
+  <ng-template #unitCard>
+    <section id="nfc-unit-card" class="card h-100">
+      <div class="card-body">
+        <div class="d-flex align-items-center gap-2 mb-2">
+          <h3 class="h5 mb-0">Carte unitaire : lire et identifier</h3>
+          <app-nfc-reader-indicator [state]="readerState" [description]="readerDescription"></app-nfc-reader-indicator>
+        </div>
+        <p>Lisez une carte pour identifier son titulaire ou enregistrer une nouvelle carte blanche ou nominative.</p>
+        <button class="btn btn-primary" [disabled]="busy || !loaded || readerState !== 'connected' || lockStatus?.occupied !== false"
+          [title]="readerState !== 'connected' ? readerDescription : (lockStatus?.occupied !== false ? lockDescription : '')"
+          (click)="readCard()">Lire une carte</button>
+        @if (lockStatus?.occupied !== false) {
+          <p class="small text-muted mt-2 mb-0" role="status">{{ lockDescription }} La lecture sera disponible après libération du lecteur.</p>
+        }
+        @if (error && errorInCard) { <div class="alert alert-danger mt-3" role="alert">{{ error }}</div> }
+        @if (acquiring) {
+          <span class="ms-2" role="status">Présentez une carte (30 secondes maximum).</span>
+          <button class="btn btn-outline-secondary ms-2" (click)="cancelRead()">Annuler</button>
+        }
+        @if (identified) {
+          <div class="border rounded p-3 mt-3" aria-live="polite">
+            <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+              <code>{{ selectedUid }}</code>
+            @if (selectedCard; as card) {
+              <strong>{{ owner(card.licenseNumber) }}</strong>
+              @if (card.licenseNumber) { <span>— licence {{ card.licenseNumber }}</span> }
+              <span>— {{ cardLabel(card) }}</span>
+            } @else {
+              <span>— Carte non enregistrée dans le club.</span>
+            }
+            </div>
+            @if (selectedCard; as card) {
+              @if (selectedMember; as member) {
+                <span class="me-2">Statut adhérent : <strong>{{ member.lifecycleStatus || 'Non renseigné' }}</strong></span>
+                <button class="btn btn-sm btn-outline-secondary" [disabled]="busy" (click)="openMember()">Ouvrir les paramètres adhérent</button>
+              }
+              <div class="d-flex flex-wrap gap-2 mt-3">
+                @if (!card.kind) {
+                  <button class="btn btn-outline-primary" [disabled]="busy" (click)="cardAction('CLASSIFY_WHITE')">Définir comme carte blanche</button>
+                  <button class="btn btn-outline-primary" [disabled]="busy" (click)="cardAction('CLASSIFY_PERSONAL')">Définir comme carte nominative</button>
+                }
+                @if (card.kind === 'PERSONAL' && card.status === 'DISABLED' && card.stockState !== 'LOST' && card.stockState !== 'RETIRED') {
+                  <button class="btn btn-outline-primary" [disabled]="busy" (click)="cardAction('CLASSIFY_WHITE')">Corriger : carte blanche</button>
+                }
+                @if (card.status === 'ACTIVE') {
+                  <button class="btn btn-outline-warning" [disabled]="busy" (click)="cardAction('DISABLE')">Désactiver</button>
+                }
+                @if (card.kind === 'WHITE' && card.stockState !== 'AVAILABLE' && card.stockState !== 'LOST' && card.stockState !== 'RETIRED') {
+                  <button class="btn btn-outline-success" [disabled]="busy" (click)="cardAction('RETURN')">Restituer et remettre en stock</button>
+                }
+                @if (card.stockState === 'LOST' || card.stockState === 'RETIRED') {
+                  <button class="btn btn-outline-success" [disabled]="busy" (click)="cardAction('RESTORE')">Remettre en service</button>
+                }
+                @if (card.stockState !== 'LOST' && card.stockState !== 'RETIRED') {
+                  <button class="btn btn-outline-danger" [disabled]="busy" (click)="cardAction('RETIRED')">Mettre hors service</button>
+                }
+              </div>
+            } @else {
+              <button class="btn btn-outline-primary" [disabled]="busy" (click)="cardAction('REGISTER_WHITE')">Ajouter au stock des cartes blanches</button>
+            }
+            @if (!selectedCard || (selectedCard.stockState !== 'LOST' && selectedCard.stockState !== 'RETIRED')) {
+              <div class="mt-3">
+                <div class="input-group">
+                  <label for="nfc-owner" class="input-group-text bg-success text-white border-success">Affecter à</label>
+                  <select id="nfc-owner" class="form-select border-success" [class.bg-success-subtle]="!busy" [(ngModel)]="license" [disabled]="busy"
+                    [attr.aria-describedby]="conflictingCard ? 'nfc-active-card-conflict' : null">
+                    <option value="">Sélectionner un adhérent actif</option>
+                    @for (member of activeMembersByName; track member.id) {
+                      <option [value]="member.license_number">{{ member.lastname }} {{ member.firstname }} — {{ member.license_number }}</option>
+                    }
+                  </select>
+                  <button class="btn btn-success"
+                    [disabled]="busy || !license || !!conflictingCard || (selectedCard && !selectedCard.kind) || (selectedCard?.status === 'ACTIVE' && selectedCard?.licenseNumber === license)"
+                    (click)="cardAction('ASSIGN')">Valider</button>
+                </div>
+                @if (conflictingCard; as conflict) {
+                  <p id="nfc-active-card-conflict" class="text-danger small mt-2">Cet adhérent possède déjà une carte active ({{ conflict.uid }}). Désactivez-la avant d’attribuer une autre carte.</p>
+                }
+              </div>
+            }
+            @if (history.length) {
+              <details class="mt-3">
+                <summary>Historique de cette carte ({{ history.length }})</summary>
+                @for (entry of history; track entry.id) {
+                  <div class="border-top py-2">
+                    {{ entry.createdAt | date:'dd/MM/yyyy HH:mm' }} — {{ entry.action === 'LOST' || entry.action === 'RETIRED' ? 'Mise hors service' : entry.action }} — opérateur {{ entry.actor }}
+                    <details><summary>Détails avant / après</summary><pre class="text-wrap">{{ entry.before | json }}</pre><pre class="text-wrap">{{ entry.after | json }}</pre></details>
+                  </div>
+                }
+              </details>
+            }
+          </div>
+        }
+      </div>
+    </section>
+  </ng-template>
+
+  <ng-template #cardTable let-cards let-surnameFirst="surnameFirst">
+    <div class="table-responsive">
+      <table class="table table-striped align-middle">
+        <thead><tr><th>UID</th><th>Titulaire</th><th>Type / état</th><th>Action</th></tr></thead>
+        <tbody>
+          @for (card of cards; track card.uid) {
+            <tr><td><code>{{ card.uid }}</code></td><td>{{ owner(card.licenseNumber, surnameFirst) }}<br>{{ card.licenseNumber }}</td>
+              <td>{{ cardLabel(card) }}</td><td><button class="btn btn-sm btn-outline-primary" [disabled]="busy || !loaded" (click)="selectCard(card.uid); cardDetails.scrollIntoView({ behavior: 'smooth', block: 'start' })">Consulter</button></td></tr>
+          } @empty { <tr><td colspan="4">Aucune carte pour cette recherche.</td></tr> }
+        </tbody>
+      </table>
+    </div>
+  </ng-template>
+
+  <ng-template #batchCards>
+    <section class="card h-100">
+      <div class="card-body">
+    <h3 class="h5">Import par lot CSV</h3>
+    <p>Le fichier CSV doit être au <button type="button" class="btn btn-link p-0 align-baseline" (click)="downloadTemplate()" aria-label="Télécharger le modèle CSV">format suivant</button> : colonnes <code>prenom, nom, licence, uid</code>, dans cet ordre. Maximum 500 cartes / 2 Mo.</p>
+    <div class="d-flex align-items-center gap-2 mb-2">
+      <input id="nfc-import-file" class="form-control" type="file"
+        aria-label="Fichier fournisseur" accept=".csv" [disabled]="busy" (change)="readFile($event)">
+    </div>
+    @if (busy && !importing && !checks.length) {
+      <p role="status">Lecture et vérification du fichier en cours…</p>
+    }
+    @if (!busy && fileRows.length && !checks.length) {
+      <button class="btn btn-outline-primary mb-3" [disabled]="busy" (click)="preview()">Réessayer les vérifications</button>
+    }
+    @if (checks.length) {
+      @let summary = importSummary;
+      <button class="btn btn-outline-secondary mb-3" (click)="downloadReport()">Télécharger le rapport</button>
+      <div class="alert" [class.alert-success]="canImport" [class.alert-danger]="!canImport" role="status">
+        <strong>{{ checks.length }} ligne{{ checks.length > 1 ? 's' : '' }} vérifiée{{ checks.length > 1 ? 's' : '' }} :
+          {{ summary.create }} à créer, {{ summary.skip }} déjà attribuée(s) au même adhérent, {{ summary.error }} anomalie(s).</strong>
+        <div>Contrôles automatiques : UID valides et uniques, adhérents actifs, noms et prénoms correspondants.</div>
+        @if (summary.skip) {
+          <div>Une carte déjà active pour le même adhérent reste inchangée.</div>
+        }
+        @if (!canImport) {
+          <div>Corrigez les anomalies ci-dessous, puis rechargez et vérifiez le fichier. Aucune carte ne sera enregistrée avant confirmation.</div>
+        }
+      </div>
+      @if (importErrors.length) {
+        <div class="table-responsive"><table class="table table-sm table-danger">
+          <thead><tr><th>Ligne</th><th>Prénom</th><th>Nom</th><th>Licence</th><th>UID</th><th>Anomalie</th></tr></thead>
+          <tbody>@for (row of importErrors; track row.line) {
+            <tr><td>{{ row.line }}</td><td>{{ row.firstname }}</td><td>{{ row.lastname }}</td><td>{{ row.licenseNumber }}</td><td>{{ row.uid }}</td><td>{{ row.message }}</td></tr>
+          }</tbody>
+        </table></div>
+      }
+      <button class="btn btn-success mb-3" [disabled]="busy || !canImport" (click)="startImport()">Confirmer et lancer l’import</button>
+      <details class="mb-3">
+        <summary>Détail des {{ checks.length }} lignes vérifiées</summary>
+        <div class="table-responsive" style="max-height: 24rem; overflow: auto"><table class="table table-sm">
+        <thead><tr><th>Ligne</th><th>Prénom</th><th>Nom</th><th>Licence</th><th>UID</th><th>Résultat</th></tr></thead>
+        <tbody>@for (row of checks; track row.line) {
+          <tr [class.table-danger]="row.outcome === 'ERROR'"><td>{{ row.line }}</td><td>{{ row.firstname }}</td><td>{{ row.lastname }}</td><td>{{ row.licenseNumber }}</td><td>{{ row.uid }}</td><td>{{ row.message }}</td></tr>
+        }</tbody>
+        </table></div>
+      </details>
+    }
+    @if (reportBatch; as batch) {
+      <p class="mt-3" role="status">Lot {{ batch.filename }} : {{ batch.cursor }} / {{ batch.rows.length }} lignes traitées.</p>
+      <div class="progress mb-3" role="progressbar" aria-label="Progression de l’import NFC"
+        [attr.aria-valuenow]="batch.cursor" aria-valuemin="0" [attr.aria-valuemax]="batch.rows.length">
+        <div class="progress-bar" [style.width.%]="batch.cursor / batch.rows.length * 100">
+          {{ batch.cursor / batch.rows.length * 100 | number:'1.0-0' }} %
+        </div>
+      </div>
+      @if (importing) { <button class="btn btn-outline-warning mb-3" (click)="stopImport = true">Suspendre après la ligne en cours</button> }
+      <button class="btn btn-outline-secondary mb-3 ms-2" (click)="downloadReport(batch)">Rapport des résultats enregistrés</button>
+    }
+    <h4 class="h6 mt-3">Lots enregistrés</h4>
+    <p>Un lot interrompu peut être repris. Les lignes déjà traitées ne sont pas rejouées. Après correction des erreurs d’un lot terminé, vérifiez à nouveau le fichier.</p>
+    <ul class="list-group">
+      @for (batch of data.batches; track batch.id) {
+        <li class="list-group-item">
+          {{ batch.createdAt | date:'dd/MM/yyyy HH:mm' }} — {{ batch.filename }} — {{ batch.cursor }}/{{ batch.rows.length }} — opérateur {{ batch.actor }}
+          <button class="btn btn-sm btn-outline-secondary ms-2" (click)="downloadReport(batch)">Rapport</button>
+          @if (batch.cursor < batch.rows.length) {
+            <button class="btn btn-sm btn-outline-primary ms-2" [disabled]="busy" (click)="resumeImport(batch)">Reprendre</button>
+          }
+        </li>
+      } @empty { <li class="list-group-item">Aucun lot enregistré.</li> }
+    </ul>
+      </div>
+    </section>
+  </ng-template>
+</div>

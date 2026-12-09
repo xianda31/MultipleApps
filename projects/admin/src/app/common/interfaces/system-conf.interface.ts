@@ -14,6 +14,7 @@ export interface Fee_rate {
     key: FEE_RATE;
     member_price: number;
     non_member_price: number;
+    payment_preference?: 'card' | 'euro';
 };
 
 
@@ -34,6 +35,9 @@ export interface Revenue_and_expense_tree {
 }
 export interface SystemConfiguration {
     club_identifier: string;
+    ffb_club_code?: string;
+    ffb_organization_id?: string;
+    ffb_club_name?: string;
     trace_mode: boolean;
     include_system_visits?: boolean;
     season?: string; // lecture seule depuis S3 (compatibilité anciens fichiers) — géré localement par SystemDataService
@@ -45,6 +49,7 @@ export interface SystemConfiguration {
 
     online_payment_active: boolean;
     tpe_payment_active: boolean;
+    nfc_check_in_active?: boolean;
     web_push_active?: boolean;
     CB_fees_account: string;
     minimum_cb_amount: number;

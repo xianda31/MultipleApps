@@ -3,18 +3,33 @@ import { generateClient } from 'aws-amplify/api';
 import { catchError, defer, from, lastValueFrom, map, merge, Observable, of, switchMap, tap, filter } from 'rxjs';
 import { safeGetCurrentUser$ } from '../authentification/safe-auth';
 import { Member, Member_input } from '../interfaces/member.interface';
-import { BookEntry } from '../interfaces/accounting.interface';
+import { BookEntry, Operation } from '../interfaces/accounting.interface';
 import { Schema } from '../../../../../../amplify/data/resource';
 import { Product, Product_input } from '../../back/products/product.interface';
 import { StripeProduct, StripeProductInput } from '../../back/products/stripe-product.interface';
 import { PlayBook, PlayBook_input } from '../../back/game-cards/game-card.interface';
 import { Page, Page_input, Snippet, Snippet_input } from '../interfaces/page_snippet.interface';
-import { FEE_RATE, Game, GameCheckIn, GameFeeConfiguration, Game_input } from '../../back/fees/fees.interface';
+import {
+  FEE_RATE,
+  Game,
+  GamePlayersAction,
+  GameCheckIn,
+  GameFeeConfiguration,
+  Game_input,
+  GameSettlement,
+  GameSettlementAcquisition,
+  GameSettlementContext,
+  GameSettlementPhase,
+} from '../../back/fees/fees.interface';
 import { NavItem, NavItem_input } from '../interfaces/navitem.interface';
 import { AssistanceRequest, AssistanceRequestInput } from '../interfaces/assistance-request.interface';
 import { MailingList, MailingListInput } from '../../back/mailing/mailing-list.interface';
 import { classifyMemberLookupError, sanitizeGraphqlErrors } from '../authentification/member-lookup-diagnostics';
 import { collectStripeTransactionPages } from './stripe-transaction-pagination';
+import { canResumeGameSettlement } from '../../back/fees/fees-collector/fees-settlement.util';
+import { decodeGamePlayers } from '../../back/fees/fees-collector/fees-pairs.util';
+import { GameCardAdvanceRequest, GameCardAdvanceResult, PreviousGameCardAdvance } from '../../../../../common/game-card-advance';
+import outputs from '../../../../../../amplify_outputs.json';
 
 @Injectable({
   providedIn: 'root'
@@ -589,6 +604,10 @@ export class DBhandler {
 
   // VISIT TRACKING SERVICE
 
+  private readonly visitDiagnosticsSupported =
+    Object.prototype.hasOwnProperty.call(outputs.data.model_introspection.models.VisitSession.fields, 'observedPageViews')
+    && Object.prototype.hasOwnProperty.call(outputs.data.model_introspection.models.VisitSession.fields, 'entryPage');
+
   async createVisitSession(input: {
     sessionId: string;
     date: string;
@@ -596,6 +615,8 @@ export class DBhandler {
     firstSeenAt: string;
     lastSeenAt: string;
     pageViewCount: number;
+    observedPageViews?: number;
+    entryPage?: string;
     authenticated: boolean;
     groupName?: string;
     section: string;
@@ -603,7 +624,9 @@ export class DBhandler {
   }): Promise<void> {
     const authMode = await lastValueFrom(this._authMode());
     const client = generateClient<Schema>({ authMode });
-    const { errors } = await client.models.VisitSession.create(input);
+    const { observedPageViews, entryPage, ...legacyInput } = input;
+    const { errors } = await client.models.VisitSession.create(this.visitDiagnosticsSupported
+      ? input : legacyInput);
     if (errors) throw errors;
   }
 
@@ -614,6 +637,8 @@ export class DBhandler {
     firstSeenAt: string;
     lastSeenAt: string;
     pageViewCount: number;
+    observedPageViews?: number | null;
+    entryPage?: string | null;
     authenticated: boolean;
     groupName?: string | null;
     section: string;
@@ -630,6 +655,8 @@ export class DBhandler {
       firstSeenAt: string;
       lastSeenAt: string;
       pageViewCount: number;
+      observedPageViews?: number | null;
+      entryPage?: string | null;
       authenticated: boolean;
       groupName?: string | null;
       section: string;
@@ -641,6 +668,7 @@ export class DBhandler {
     sessionId: string;
     lastSeenAt: string;
     pageViewCount: number;
+    observedPageViews?: number;
     authenticated: boolean;
     groupName?: string;
     section?: string;
@@ -648,7 +676,9 @@ export class DBhandler {
   }): Promise<void> {
     const authMode = await lastValueFrom(this._authMode());
     const client = generateClient<Schema>({ authMode });
-    const { errors } = await client.models.VisitSession.update(input);
+    const { observedPageViews, ...legacyInput } = input;
+    const { errors } = await client.models.VisitSession.update(this.visitDiagnosticsSupported
+      ? input : legacyInput);
     if (errors) throw errors;
   }
 
@@ -659,6 +689,8 @@ export class DBhandler {
     authenticated: boolean;
     groupName?: string | null;
     section: string;
+    observedPageViews?: number | null;
+    entryPage?: string | null;
   }[]> {
     return this._authMode().pipe(
       switchMap((authMode) => {
@@ -671,6 +703,8 @@ export class DBhandler {
             authenticated: boolean;
             groupName?: string | null;
             section: string;
+            observedPageViews?: number | null;
+            entryPage?: string | null;
           }[] = [];
           let nextToken: string | null | undefined;
 
@@ -678,7 +712,9 @@ export class DBhandler {
             const page = await client.models.VisitSession.list({
               limit: 1000,
               nextToken: nextToken || undefined,
-              selectionSet: ['sessionId', 'date', 'authenticated', 'groupName'],
+              selectionSet: this.visitDiagnosticsSupported
+                ? ['sessionId', 'date', 'authenticated', 'groupName', 'observedPageViews', 'entryPage']
+                : ['sessionId', 'date', 'authenticated', 'groupName'],
             });
             if (page.errors?.length) {
               if (this.isUnauthorizedGraphQLError(page.errors)) throw page.errors;
@@ -692,12 +728,16 @@ export class DBhandler {
               date?: string | null;
               authenticated?: boolean | null;
               groupName?: string | null;
+              observedPageViews?: number | null;
+              entryPage?: string | null;
             }[] | null) ?? [])
               .filter((session): session is {
                 sessionId: string;
                 date: string;
                 authenticated: boolean;
                 groupName?: string | null;
+                observedPageViews?: number | null;
+                entryPage?: string | null;
               } => Boolean(session?.sessionId && session?.date && typeof session.authenticated === 'boolean'))
               .map(session => ({
                 ...session,
@@ -1183,24 +1223,14 @@ export class DBhandler {
       fee_rate: game.fee_rate,
       alphabetic_sort: game.alphabetic_sort,
       tournament: game.tournament,
-      gamers: JSON.stringify(game.gamers)
+      gamers: JSON.stringify(game.gamers.map(player => ({ ...player, photo_url$: null })))
     };
     const authMode = await lastValueFrom(this._authMode());
     const client = generateClient<Schema>({ authMode: authMode });
     const { data: game_output_raw, errors } = await client.models.Game.create(game_input);
     if (errors) throw errors;
-    const game_output = game_output_raw as any;
-    let created_game = game_output
-      ? {
-        ...game_output,
-        gamers: typeof game_output.gamers === 'string'
-          ? JSON.parse(game_output.gamers)
-          : game_output.gamers,
-        fee_rate: this.normalizeGameFeeRate(game_output.fee_rate)
-      }
-      : null;
-    if (!created_game) throw new Error('Game creation failed: game_output is null');
-    return created_game as unknown as Game;
+    if (!game_output_raw) throw new Error('Game creation failed: game_output is null');
+    return this.decodeSharedGame(game_output_raw);
   }
 
   async readGame(season: string, trn_id: number): Promise<Game | null> {
@@ -1208,24 +1238,13 @@ export class DBhandler {
     const authMode = await lastValueFrom(this._authMode());
     const client = generateClient<Schema>({ authMode: authMode });
     const { data: game_output_raw, errors } = await client.models.Game.get({ gameId: game_id });
-    // console.log('Game.read output:', game_output);
     if (errors) throw errors;
-    const game_output = game_output_raw as any;
-    let read_game = game_output
-      ? {
-        ...game_output,
-        gamers: typeof game_output.gamers === 'string'
-          ? JSON.parse(game_output.gamers)
-          : game_output.gamers,
-        fee_rate: this.normalizeGameFeeRate(game_output.fee_rate)
-      }
-      : null;
-    return read_game as unknown as Game | null;
+    return game_output_raw ? this.decodeSharedGame(game_output_raw) : null;
   }
 
   async updateGame(game: Game): Promise<Game> {
     const game_id = this.create_custom_key(game.season, game.tournament!.id);
-    let game_input: Game_input = {
+    let game_input: Omit<Game_input, 'gamers'> = {
       gameId: game_id,
       season: game.season,
       fee_rate: game.fee_rate,
@@ -1234,24 +1253,13 @@ export class DBhandler {
       fees_doubled: game.fees_doubled,
       alphabetic_sort: game.alphabetic_sort,
       tournament: game.tournament,
-      gamers: JSON.stringify(game.gamers)
     };
     const authMode = await lastValueFrom(this._authMode());
     const client = generateClient<Schema>({ authMode: authMode });
     const { data: game_output_raw, errors } = await client.models.Game.update(game_input);
     if (errors) throw errors;
-    const game_output = game_output_raw as any;
-    let updated_game = game_output
-      ? {
-        ...game_output,
-        gamers: typeof game_output.gamers === 'string'
-          ? JSON.parse(game_output.gamers)
-          : game_output.gamers,
-        fee_rate: this.normalizeGameFeeRate(game_output.fee_rate)
-      }
-      : null;
-    if (!updated_game) throw new Error('Game update failed: game_output is null');
-    return updated_game as unknown as Game;
+    if (!game_output_raw) throw new Error('Game update failed: game_output is null');
+    return this.decodeSharedGame(game_output_raw);
   }
 
   async deleteGame(season: string, trn_id: number): Promise<boolean> {
@@ -1263,7 +1271,93 @@ export class DBhandler {
     return true;
   }
 
-  async upsertGameCheckIn(checkIn: Omit<GameCheckIn, 'updatedAt'>): Promise<GameCheckIn> {
+  private decodeSharedGame(data: Schema['Game']['type']): Game {
+    return { ...data, tournament: data.tournament ?? null, gamers: decodeGamePlayers(data.gamers),
+      fee_rate: this.normalizeGameFeeRate(data.fee_rate) };
+  }
+
+  async initializeGamePlayers(game: Game): Promise<Game> {
+    const existing = await this.readGame(game.season, game.tournament!.id);
+    if (existing) return existing;
+    try {
+      return await this.createGame({ ...game, gamers: game.gamers.map(player => ({ ...player, photo_url$: null })) });
+    } catch (error) {
+      const winner = await this.readGame(game.season, game.tournament!.id);
+      if (!winner) throw error;
+      console.info('[FeesCollector] Tournament list initialized by another post.');
+      return winner;
+    }
+  }
+
+  async mutateGamePlayers(gameId: string, action: GamePlayersAction, expectedRoster?: string): Promise<Game> {
+    const authMode = await lastValueFrom(this._authMode());
+    const client = generateClient<Schema>({ authMode });
+    const { data, errors } = await client.mutations.mutateGamePlayers({
+      gameId, action: JSON.stringify(action), expectedRoster,
+    });
+    if (errors?.length) throw new Error(errors.map(error => error.message).join('\n'));
+    if (!data) throw new Error('Tournament player update returned no data');
+    return this.decodeSharedGame(data);
+  }
+
+  private async callGameCardAdvance(input: object): Promise<unknown> {
+    const client = generateClient<Schema>({ authMode: 'userPool' });
+    const { data, errors } = await client.mutations.gameCardAdvance({ input: JSON.stringify(input) });
+    if (errors?.length) throw new Error(errors.map(error => error.message).join('\n'));
+    if (data == null) throw new Error('Réponse de l’avance indisponible.');
+    return typeof data === 'string' ? JSON.parse(data) : data;
+  }
+
+  async previousGameCardAdvances(gameId: string, memberIds: string[]): Promise<PreviousGameCardAdvance[]> {
+    const result = await this.callGameCardAdvance({ action: 'previous', gameId, memberIds });
+    if (!Array.isArray(result) || !result.every(item => item && typeof item.memberId === 'string'
+      && typeof item.operationId === 'string')) {
+      throw new Error('Réponse des avances précédentes invalide.');
+    }
+    return result;
+  }
+
+  async createGameCardAdvance(request: GameCardAdvanceRequest): Promise<GameCardAdvanceResult> {
+    const result = await this.callGameCardAdvance({ action: 'create', ...request });
+    if (!result || typeof result !== 'object'
+      || !('bookEntryId' in result) || typeof result.bookEntryId !== 'string'
+      || !('playBookId' in result) || typeof result.playBookId !== 'string'
+      || !('replayed' in result) || typeof result.replayed !== 'boolean') {
+      throw new Error('Réponse de l’avance invalide.');
+    }
+    return { bookEntryId: result.bookEntryId, playBookId: result.playBookId, replayed: result.replayed };
+  }
+
+  observeGamePlayers(gameId: string): Observable<Game> {
+    return this._authMode().pipe(switchMap(authMode => new Observable<Game>(observer => {
+      const client = generateClient<Schema>({ authMode });
+      const subscription = client.subscriptions.onGamePlayersChanged({ gameId }).subscribe({
+        next: data => {
+          try {
+            if (data) observer.next(this.decodeSharedGame(data));
+          } catch (error) {
+            observer.error(error);
+          }
+        },
+        error: error => observer.error(error),
+      });
+      return () => subscription.unsubscribe();
+    })));
+  }
+
+  async upsertGameCheckIn(checkIn: Omit<GameCheckIn, 'updatedAt'>, expectedVersion?: string | null, lockToken?: string): Promise<GameCheckIn> {
+    if (expectedVersion !== undefined) {
+      const saved = await this.mutateGamePlayers(checkIn.gameId, {
+        type: 'check-in', license: checkIn.license, mode: checkIn.mode, source: checkIn.source, expectedVersion,
+        ...(lockToken ? { lockToken } : {}),
+      });
+      const player = saved.gamers.find(candidate => candidate.license === checkIn.license);
+      if (!player?.check_in_updated_at || !player.check_in_source || !player.check_in_updated_by) {
+        throw new Error('Tournament check-in returned no version or author');
+      }
+      return { ...checkIn, source: player.check_in_source, updatedBy: player.check_in_updated_by,
+        updatedAt: player.check_in_updated_at };
+    }
     const authMode = await lastValueFrom(this._authMode());
     const client = generateClient<Schema>({ authMode });
     const model = client.models.GameCheckIn;
@@ -1289,12 +1383,18 @@ export class DBhandler {
   async listGameCheckIns(gameId: string): Promise<GameCheckIn[]> {
     const authMode = await lastValueFrom(this._authMode());
     const client = generateClient<Schema>({ authMode });
-    const { data, errors } = await client.models.GameCheckIn.gameCheckInsByGame(
-      { gameId },
-      { limit: 300 },
-    );
-    if (errors) throw errors;
-    return (data ?? []) as unknown as GameCheckIn[];
+    const checkIns: GameCheckIn[] = [];
+    let nextToken: string | null | undefined;
+    do {
+      const page = await client.models.GameCheckIn.gameCheckInsByGame(
+        { gameId },
+        { limit: 300, nextToken: nextToken || undefined },
+      );
+      if (page.errors?.length) throw page.errors;
+      checkIns.push(...(page.data as unknown as GameCheckIn[]));
+      nextToken = page.nextToken;
+    } while (nextToken);
+    return checkIns;
   }
 
   async readGameCheckIn(gameId: string, license: string): Promise<GameCheckIn | null> {
@@ -1350,7 +1450,8 @@ export class DBhandler {
   }
 
   async updateGameFeeConfiguration(
-    configuration: Omit<GameFeeConfiguration, 'updatedAt'>,
+    configuration: Pick<GameFeeConfiguration, 'gameId' | 'updatedBy'>
+      & Partial<Omit<GameFeeConfiguration, 'gameId' | 'updatedBy' | 'updatedAt'>>,
   ): Promise<GameFeeConfiguration> {
     const authMode = await lastValueFrom(this._authMode());
     const client = generateClient<Schema>({ authMode });
@@ -1388,35 +1489,138 @@ export class DBhandler {
     if (errors) throw errors;
   }
 
-  async readGameSettlementStatus(gameId: string): Promise<string | null> {
+  async readGameSettlement(gameId: string): Promise<GameSettlement | null> {
     const authMode = await lastValueFrom(this._authMode());
     const client = generateClient<Schema>({ authMode });
     const { data, errors } = await client.models.GameSettlement.get({ gameId });
     if (errors) throw errors;
-    return data?.status ?? null;
+    return data as unknown as GameSettlement | null;
+  }
+
+  async readGameSettlementStatus(gameId: string): Promise<string | null> {
+    return (await this.readGameSettlement(gameId))?.status ?? null;
   }
 
   async acquireGameSettlement(
     gameId: string,
-    lockedBy: string,
-  ): Promise<'acquired' | 'closing' | 'completed' | 'failed'> {
+    context: GameSettlementContext,
+  ): Promise<GameSettlementAcquisition> {
     const authMode = await lastValueFrom(this._authMode());
     const client = generateClient<Schema>({ authMode });
+    const resumeExisting = async (existing: GameSettlement): Promise<GameSettlementAcquisition> => {
+      if (existing.status !== 'closing') {
+        return { outcome: existing.status, settlement: existing };
+      }
+
+      if (!canResumeGameSettlement(existing, context)) {
+        return { outcome: 'closing', settlement: existing };
+      }
+
+      const heartbeatAt = new Date().toISOString();
+      const { data, errors } = await client.models.GameSettlement.update({
+        gameId,
+        lockedBy: context.lockedBy,
+        tabId: context.tabId,
+        clientBuild: context.clientBuild,
+        heartbeatAt,
+        error: null,
+        errorPhase: null,
+        errorAt: null,
+        errorDetails: null,
+      });
+      if (errors) throw errors;
+      return {
+        outcome: 'resumed',
+        settlement: data as unknown as GameSettlement,
+      };
+    };
+
     const { data: existing, errors: readErrors } = await client.models.GameSettlement.get({ gameId });
     if (readErrors) throw readErrors;
-    if (existing) return existing.status as 'closing' | 'completed' | 'failed';
+    if (existing) return resumeExisting(existing as unknown as GameSettlement);
 
+    const now = new Date().toISOString();
     const { data, errors } = await client.models.GameSettlement.create({
       gameId,
       status: 'closing',
-      lockedBy,
+      lockedBy: context.lockedBy,
+      phase: 'locked',
+      resumeToken: context.resumeToken,
+      tabId: context.tabId,
+      clientBuild: context.clientBuild,
+      startedAt: now,
+      heartbeatAt: now,
+      totalCardPayers: context.totalCardPayers,
+      processedCardPayers: 0,
+      processedLicenses: [],
     });
-    if (data && !errors) return 'acquired';
+    if (data && !errors) {
+      return {
+        outcome: 'acquired',
+        settlement: data as unknown as GameSettlement,
+      };
+    }
 
     const { data: winner, errors: retryErrors } = await client.models.GameSettlement.get({ gameId });
     if (retryErrors) throw retryErrors;
-    if (winner) return winner.status as 'closing' | 'completed' | 'failed';
+    if (winner) return resumeExisting(winner as unknown as GameSettlement);
     throw errors ?? new Error('Unable to acquire GameSettlement lock');
+  }
+
+  async updateGameSettlementProgress(
+    gameId: string,
+    progress: {
+      phase?: GameSettlementPhase;
+      processedCardPayers?: number;
+      processedLicenses?: string[];
+      activeLicense?: string | null;
+      activeStampCountBefore?: number | null;
+      activeStampsRequired?: number | null;
+    },
+  ): Promise<GameSettlement> {
+    const authMode = await lastValueFrom(this._authMode());
+    const client = generateClient<Schema>({ authMode });
+    const { data, errors } = await client.models.GameSettlement.update({
+      gameId,
+      ...progress,
+      heartbeatAt: new Date().toISOString(),
+      error: null,
+      errorPhase: null,
+      errorAt: null,
+      errorDetails: null,
+    });
+    if (errors) throw errors;
+    return data as unknown as GameSettlement;
+  }
+
+  async touchGameSettlement(gameId: string, tabId: string): Promise<void> {
+    const authMode = await lastValueFrom(this._authMode());
+    const client = generateClient<Schema>({ authMode });
+    const { errors } = await client.models.GameSettlement.update({
+      gameId,
+      tabId,
+      heartbeatAt: new Date().toISOString(),
+    });
+    if (errors) throw errors;
+  }
+
+  async recordGameSettlementError(
+    gameId: string,
+    phase: string,
+    error: string,
+    errorDetails: string,
+  ): Promise<void> {
+    const authMode = await lastValueFrom(this._authMode());
+    const client = generateClient<Schema>({ authMode });
+    const { errors } = await client.models.GameSettlement.update({
+      gameId,
+      error,
+      errorPhase: phase,
+      errorAt: new Date().toISOString(),
+      errorDetails,
+      heartbeatAt: new Date().toISOString(),
+    });
+    if (errors) throw errors;
   }
 
   async completeGameSettlement(gameId: string): Promise<void> {
@@ -1425,7 +1629,15 @@ export class DBhandler {
     const { errors } = await client.models.GameSettlement.update({
       gameId,
       status: 'completed',
+      phase: 'completed',
+      activeLicense: null,
+      activeStampCountBefore: null,
+      activeStampsRequired: null,
+      heartbeatAt: new Date().toISOString(),
       error: null,
+      errorPhase: null,
+      errorAt: null,
+      errorDetails: null,
     });
     if (errors) throw errors;
   }
@@ -1437,6 +1649,8 @@ export class DBhandler {
       gameId,
       status: 'failed',
       error,
+      errorAt: new Date().toISOString(),
+      heartbeatAt: new Date().toISOString(),
     });
     if (errors) throw errors;
   }
@@ -1509,6 +1723,21 @@ export class DBhandler {
     );
   }
   // QUERY (all) OBSERVABLE
+  listAllPlayBooks(): Observable<PlayBook[]> {
+    return this._authMode().pipe(switchMap(authMode => from((async () => {
+      const client = generateClient<Schema>({ authMode });
+      const cards: PlayBook[] = [];
+      let nextToken: string | null | undefined;
+      do {
+        const page = await client.models.PlayBook.list({ limit: 300, nextToken: nextToken || undefined });
+        if (page.errors?.length) throw new Error(page.errors.map(error => error.message).join('\n'));
+        cards.push(...(page.data as unknown as PlayBook[]));
+        nextToken = page.nextToken;
+      } while (nextToken);
+      return cards;
+    })())));
+  }
+
   // onlySynced=true: skip the initial partial page and emit when fully synced; keeps live updates
   // onlySynced=false: emit immediately with partial results and continue with updates
   queryPlayBooks(onlySynced: boolean = true): Observable<PlayBook[]> {
@@ -1604,7 +1833,7 @@ export class DBhandler {
     const client = generateClient<Schema>({ authMode: authMode });
     const { data, errors } = await client.models.BookEntry.get(
       { id: id },
-      { selectionSet: ['id', 'season', 'tag', 'stripeTag', 'stripeSessionId', 'status', 'purchasedItems.*', 'date', 'amounts', 'operations.*', 'transaction_id', 'cheque_ref', 'deposit_ref', 'bank_report', 'invoice_ref'] }
+      { selectionSet: ['id', 'season', 'tag', 'stripeTag', 'stripeSessionId', 'status', 'purchasedItems.*', 'date', 'amounts', 'operations.*', 'transaction_id', 'cheque_ref', 'deposit_ref', 'bank_report', 'invoice_ref', 'ticketingClosureId'] }
 
     );
     if (errors) throw errors;
@@ -1618,6 +1847,28 @@ export class DBhandler {
     let jsonified_entry = this.jsonified_entry(entry);
     const { data, errors } = await client.models.BookEntry.update(jsonified_entry);
     if (errors) return Promise.reject(errors);
+    return this.parsed_entry(data as unknown as BookEntry);
+  }
+
+  async updateBookEntryDocumentation(
+    id: string,
+    changes: { tag?: string | null; invoice_ref?: string | null; operations?: Operation[] },
+  ): Promise<BookEntry> {
+    const authMode = await lastValueFrom(this._authMode());
+    const client = generateClient<Schema>({ authMode });
+    const { operations, ...references } = changes;
+    const { data, errors } = await client.models.BookEntry.update({
+      id,
+      ...references,
+      ...(operations ? {
+        operations: operations.map(operation => ({
+          ...operation,
+          values: JSON.stringify(operation.values),
+        })),
+      } : {}),
+    });
+    if (errors?.length) throw errors;
+    if (!data) throw new Error('La modification documentaire n’a retourné aucune écriture.');
     return this.parsed_entry(data as unknown as BookEntry);
   }
 

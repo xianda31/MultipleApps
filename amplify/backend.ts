@@ -2,7 +2,7 @@ import * as path from "path";
 import { execFileSync } from "child_process";
 import { NodejsFunction } from "aws-cdk-lib/aws-lambda-nodejs";
 import { defineBackend } from "@aws-amplify/backend";
-import { ArnFormat, Duration, Stack } from "aws-cdk-lib";
+import { ArnFormat, Duration, RemovalPolicy, Stack } from "aws-cdk-lib";
 import { Rule, Schedule } from "aws-cdk-lib/aws-events";
 import { LambdaFunction } from "aws-cdk-lib/aws-events-targets";
 import { Architecture, CfnFunction, Code, LayerVersion, Runtime } from "aws-cdk-lib/aws-lambda";
@@ -15,7 +15,7 @@ import {
 import {  HttpUserPoolAuthorizer} from "aws-cdk-lib/aws-apigatewayv2-authorizers";
 import { HttpLambdaIntegration } from "aws-cdk-lib/aws-apigatewayv2-integrations";
 import { Policy, PolicyStatement, Effect } from "aws-cdk-lib/aws-iam";
-import { CfnTable } from "aws-cdk-lib/aws-dynamodb";
+import { AttributeType, BillingMode, CfnTable, Table } from "aws-cdk-lib/aws-dynamodb";
 import { BlockPublicAccess, Bucket, BucketEncryption, EventType } from "aws-cdk-lib/aws-s3";
 import { LambdaDestination } from "aws-cdk-lib/aws-s3-notifications";
 import { ffbProxy } from "./functions/ffb-proxy/resource";
@@ -29,8 +29,15 @@ import { processBookEntryActions } from "./functions/process-book-entry-actions/
 import { processCmsImage } from "./functions/process-cms-image/resource";
 import { expireFeaturedSnippets } from "./functions/expire-featured-snippets/resource";
 import { sendWebPush } from "./functions/send-web-push/resource";
+import { nfcManagement } from "./functions/nfc-management/resource";
+import { nfcLock } from "./functions/nfc-lock/resource";
+import { gamePlayers } from "./functions/game-players/resource";
+import { gameCardAdvance } from "./functions/game-card-advance/resource";
+import { ticketingClose } from "./functions/ticketing-close/resource";
+import { memberUsage } from "./functions/member-usage/resource";
 import { auth } from "./auth/resource";
 import { data } from "./data/resource";
+import { configureGamePlayersSubscription } from "./data/game-players-subscription";
 import { storage } from "./storage/resource";
 
 
@@ -49,9 +56,134 @@ const backend = defineBackend({
   processCmsImage,
   expireFeaturedSnippets,
   sendWebPush,
+  nfcManagement,
+  nfcLock,
+  gamePlayers,
+  gameCardAdvance,
+  ticketingClose,
+  memberUsage,
 });
 
+configureGamePlayersSubscription(backend.data, ['onNfcCollectorPublished', 'onNfcVerdictPublished']);
+
+const usageLambda = backend.memberUsage.resources.lambda;
+const usageStateTable = new Table(Stack.of(usageLambda), 'MemberUsageState', {
+  partitionKey: { name: 'memberId', type: AttributeType.STRING },
+  billingMode: BillingMode.PAY_PER_REQUEST,
+  timeToLiveAttribute: 'ttl',
+  removalPolicy: RemovalPolicy.RETAIN,
+});
+usageStateTable.grantReadWriteData(usageLambda);
+backend.memberUsage.addEnvironment('STATE_TABLE', usageStateTable.tableName);
+backend.data.resources.tables['Member'].grantReadData(usageLambda);
+backend.memberUsage.addEnvironment('MEMBER_TABLE', backend.data.resources.tables['Member'].tableName);
+const usageDailyTable = backend.data.resources.tables['MemberUsageDaily'];
+usageDailyTable.grantWriteData(usageLambda);
+backend.memberUsage.addEnvironment('DAILY_TABLE', usageDailyTable.tableName);
+backend.data.resources.cfnResources.amplifyDynamoDbTables['MemberUsageDaily'].timeToLiveAttribute = {
+  enabled: true, attributeName: 'ttl',
+};
+const anonymousUsageTable = backend.data.resources.tables['AnonymousUsageDaily'];
+anonymousUsageTable.grantWriteData(usageLambda);
+backend.memberUsage.addEnvironment('ANONYMOUS_DAILY_TABLE', anonymousUsageTable.tableName);
+backend.data.resources.cfnResources.amplifyDynamoDbTables['AnonymousUsageDaily'].timeToLiveAttribute = {
+  enabled: true, attributeName: 'ttl',
+};
+backend.data.resources.cfnResources.amplifyDynamoDbTables['TournamentCashierPresence'].timeToLiveAttribute = {
+  enabled: true, attributeName: 'ttl',
+};
+
+const nfcLockTable = new Table(Stack.of(backend.nfcLock.resources.lambda), 'NfcExclusiveLock', {
+  partitionKey: { name: 'id', type: AttributeType.STRING },
+  billingMode: BillingMode.PAY_PER_REQUEST,
+  removalPolicy: RemovalPolicy.RETAIN,
+});
+nfcLockTable.grantReadWriteData(backend.nfcLock.resources.lambda);
+backend.nfcLock.addEnvironment('NFC_LOCK_TABLE', nfcLockTable.tableName);
+for (const fn of [backend.nfcManagement, backend.gamePlayers]) {
+  nfcLockTable.grant(fn.resources.lambda, 'dynamodb:ConditionCheckItem');
+  fn.addEnvironment('NFC_LOCK_TABLE', nfcLockTable.tableName);
+}
+for (const model of ['NfcReaderSession', 'NfcScan'] as const) {
+  const table = backend.data.resources.tables[model];
+  table.grantReadWriteData(backend.nfcLock.resources.lambda);
+  backend.nfcLock.addEnvironment(`${model}_TABLE`, table.tableName);
+}
+
+for (const name of ['MemberNfcCard', 'NfcCardRequest', 'NfcImportBatch', 'NfcHistory'] as const) {
+  const table = backend.data.resources.tables[name];
+  table.grantReadWriteData(backend.nfcManagement.resources.lambda);
+  backend.nfcManagement.addEnvironment(`${name}_TABLE`, table.tableName);
+}
+backend.data.resources.tables['Member'].grantReadData(backend.nfcManagement.resources.lambda);
+backend.nfcManagement.resources.lambda.addToRolePolicy(new PolicyStatement({
+  actions: ['dynamodb:UpdateItem'],
+  resources: [backend.data.resources.tables['Member'].tableArn],
+}));
+backend.nfcManagement.addEnvironment('Member_TABLE', backend.data.resources.tables['Member'].tableName);
+
+for (const [model, variable] of [
+  ['Game', 'GAME_TABLE_NAME'],
+  ['GameCheckIn', 'GAME_CHECK_IN_TABLE_NAME'],
+  ['GameSettlement', 'GAME_SETTLEMENT_TABLE_NAME'],
+] as const) {
+  const table = backend.data.resources.tables[model];
+  if (model === 'GameSettlement') {
+    table.grant(backend.gamePlayers.resources.lambda, 'dynamodb:GetItem', 'dynamodb:ConditionCheckItem');
+  } else {
+    table.grantReadWriteData(backend.gamePlayers.resources.lambda);
+  }
+  backend.gamePlayers.addEnvironment(variable, table.tableName);
+}
+
 const storageBucket = backend.storage.resources.bucket;
+const ticketingCloseLambda = backend.ticketingClose.resources.lambda;
+for (const [model, variable] of [
+  ['TicketingClosure', 'CLOSURES_TABLE'],
+  ['BookEntry', 'BOOK_ENTRY_TABLE'],
+  ['SaleItem', 'PRODUCT_TABLE'],
+  ['TicketingReservation', 'RESERVATIONS_TABLE'],
+  ['TicketingPayment', 'PAYMENTS_TABLE'],
+] as const) {
+  const table = backend.data.resources.tables[model];
+  table.grantReadData(ticketingCloseLambda);
+  if (model === 'TicketingClosure' || model === 'BookEntry') table.grantWriteData(ticketingCloseLambda);
+  if (model === 'SaleItem') table.grant(ticketingCloseLambda, 'dynamodb:ConditionCheckItem');
+  backend.ticketingClose.addEnvironment(variable, table.tableName);
+}
+storageBucket.grantRead(ticketingCloseLambda, 'system/system_configuration.txt');
+backend.ticketingClose.addEnvironment('STORAGE_BUCKET_NAME', storageBucket.bucketName);
+const advanceLambda = backend.gameCardAdvance.resources.lambda;
+const advanceStack = Stack.of(advanceLambda);
+for (const [name, variable] of [
+  ['CardAdvance', 'ADVANCES_TABLE'],
+  ['CardAdvanceParticipant', 'ADVANCE_PARTICIPANTS_TABLE'],
+] as const) {
+  const table = new Table(advanceStack, name, {
+    partitionKey: { name: 'id', type: AttributeType.STRING },
+    billingMode: BillingMode.PAY_PER_REQUEST,
+    removalPolicy: RemovalPolicy.RETAIN,
+  });
+  table.grantReadWriteData(advanceLambda);
+  backend.gameCardAdvance.addEnvironment(variable, table.tableName);
+}
+for (const [model, variable] of [
+  ['Game', 'GAME_TABLE'],
+  ['GameSettlement', 'GAME_SETTLEMENT_TABLE'],
+  ['Member', 'MEMBER_TABLE'],
+  ['SaleItem', 'PRODUCT_TABLE'],
+  ['BookEntry', 'BOOK_ENTRY_TABLE'],
+  ['PlayBook', 'PLAY_BOOK_TABLE'],
+] as const) {
+  const table = backend.data.resources.tables[model];
+  table.grant(advanceLambda, 'dynamodb:GetItem', 'dynamodb:ConditionCheckItem');
+  if (model === 'BookEntry' || model === 'PlayBook') table.grantWriteData(advanceLambda);
+  backend.gameCardAdvance.addEnvironment(variable, table.tableName);
+}
+storageBucket.grantRead(advanceLambda, 'system/system_configuration.txt');
+backend.gameCardAdvance.addEnvironment('STORAGE_BUCKET_NAME', storageBucket.bucketName);
+storageBucket.grantRead(backend.ffbProxy.resources.lambda, 'system/system_configuration.txt');
+backend.ffbProxy.addEnvironment('STORAGE_BUCKET_NAME', storageBucket.bucketName);
 const processCmsImageLambda = backend.processCmsImage.resources.lambda;
 const sharpLayer = new LayerVersion(Stack.of(processCmsImageLambda), "CmsSharpLayer", {
   code: Code.fromAsset(path.join(import.meta.dirname, "functions/process-cms-image"), {
@@ -366,12 +498,18 @@ const fulfillmentMemberTable = backend.data.resources.tables['Member'];
 const playBookTable = backend.data.resources.tables['PlayBook'];
 const fulfillmentExecutionTable = backend.data.resources.tables['FulfillmentExecution'];
 const assistanceRequestTable = backend.data.resources.tables['AssistanceRequest'];
+const ticketingReservationTable = backend.data.resources.tables['TicketingReservation'];
+const surveyResponseTable = backend.data.resources.tables['SurveyResponse'];
 bookEntryTable.grantReadData(backend.processBookEntryActions.resources.lambda);
 saleItemTable.grantReadData(backend.processBookEntryActions.resources.lambda);
 fulfillmentMemberTable.grantReadData(backend.processBookEntryActions.resources.lambda);
 playBookTable.grantWriteData(backend.processBookEntryActions.resources.lambda);
 fulfillmentExecutionTable.grantReadWriteData(backend.processBookEntryActions.resources.lambda);
 assistanceRequestTable.grantWriteData(backend.processBookEntryActions.resources.lambda);
+ticketingReservationTable.grantReadWriteData(backend.processBookEntryActions.resources.lambda);
+surveyResponseTable.grantReadData(backend.processBookEntryActions.resources.lambda);
+backend.processBookEntryActions.addEnvironment('TICKETING_RESERVATION_TABLE_NAME', ticketingReservationTable.tableName);
+backend.processBookEntryActions.addEnvironment('SURVEY_RESPONSE_TABLE_NAME', surveyResponseTable.tableName);
 backend.processBookEntryActions.addEnvironment('BOOK_ENTRY_TABLE_NAME', bookEntryTable.tableName);
 backend.processBookEntryActions.addEnvironment('SALE_ITEM_TABLE_NAME', saleItemTable.tableName);
 backend.processBookEntryActions.addEnvironment('MEMBER_TABLE_NAME', fulfillmentMemberTable.tableName);
@@ -420,6 +558,10 @@ fulfillmentMemberTable.grantReadData(backend.stripeWebhooks.resources.lambda);
 playBookTable.grantWriteData(backend.stripeWebhooks.resources.lambda);
 fulfillmentExecutionTable.grantReadWriteData(backend.stripeWebhooks.resources.lambda);
 assistanceRequestTable.grantWriteData(backend.stripeWebhooks.resources.lambda);
+ticketingReservationTable.grantReadWriteData(backend.stripeWebhooks.resources.lambda);
+surveyResponseTable.grantReadData(backend.stripeWebhooks.resources.lambda);
+backend.stripeWebhooks.addEnvironment('TICKETING_RESERVATION_TABLE_NAME', ticketingReservationTable.tableName);
+backend.stripeWebhooks.addEnvironment('SURVEY_RESPONSE_TABLE_NAME', surveyResponseTable.tableName);
 backend.stripeWebhooks.addEnvironment('BOOK_ENTRY_TABLE_NAME', bookEntryTable.tableName);
 backend.stripeWebhooks.addEnvironment('SALE_ITEM_TABLE_NAME', saleItemTable.tableName);
 backend.stripeWebhooks.addEnvironment('MEMBER_TABLE_NAME', fulfillmentMemberTable.tableName);
@@ -465,6 +607,16 @@ if (cfnVisitSessionTable) {
   cfnVisitSessionTable.timeToLiveSpecification = { enabled: true, attributeName: 'ttl' };
 }
 
+// Purger les états et lectures de la badgeuse NFC Bluetooth (ppTPE) après ~1 h
+for (const model of ['NfcReaderSession', 'NfcScan'] as const) {
+  const table = backend.data.resources.tables[model];
+  const cfnTable = table.node.tryFindChild('Resource') as CfnTable
+    ?? table.node.children.find((c: Construct): c is CfnTable => c instanceof CfnTable);
+  if (cfnTable) {
+    cfnTable.timeToLiveSpecification = { enabled: true, attributeName: 'ttl' };
+  }
+}
+
 // Grant both email Lambdas access to Member table
 const memberTable = backend.data.resources.tables['Member'];
 memberTable.grantReadWriteData(backend.emailUnsubscribe.resources.lambda);
@@ -476,7 +628,6 @@ surveyTokenTable.grantReadWriteData(backend.sesMailing.resources.lambda);
 backend.sesMailing.addEnvironment('SURVEY_TOKEN_TABLE_NAME', surveyTokenTable.tableName);
 
 // Grant surveyRespond access to all survey tables (public Lambda — token-based auth)
-const surveyResponseTable = backend.data.resources.tables['SurveyResponse'];
 const surveyTable = backend.data.resources.tables['Survey'];
 const surveyQuestionTable = backend.data.resources.tables['SurveyQuestion'];
 

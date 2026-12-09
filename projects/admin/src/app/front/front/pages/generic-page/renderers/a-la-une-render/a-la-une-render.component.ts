@@ -5,11 +5,11 @@ import { BreakpointsSettings } from '../../../../../../common/interfaces/ui-conf
 import { Router } from '@angular/router';
 import { DomSanitizer } from '@angular/platform-browser';
 import { SystemDataService } from '../../../../../../common/services/system-data.service';
-import { NavItemsService } from '../../../../../../common/services/navitem.service';
 import { InternalLinkRoutingService } from '../../../../../../common/services/internal-link-routing.service';
 import { Subscription } from 'rxjs';
 import { attachExternalLinkHandler } from '../../utils/util_click_handler';
 import { formatRowColsClasses } from '../../../../../../common/utils/ui-utils';
+import { NgbPopoverModule } from '@ng-bootstrap/ng-bootstrap';
 
 const RECENT_HIGHLIGHT_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -33,7 +33,7 @@ export function findRecentHighlightIds(
 @Component({
   selector: 'app-a-la-une-render',
   standalone: true,
-  imports: [CommonModule],
+  imports: [CommonModule, NgbPopoverModule],
   templateUrl: './a-la-une-render.component.html',
   styleUrls: ['./a-la-une-render.component.scss']
 })
@@ -43,6 +43,7 @@ export class ALaUneRenderComponent implements OnChanges, OnDestroy, AfterViewIni
   @Input() row_cols: BreakpointsSettings = { SM: 1, MD: 2, LG: 3, XL: 4 };
   @Input() highlightRecent = false;
   @Input() compact = false;
+  @Input() imagePreview = false;
 
   read_more: boolean = true;
   read_more_lines: number = 3;
@@ -67,7 +68,6 @@ export class ALaUneRenderComponent implements OnChanges, OnDestroy, AfterViewIni
     private router: Router,
     private sanitizer: DomSanitizer,
     private systemDataService: SystemDataService,
-    private navItemsService: NavItemsService,
     private internalLinkRoutingService: InternalLinkRoutingService
   ) {
     // subscribe to UI settings

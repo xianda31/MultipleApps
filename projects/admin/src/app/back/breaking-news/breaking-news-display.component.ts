@@ -1,4 +1,4 @@
-import { Component, OnInit, AfterViewInit, ViewChild, ElementRef, OnDestroy } from '@angular/core';
+import { Component, Input, OnChanges, OnInit, AfterViewInit, ViewChild, ElementRef, OnDestroy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { Observable, Subscription } from 'rxjs';
 import { BreakingNewsService, BreakingNewsMessage } from './breaking-news.service';
@@ -10,8 +10,9 @@ import { BreakingNewsService, BreakingNewsMessage } from './breaking-news.servic
   templateUrl: './breaking-news-display.component.html',
   styleUrls: ['./breaking-news-display.component.scss']
 })
-export class BreakingNewsDisplayComponent implements OnInit, AfterViewInit, OnDestroy {
+export class BreakingNewsDisplayComponent implements OnChanges, OnInit, AfterViewInit, OnDestroy {
 
+  @Input() localMessage: string | null = null;
   readonly separator = '\u00a0\u00a0\u00a0\u00a0\u00a0\u2022\u00a0\u00a0\u00a0\u00a0\u00a0';
 
   visible$: Observable<boolean>;
@@ -19,6 +20,7 @@ export class BreakingNewsDisplayComponent implements OnInit, AfterViewInit, OnDe
 
   @ViewChild('tickerContent') tickerContent!: ElementRef<HTMLElement>;
   private messagesSubscription!: Subscription;
+  private tickerUpdateTimer?: ReturnType<typeof setTimeout>;
 
   constructor(
     private breakingNewsService: BreakingNewsService
@@ -28,19 +30,33 @@ export class BreakingNewsDisplayComponent implements OnInit, AfterViewInit, OnDe
   }
 
   ngOnInit(): void {
-    this.breakingNewsService.loadMessages();
+    if (this.localMessage === null) this.breakingNewsService.loadMessages();
+  }
+
+  ngOnChanges(): void {
+    this.scheduleTickerUpdate();
   }
 
   ngAfterViewInit(): void {
+    if (this.localMessage !== null) {
+      this.updateTickerTranslation();
+      return;
+    }
     // Recalcule la translation à chaque changement de messages
     this.messagesSubscription = this.messages$.subscribe(() => {
       // Attendre le prochain cycle de rendu
-      setTimeout(() => this.updateTickerTranslation(), 50);
+      this.scheduleTickerUpdate();
     });
   }
 
   ngOnDestroy(): void {
     this.messagesSubscription?.unsubscribe();
+    clearTimeout(this.tickerUpdateTimer);
+  }
+
+  private scheduleTickerUpdate(): void {
+    clearTimeout(this.tickerUpdateTimer);
+    this.tickerUpdateTimer = setTimeout(() => this.updateTickerTranslation(), 50);
   }
 
   private readonly TICKER_SPEED_PX_PER_SEC = 60; // : 50 = lent, 80 = normal, 150 = rapide.

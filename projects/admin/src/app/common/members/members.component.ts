@@ -88,6 +88,8 @@ export class MembersComponent implements OnInit {
   selectedLifecycleFilter: MemberLifecycleStatus = 'ACTIVE';
   selectedStatusFilter: MemberStatus | null = null;
   loading: boolean = true;
+  membersLoaded = false;
+  synchronizationFailed = false;
   syncProgress: MemberSyncProgress = {
     percent: 0,
     label: 'Préparation de la synchronisation...',
@@ -164,7 +166,15 @@ export class MembersComponent implements OnInit {
       this.syncProgress = progress;
     });
 
-    void this.loadMembersWithSynchronization(true);
+    this.memberSyncService.syncMembers$.pipe(
+      takeUntil(this.destroy$),
+    ).subscribe((members) => {
+      if (members !== null && this.loading) {
+        this.applyMembers(members);
+      }
+    });
+
+    void this.loadMembersWithSynchronization(false);
   }
 
   ngOnDestroy(): void {
@@ -219,16 +229,28 @@ export class MembersComponent implements OnInit {
   }
 
   private applyMembers(members: Member[]): void {
-    this.members = members.sort((a, b) => a.lastname.localeCompare(b.lastname, 'fr', { sensitivity: 'base' }));
+    this.members = [...members].sort((a, b) => a.lastname.localeCompare(b.lastname, 'fr', { sensitivity: 'base' }));
+    this.membersLoaded = true;
     this.applyStatusCounters();
     this.avatar_urls$ = this.collect_avatars(this.members);
     this.applyFilters();
   }
 
+  async synchronizeMembers(): Promise<void> {
+    if (this.loading) {
+      return;
+    }
+    await this.loadMembersWithSynchronization(true);
+  }
+
   private async loadMembersWithSynchronization(forceSync: boolean): Promise<void> {
     this.loading = true;
+    this.synchronizationFailed = false;
     try {
-      const members = await this.memberSyncService.ensureMembersSynchronized(forceSync);
+      const [, members] = await Promise.all([
+        this.refreshMembersAsync(),
+        this.memberSyncService.ensureMembersSynchronized(forceSync),
+      ]);
       const changed = await this.resolveMemberMergeConflicts();
       if (changed) {
         await this.refreshMembersAsync();
@@ -236,6 +258,7 @@ export class MembersComponent implements OnInit {
         this.applyMembers(members);
       }
     } catch (err) {
+      this.synchronizationFailed = true;
       console.error('Erreur lors du chargement des membres:', err);
       this.toastService.showError('Membres', 'Erreur lors du chargement des membres');
     } finally {
@@ -251,6 +274,7 @@ export class MembersComponent implements OnInit {
 
     this.seasonRefreshInFlight = true;
     this.loading = true;
+    this.synchronizationFailed = false;
 
     try {
       do {
@@ -261,6 +285,7 @@ export class MembersComponent implements OnInit {
 
       await this.refreshMembersAsync();
     } catch (err) {
+      this.synchronizationFailed = true;
       console.error('Erreur lors de la mise à jour saison des membres:', err);
       this.toastService.showError('Membres', 'Erreur lors de la mise à jour saison');
     } finally {
@@ -345,7 +370,7 @@ export class MembersComponent implements OnInit {
         email,
         accept_mailing: acceptMailing,
       };
-      await this.memberSyncService.createMemberWithComputedStatus(newMember);
+      await this.memberSyncService.createMemberWithComputedStatus(newMember, player);
       await this.refreshMembersAsync();
     } catch (error) {
       console.error('Erreur lors de l’ajout d’une personne FFB:', error);
@@ -387,11 +412,12 @@ export class MembersComponent implements OnInit {
       city: this.capitalizeFirst(newbee.city.trim()),
       email,
       phone_one: newbee.phone.trim(),
-      license_taken_at: 'BCSTO',
+      license_taken_at: '',
       license_status: LicenseStatus.UNREGISTERED,
       accept_mailing: newbee.acceptMailing,
       membership_date: '',
       memberStatus: 'NON_ADHERENT',
+      lifecycleStatus: 'ACTIVE',
       person_id: undefined,
       iv: undefined
     };
@@ -665,7 +691,7 @@ export class MembersComponent implements OnInit {
       accept_mailing: personV2?.email ? true : false,
       phone_one: personV2?.phone ?? '',
       license_status: clubMember.licence ? LicenseStatus.DULY_REGISTERED : LicenseStatus.UNREGISTERED,
-      license_taken_at: clubMember.club?.label ?? 'BCSTO',
+      license_taken_at: clubMember.club?.label || clubMember.club?.name || '',
       register_date: clubMember.mainRegistration?.createdAt ? clubMember.mainRegistration.createdAt.split('T')[0] : '',
       membership_date: '',
       person_id: clubMember.id,

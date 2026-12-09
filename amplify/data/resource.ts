@@ -9,6 +9,12 @@ import { removeUserFromGroup } from './remove-user-from-group/resource';
 import { processBookEntryActions } from '../functions/process-book-entry-actions/resource';
 import { stripeWebhooks } from '../functions/stripe-webhooks/resource';
 import { sendWebPush } from '../functions/send-web-push/resource';
+import { nfcManagement } from '../functions/nfc-management/resource';
+import { nfcLock } from '../functions/nfc-lock/resource';
+import { gamePlayers } from '../functions/game-players/resource';
+import { gameCardAdvance } from '../functions/game-card-advance/resource';
+import { ticketingClose } from '../functions/ticketing-close/resource';
+import { memberUsage } from '../functions/member-usage/resource';
 
 
 // import { Group_names } from '../../projects/admin/src/app/common/authentification/group.interface';
@@ -22,7 +28,127 @@ enum Group_names {
 
 
 
-const schema = a.schema({
+export const schema = a.schema({
+  recordMemberActivity: a.mutation()
+    .arguments({ memberId: a.id().required() })
+    .returns(a.boolean())
+    .authorization(allow => [allow.authenticated()])
+    .handler(a.handler.function(memberUsage)),
+
+  recordAnonymousActivity: a.mutation()
+    .returns(a.boolean())
+    .authorization(allow => [allow.guest()])
+    .handler(a.handler.function(memberUsage)),
+
+  AnonymousUsageDaily: a.model({
+    date: a.date().required(),
+    consultations: a.integer().required(),
+    ttl: a.integer().required(),
+  })
+    .identifier(['date'])
+    .authorization(allow => [
+      allow.group(Group_names.System).to(['read']),
+      allow.group(Group_names.Admin).to(['read']),
+    ]),
+
+  MemberUsageDaily: a.model({
+    memberId: a.id().required(),
+    date: a.date().required(),
+    consultations: a.integer().required(),
+    ttl: a.integer().required(),
+  })
+    .identifier(['memberId', 'date'])
+    .authorization(allow => [
+      allow.group(Group_names.System).to(['read']),
+      allow.group(Group_names.Admin).to(['read']),
+    ]),
+
+  ticketingClose: a.mutation()
+    .arguments({ input: a.json().required() })
+    .returns(a.json())
+    .authorization(allow => [
+      allow.group(Group_names.System), allow.group(Group_names.Admin),
+      allow.group(Group_names.Editor), allow.group(Group_names.Support),
+    ])
+    .handler(a.handler.function(ticketingClose)),
+
+  gameCardAdvance: a.mutation()
+    .arguments({ input: a.json().required() })
+    .returns(a.json())
+    .authorization(allow => [
+      allow.group(Group_names.System), allow.group(Group_names.Admin),
+      allow.group(Group_names.Editor), allow.group(Group_names.Support),
+    ])
+    .handler(a.handler.function(gameCardAdvance)),
+
+  mutateGamePlayers: a.mutation()
+    .arguments({ gameId: a.id().required(), expectedRoster: a.string(), action: a.json().required() })
+    .returns(a.ref('Game'))
+    .authorization(allow => [
+      allow.group(Group_names.System), allow.group(Group_names.Admin),
+      allow.group(Group_names.Editor), allow.group(Group_names.Support),
+    ])
+    .handler(a.handler.function(gamePlayers)),
+
+  onGamePlayersChanged: a.subscription()
+    .arguments({ gameId: a.id().required() })
+    .for(a.ref('mutateGamePlayers'))
+    .handler(a.handler.custom({ entry: './on-game-players-changed.js' }))
+    .authorization(allow => [
+      allow.group(Group_names.System), allow.group(Group_names.Admin),
+      allow.group(Group_names.Editor), allow.group(Group_names.Support),
+    ]),
+
+  manageNfc: a.mutation()
+    .arguments({ input: a.json().required() })
+    .authorization((allow) => [allow.group(Group_names.System), allow.group(Group_names.Admin)])
+    .handler(a.handler.function(nfcManagement))
+    .returns(a.json()),
+
+  controlNfcLock: a.mutation()
+    .arguments({ input: a.json().required() })
+    .returns(a.json())
+    .authorization(allow => [
+      allow.group(Group_names.System), allow.group(Group_names.Admin),
+      allow.group(Group_names.Editor), allow.group(Group_names.Support),
+    ])
+    .handler(a.handler.function(nfcLock)),
+
+  publishNfcCollector: a.mutation()
+    .arguments({ input: a.json().required() })
+    .returns(a.ref('NfcReaderSession'))
+    .authorization(allow => [
+      allow.group(Group_names.System), allow.group(Group_names.Admin),
+      allow.group(Group_names.Editor), allow.group(Group_names.Support),
+    ])
+    .handler(a.handler.function(nfcLock)),
+
+  onNfcCollectorPublished: a.subscription()
+    .arguments({ id: a.id().required() })
+    .for(a.ref('publishNfcCollector'))
+    .handler(a.handler.custom({ entry: './on-nfc-relay.js' }))
+    .authorization(allow => [
+      allow.group(Group_names.System), allow.group(Group_names.Admin),
+      allow.group(Group_names.Editor), allow.group(Group_names.Support),
+    ]),
+
+  publishNfcVerdict: a.mutation()
+    .arguments({ input: a.json().required() })
+    .returns(a.ref('NfcScan'))
+    .authorization(allow => [
+      allow.group(Group_names.System), allow.group(Group_names.Admin),
+      allow.group(Group_names.Editor), allow.group(Group_names.Support),
+    ])
+    .handler(a.handler.function(nfcLock)),
+
+  onNfcVerdictPublished: a.subscription()
+    .arguments({ sessionId: a.id().required() })
+    .for(a.ref('publishNfcVerdict'))
+    .handler(a.handler.custom({ entry: './on-nfc-relay.js' }))
+    .authorization(allow => [
+      allow.group(Group_names.System), allow.group(Group_names.Admin),
+      allow.group(Group_names.Editor), allow.group(Group_names.Support),
+    ]),
 
   // custom mutation
 
@@ -163,6 +289,7 @@ const schema = a.schema({
     deposit_ref: a.string(),
     bank_report: a.string(),
     invoice_ref: a.string(),
+    ticketingClosureId: a.id(),
     // product_tag: a.string(), // pour faciliter le filtrage des ventes en compta (ex: "PAF Tournoi XYZ")
 
   })
@@ -218,6 +345,7 @@ const schema = a.schema({
       time: a.string().required()
     }),
     gamers: a.json().required(),
+    playersVersion: a.integer(),
   })
     .identifier(['gameId'])
     .authorization((allow) => [
@@ -249,12 +377,29 @@ const schema = a.schema({
       allow.group(Group_names.Support).to(['read', 'create', 'update', 'delete']),
     ]),
 
+  TournamentCashierRole: a.enum(['pointage', 'boutique']),
+  TournamentCashierPresence: a.model({
+    id: a.id().required(),
+    gameId: a.id().required(),
+    role: a.ref('TournamentCashierRole').required(),
+    ttl: a.integer().required(),
+  })
+    .identifier(['id'])
+    .secondaryIndexes(index => [index('gameId').queryField('cashierPresenceByGame')])
+    .authorization(allow => [
+      allow.group(Group_names.System).to(['read', 'create', 'update', 'delete']),
+      allow.group(Group_names.Admin).to(['read', 'create', 'update', 'delete']),
+      allow.group(Group_names.Editor).to(['read', 'create', 'update', 'delete']),
+      allow.group(Group_names.Support).to(['read', 'create', 'update', 'delete']),
+    ]),
+
   GameFeeConfiguration: a.model({
     gameId: a.id().required(),
     feeRate: a.string().required(),
     memberPrice: a.float().required(),
     nonMemberPrice: a.float().required(),
     feesDoubled: a.boolean().required(),
+    paymentPreference: a.enum(['card', 'euro']),
     updatedBy: a.string().required(),
   })
     .identifier(['gameId'])
@@ -270,6 +415,21 @@ const schema = a.schema({
     status: a.string().required(),
     lockedBy: a.string().required(),
     error: a.string(),
+    phase: a.string(),
+    resumeToken: a.string(),
+    tabId: a.string(),
+    clientBuild: a.string(),
+    startedAt: a.datetime(),
+    heartbeatAt: a.datetime(),
+    totalCardPayers: a.integer(),
+    processedCardPayers: a.integer(),
+    processedLicenses: a.string().array(),
+    activeLicense: a.string(),
+    activeStampCountBefore: a.integer(),
+    activeStampsRequired: a.integer(),
+    errorPhase: a.string(),
+    errorAt: a.datetime(),
+    errorDetails: a.string(),
   })
     .identifier(['gameId'])
     .authorization((allow) => [
@@ -283,6 +443,12 @@ const schema = a.schema({
 
   MemberGender: a.enum(['M', 'F', 'U']),
   MemberLifecycleStatus: a.enum(['ACTIVE', 'ARCHIVED', 'BANNED']),
+  MemberNfcCardStatus: a.enum(['ACTIVE', 'DISABLED']),
+  NfcCardKind: a.enum(['WHITE', 'PERSONAL']),
+  NfcStockState: a.enum(['AVAILABLE', 'ASSIGNED', 'LOST', 'RETIRED']),
+  NfcRequestStage: a.enum(['REQUESTED', 'ORDERED', 'RECEIVED', 'DELIVERED', 'CANCELLED']),
+  NfcCollectorStatus: a.enum(['active', 'paused', 'stopped']),
+  NfcScanResult: a.enum(['pending', 'accepted', 'refused', 'read']),
 
 
   Member: a.model({
@@ -303,7 +469,7 @@ const schema = a.schema({
     membership_date: a.string(),
     person_id: a.integer(),
     memberStatus: a.string(),
-    lifecycleStatus: a.ref('MemberLifecycleStatus'),
+    lifecycleStatus: a.ref('MemberLifecycleStatus').required(),
     lifecycleChangedAt: a.string(),
     lifecycleChangedBy: a.string(),
     lifecycleReason: a.string(),
@@ -321,6 +487,56 @@ const schema = a.schema({
 
     ]),
 
+  MemberNfcCard: a.model({
+    uid: a.string().required(),
+    licenseNumber: a.string(),
+    status: a.ref('MemberNfcCardStatus').required(),
+    assignedAt: a.datetime(),
+    assignedBy: a.string(),
+    kind: a.ref('NfcCardKind'),
+    stockState: a.ref('NfcStockState'),
+  })
+    .identifier(['uid'])
+    .secondaryIndexes((index) => [
+      index('licenseNumber').queryField('memberNfcCardsByLicense'),
+    ])
+    .authorization((allow) => [
+      allow.group(Group_names.System).to(['read']),
+      allow.group(Group_names.Admin).to(['read']),
+    ]),
+
+  NfcCardRequest: a.model({
+    licenseNumber: a.string().required(),
+    stage: a.ref('NfcRequestStage').required(),
+    orderReference: a.string(),
+    orderQuantity: a.integer(),
+    uid: a.string(),
+  }).identifier(['licenseNumber']).authorization((allow) => [
+    allow.group(Group_names.System).to(['read']), allow.group(Group_names.Admin).to(['read']),
+  ]),
+
+  NfcImportBatch: a.model({
+    id: a.id().required(),
+    filename: a.string().required(),
+    actor: a.string().required(),
+    rows: a.json().required(),
+    results: a.json().required(),
+    cursor: a.integer().required(),
+  }).authorization((allow) => [
+    allow.group(Group_names.System).to(['read']), allow.group(Group_names.Admin).to(['read']),
+  ]),
+
+  NfcHistory: a.model({
+    id: a.id().required(),
+    subject: a.string().required(),
+    action: a.string().required(),
+    actor: a.string().required(),
+    before: a.json(),
+    after: a.json(),
+  }).secondaryIndexes((index) => [index('subject').queryField('nfcHistoryBySubject')])
+    .authorization((allow) => [
+      allow.group(Group_names.System).to(['read']), allow.group(Group_names.Admin).to(['read']),
+    ]),
 
   // Produits à la vente (unifié back-office + Stripe)
 
@@ -331,6 +547,7 @@ const schema = a.schema({
     description: a.string().required(),   // label long
     glyph: a.string().required(),         // icône UI back-office
     price: a.float().required(),          // en euros (source of truth — prix total de l'achat)
+    nonMemberPrice: a.float(),            // tarif facultatif pour les non-adhérents en billetterie
     account: a.string().required(),       // compte compta (ex: "CAR")
     paired: a.boolean().required(),       // produit couplé (paire de membres)
     currency: a.string().required(),      // "EUR" par défaut
@@ -338,7 +555,7 @@ const schema = a.schema({
     active: a.boolean().required(),
     shopEnabled: a.boolean(),          // visible dans Shop (vente nominative adhérent)
     batchEnabled: a.boolean(),         // visible dans CollecteVente (vente en batch/événement)
-    fulfillmentAction: a.enum(['CREATE_PLAYBOOK']),
+    fulfillmentAction: a.enum(['CREATE_PLAYBOOK', 'SETTLE_TICKETING_RESERVATION']),
     fulfillmentParameters: a.json(),
   })
     .identifier(['id'])
@@ -387,6 +604,8 @@ const schema = a.schema({
     paidAt: a.datetime(),
     accountedAt: a.datetime(),
     source: a.string(),
+    paidChannel: a.string(),                 // 'billetterie' | 'caisse' | 'en_ligne'
+    bookEntryId: a.string(),                 // écriture de la vente en caisse ou en ligne (déjà comptabilisée)
   })
     .authorization((allow) => [
       allow.group(Group_names.System).to(['read', 'create', 'update', 'delete']),
@@ -405,6 +624,7 @@ const schema = a.schema({
     totalAmount: a.float().required(),
     reservationCount: a.integer().required(),
     accountedAt: a.datetime(),
+    productId: a.string(),                   // produit (événement) encaissé
   })
     .authorization((allow) => [
       allow.group(Group_names.System).to(['read', 'create', 'update', 'delete']),
@@ -413,6 +633,27 @@ const schema = a.schema({
       allow.group(Group_names.Support).to(['read', 'create', 'update', 'delete']),
       allow.group(Group_names.Member).to(['read']),
     ]),
+
+  TicketingClosure: a.model({
+    eventId: a.string().required(),
+    eventTitle: a.string().required(),
+    season: a.string().required(),
+    date: a.date().required(),
+    productUpdatedAt: a.string().required(),
+    depositConfirmed: a.boolean(),
+    reconciliation: a.json().required(),
+    unpaidReservations: a.json(),
+    entryIds: a.string().array().required(),
+    fingerprint: a.string().required(),
+    sequence: a.integer(),
+    latestSequence: a.integer(),
+    reopened: a.boolean(),
+  }).authorization((allow) => [
+    allow.group(Group_names.System).to(['read']),
+    allow.group(Group_names.Admin).to(['read']),
+    allow.group(Group_names.Editor).to(['read']),
+    allow.group(Group_names.Support).to(['read']),
+  ]),
 
 
   // Stripe Transactions (paiements par carte)
@@ -544,6 +785,8 @@ const schema = a.schema({
     firstSeenAt: a.string().required(),
     lastSeenAt: a.string().required(),
     pageViewCount: a.integer().required(),
+    observedPageViews: a.integer(),
+    entryPage: a.string(),
     authenticated: a.boolean().required(),
     groupName: a.string(),
     section: a.string().required(),
@@ -758,8 +1001,11 @@ AssistanceRequest: a.model({
     season: a.string().required(),
     date: a.string().required(),
     bookEntryId: a.string(),                 // BookEntry à mettre à jour après paiement
+    buyerMemberId: a.id(),
     stripeTag: a.string(),                   // pour réconciliation
-    status: a.enum(['pending', 'processing', 'success', 'failed', 'cancelled']),
+    status: a.enum(['available', 'reserved', 'pending', 'processing', 'success', 'failed', 'cancelled']),
+    reservationId: a.string(),
+    origin: a.enum(['shop', 'pointage', 'ticketing']),
     errorMessage: a.string(),                // message d'erreur si status=failed
     ttl: a.integer(),                        // purge auto DynamoDB (epoch seconds, ~24h)
   })
@@ -769,6 +1015,20 @@ AssistanceRequest: a.model({
       allow.group(Group_names.Editor).to(['read', 'create', 'update']),
       allow.group(Group_names.Support).to(['read', 'create', 'update']),
     ]),
+  TPEPaymentResult: a.model({
+    reservationId: a.string().required(),
+    origin: a.enum(['shop', 'pointage', 'ticketing']),
+    status: a.enum(['success', 'failed', 'cancelled']),
+    paymentIntentId: a.string().required(),
+    bookEntryId: a.string(),
+    buyerMemberId: a.id(),
+  })
+    .authorization((allow) => [
+      allow.group(Group_names.System).to(['read', 'create']),
+      allow.group(Group_names.Admin).to(['read', 'create']),
+      allow.group(Group_names.Editor).to(['read', 'create']),
+      allow.group(Group_names.Support).to(['read', 'create']),
+    ]),
   // ─── État de connexion ppTPE (Android publie, PC souscrit) ───
   // ppTPE Android crée/met à jour cette entrée quand il connecte un reader.
   // Le PC souscrit via observeQuery pour afficher l'état réel en temps réel.
@@ -777,6 +1037,64 @@ AssistanceRequest: a.model({
     readerSerial: a.string(),        // serial du reader (identifiant unique)
     status: a.enum(['scanning', 'connected', 'disconnected']),
     ttl: a.integer(),                // purge auto DynamoDB (epoch seconds, ~24h)
+  })
+    .authorization((allow) => [
+      allow.group(Group_names.System).to(['read', 'create', 'update', 'delete']),
+      allow.group(Group_names.Admin).to(['read', 'create', 'update', 'delete']),
+      allow.group(Group_names.Editor).to(['read', 'create', 'update']),
+      allow.group(Group_names.Support).to(['read', 'create', 'update']),
+    ]),
+  // ─── Badgeuse NFC Bluetooth via ppTPE (tablette ↔ fees-collector) ───
+  // ppTPE publie l'état de son ACR1555U (heartbeat 15 s) ; fees-collector y publie
+  // l'état de sa session de pointage (champs collector*, heartbeat 15 s).
+  NfcReaderSession: a.model({
+    readerName: a.string(),            // ex: 'ACR1555U-A1-001714 PICC'
+    status: a.enum(['scanning', 'ready', 'not_found', 'error', 'stopped']),
+    message: a.string(),
+    readerUpdatedAt: a.integer(),      // epoch seconds, heartbeat ppTPE
+    readerBattery: a.integer(),        // niveau de batterie ACR en %, null si inconnu
+    collectorStatus: a.ref('NfcCollectorStatus').authorization(allow => [
+      allow.group(Group_names.System).to(['read']), allow.group(Group_names.Admin).to(['read']),
+      allow.group(Group_names.Editor).to(['read']), allow.group(Group_names.Support).to(['read']),
+    ]),
+    collectorTournament: a.string().authorization(allow => [
+      allow.group(Group_names.System).to(['read']), allow.group(Group_names.Admin).to(['read']),
+      allow.group(Group_names.Editor).to(['read']), allow.group(Group_names.Support).to(['read']),
+    ]),
+    collectorMessage: a.string().authorization(allow => [
+      allow.group(Group_names.System).to(['read']), allow.group(Group_names.Admin).to(['read']),
+      allow.group(Group_names.Editor).to(['read']), allow.group(Group_names.Support).to(['read']),
+    ]),
+    collectorUpdatedAt: a.integer().authorization(allow => [
+      allow.group(Group_names.System).to(['read']), allow.group(Group_names.Admin).to(['read']),
+      allow.group(Group_names.Editor).to(['read']), allow.group(Group_names.Support).to(['read']),
+    ]),
+    collectorSequence: a.integer().authorization(allow => [
+      allow.group(Group_names.System).to(['read']), allow.group(Group_names.Admin).to(['read']),
+      allow.group(Group_names.Editor).to(['read']), allow.group(Group_names.Support).to(['read']),
+    ]),
+    ttl: a.integer(),                  // purge auto DynamoDB (epoch seconds, ~1h)
+  })
+    .authorization((allow) => [
+      allow.group(Group_names.System).to(['read', 'create', 'update', 'delete']),
+      allow.group(Group_names.Admin).to(['read', 'create', 'update', 'delete']),
+      allow.group(Group_names.Editor).to(['read', 'create', 'update']),
+      allow.group(Group_names.Support).to(['read', 'create', 'update']),
+    ]),
+  // Une lecture de carte publiée par ppTPE ; fees-collector y inscrit le résultat.
+  NfcScan: a.model({
+    uid: a.string().required(),        // UID normalisé, hexadécimal majuscule
+    readerName: a.string(),
+    sessionId: a.string().required(),  // NfcReaderSession émettrice
+    result: a.ref('NfcScanResult').authorization(allow => [
+      allow.group(Group_names.System).to(['read', 'create']), allow.group(Group_names.Admin).to(['read', 'create']),
+      allow.group(Group_names.Editor).to(['read', 'create']), allow.group(Group_names.Support).to(['read', 'create']),
+    ]),
+    message: a.string().authorization(allow => [
+      allow.group(Group_names.System).to(['read']), allow.group(Group_names.Admin).to(['read']),
+      allow.group(Group_names.Editor).to(['read']), allow.group(Group_names.Support).to(['read']),
+    ]),
+    ttl: a.integer(),                  // purge auto DynamoDB (epoch seconds, ~1h)
   })
     .authorization((allow) => [
       allow.group(Group_names.System).to(['read', 'create', 'update', 'delete']),

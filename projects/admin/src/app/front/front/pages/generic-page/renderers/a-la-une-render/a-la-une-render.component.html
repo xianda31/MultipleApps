@@ -7,9 +7,22 @@
         <div class="row g-0">
           <div class="snippet-heading d-flex align-items-stretch mb-2">
             <div class="snippet-media">
+              @if (imagePreview && snippet.image_url) {
+              <button type="button" class="inline-image-frame image-preview-trigger"
+                [attr.aria-label]="'Agrandir l’image : ' + snippet.title"
+                [ngbPopover]="enlargedImage" triggers="mouseenter:mouseleave focusin:focusout"
+                [openDelay]="200" [closeDelay]="150" container="body" placement="auto"
+                popoverClass="news-image-popover" #preview="ngbPopover" (click)="preview.open()">
+                <img [src]="snippet.image_url" alt="{{snippet.title}}" class="card-img-top">
+              </button>
+              <ng-template #enlargedImage>
+                <img [src]="snippet.image_url" [alt]="snippet.title" class="news-image-preview">
+              </ng-template>
+              } @else {
               <div class="inline-image-frame">
                 <img [src]="snippet.image_url" alt="{{snippet.title}}" class="card-img-top">
               </div>
+              }
               <div class="snippet-date text-muted">{{snippet.publishedAt | date:'shortDate'}}</div>
             </div>
             <div class="snippet-heading-content flex-grow-1 text-center">

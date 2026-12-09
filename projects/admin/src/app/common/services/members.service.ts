@@ -5,6 +5,7 @@ import { ToastService } from '../services/toast.service';
 import { DBhandler } from './graphQL.service';
 import { ClubMember } from '../ffb/interface/club-member.interface';
 import { SystemDataService } from './system-data.service';
+import { LEGACY_FFB_CLUB_IDENTITY } from '../../../../../../amplify/functions/shared/ffb-club-identity';
 
 export enum MemberStatus {
   FFB_CLUB_ATTACHED = 'FFB_CLUB_ATTACHED',
@@ -23,8 +24,6 @@ export type MemberStatusCounters = {
 };
 
 export type FfbBaseReferences = ReadonlySet<number | string>;
-
-export const DEFAULT_MEMBER_LIFECYCLE_STATUS: MemberLifecycleStatus = 'ACTIVE';
 
 type MemberOperation = {
   member?: string;
@@ -48,8 +47,8 @@ export class MembersService {
   ) { }
 
 
-  listMembers(): Observable<Member[]> {
-    if (this._members) {
+  listMembers(refresh = false): Observable<Member[]> {
+    if (this._members && !refresh) {
       return this._members$.asObservable();
     }
 
@@ -116,6 +115,7 @@ export class MembersService {
   async createMember(member: Member) {
     const { createdAt, updatedAt, id, ...member_input } = member;
     try {
+      this.getLifecycleStatus(member);
       const newMember = await this.dbHandler.createMember(member_input);
       this.toastService.showSuccess('Membre créé', `${newMember.lastname} ${newMember.firstname}`);
       // Initialize cache if empty
@@ -167,6 +167,7 @@ export class MembersService {
 
   async updateMember(member: Member) {
     try {
+      this.getLifecycleStatus(member);
       const newMember = await this.dbHandler.updateMember(member);
       this.toastService.showSuccess('Membre mis à jour', `${newMember.lastname} ${newMember.firstname}`);
       if (this._members) {      // could be not loaded yet
@@ -315,11 +316,16 @@ get_birthdays_this_month(): Observable<Member[]> {
   }
 
   getLifecycleStatus(member: Member): MemberLifecycleStatus {
-    return member.lifecycleStatus ?? DEFAULT_MEMBER_LIFECYCLE_STATUS;
+    const status = member.lifecycleStatus;
+    if (status !== 'ACTIVE' && status !== 'ARCHIVED' && status !== 'BANNED') {
+      console.error('[MembersService] Missing or invalid lifecycle status', { memberId: member.id });
+      throw new Error('Statut du membre absent ou invalide. Veuillez contacter le club.');
+    }
+    return status;
   }
 
   isActive(member: Member): boolean {
-    return this.getLifecycleStatus(member) === 'ACTIVE';
+    return member.lifecycleStatus === 'ACTIVE';
   }
 
   isMembershipRenewalOverdue(member: Member): boolean {
@@ -389,7 +395,17 @@ get_birthdays_this_month(): Observable<Member[]> {
   }
 
   isLicenseAtClub(member: Member): boolean {
-    return member.license_taken_at === this.CLUB_LICENSE_NAME;
+    if (member.memberStatus === MemberStatus.CLUB_LICENSEE) return true;
+    if (member.memberStatus === MemberStatus.SYMPATHISANT) return false;
+
+    const identity = this.systemDataService.getFfbClubIdentity();
+    if (identity.code === LEGACY_FFB_CLUB_IDENTITY.code
+      && identity.organizationId === LEGACY_FFB_CLUB_IDENTITY.organizationId) {
+      return member.license_taken_at === this.CLUB_LICENSE_NAME;
+    }
+
+    console.warn('[MembersService] Statut FFB inconnu : synchronisation nécessaire', { memberId: member.id });
+    return false;
   }
 
   getMemberStatus(member: Member, ffbBaseReferences: FfbBaseReferences): MemberStatus {

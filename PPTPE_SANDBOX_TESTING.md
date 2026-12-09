@@ -1,108 +1,52 @@
-# ppTPE — Test e2e sandbox ↔ prod (WisePad3)
+# ppBCSTO — recette Test et Production
 
-## Architecture
+## Utilisation
 
-```
-Admin web (sandbox)          ppTPE TEST (.debug APK)
-amplify_outputs.json         isTest: true / tpe_simulated: false
-sandbox AppSync ──────────── sandbox AppSync
-sandbox Lambda               sandbox Lambda
-STRIPE_SECRET_KEY=sk_test_…  connexion-token → sk_test_…
-                             WisePad3 (firmware TEST)
-```
+La même application permet de choisir **Test** ou **Production** sur l'écran
+de connexion. Le choix initial est Test et il reste enregistré sur la tablette.
+Pour changer de mode, terminer toute opération en cours, toucher
+**Déconnexion**, sélectionner l'autre mode, confirmer, puis rouvrir l'application.
+Une authentification est nécessaire dans l'environnement choisi.
 
-Transactions visibles dans **Stripe Dashboard → Test mode → Payments / Terminal**.
+Test utilise la sandbox et Stripe test ; Production utilise l'application et
+Stripe de production, avec de vrais paiements. Les comptes et données sont
+distincts. Le mode Test ne simule pas le lecteur : ppBCSTO utilise le WisePad
+physique. Le simulateur WisePad a déjà échoué avec le SDK et n'est pas une
+solution de recette disponible.
 
----
+Sans carte physique de test, vérifier la découverte et la connexion du lecteur,
+l'affichage d'une demande de paiement et son annulation ; un paiement accepté
+sur le WisePad ne peut pas être validé. Ne jamais lancer un paiement réel sans
+accord. Avant de modifier des cartes dans l'Espace NFC, suspendre ou arrêter le
+pointage NFC sur tous les postes concernés.
 
-## Basculer en mode TEST (sandbox + WP3 test)
+## Construction et déploiement
 
-### 1. Configurer l'environnement de développement
+- `amplify_outputs.json` doit correspondre à la sandbox choisie.
+- `amplify_outputs.production.json` doit correspondre à la production master.
+  Ces deux fichiers générés ne sont pas versionnés. Recompiler si les outputs
+  de la sandbox changent.
+- Le backend `stripe-connection-token` doit être à jour dans chaque
+  environnement : l'APK refuse un jeton dont le mode est absent ou incompatible.
+- Sous Windows, le `postinstall` applique le correctif Bluetooth du plugin
+  Stripe Terminal. Pour le vérifier ou le réappliquer :
+  `.\scripts\patch-stripe-terminal-android.ps1`.
 
-Dans `projects/pptpe/src/environments/environment.development.ts` :
-```typescript
-tpe_simulated: false,   // WP3 physique BLE
-tpe_isTest: true,
-tpe_location_id: 'tml_GgeMgAM0xIX5YQ',  // location Stripe test
-```
-
-### 2. Appliquer le patch BT (obligatoire — resetté par npm install)
-
-```powershell
-.\scripts\patch-stripe-terminal-android.ps1
-```
-
-Ce patch corrige `BluetoothDiscoveryConfiguration(0, isTest=true)` →
-`BluetoothDiscoveryConfiguration(0, isSimulated=false)` pour que le SDK
-découvre le WP3 physique et non les lecteurs simulés.
-
-> ⚠️ **Note SDK v5.x** : Les lecteurs simulés (chipper2X, stripeM2, wisePad3Sim,
-> S700) sont **tous cassés** en v5.x à cause d'un bug `readMethodFromTlv` dans
-> `BaseSimulatedAdapter.updatePaymentIntent`. Le contournement
-> (`updatePaymentIntent=false`) cause une autre erreur (`emv_data required`)
-> lors de `confirmPaymentIntent`. Seul le WP3 **physique** avec `isTest=true`
-> fonctionne en sandbox.
-
-### 3. Construire et installer
+Le script suivant récupère les outputs master, construit et **installe** l'APK
+sur la tablette connectée :
 
 ```powershell
-.\scripts\deploy-pptpe-local-install.ps1 -BuildApk
+.\scripts\deploy-pptpe-local-install.ps1 -BuildApk -Release
 ```
 
-### 4. Firmware WisePad3 (première fois seulement)
+Il faut les droits AWS et la clé de signature release. Ne pas remplacer une
+application installée sans accord. Si l'installation ADB est refusée par la
+tablette, transférer l'APK puis utiliser l'installateur Android avec l'accord
+de l'utilisateur, sans supprimer les applications existantes.
 
-Au premier `connectReader` après bascule live→test, le WP3 télécharge le
-firmware de test (~10 min, barre de progression sur le reader). Les fois
-suivantes : connexion immédiate.
-
-### 5. Vérifier la session (adb logcat)
-
-```
-[ppTPE] StripeTerminal.initialize() appelé (isTest: true )
-```
-
----
-
-## Revenir en mode PROD (WP3 live)
-
-```powershell
-.\scripts\deploy-pptpe-local-install.ps1 -BuildApk -Prod -Release
-```
-
-Le fichier `amplify_outputs.json` bascule automatiquement sur les endpoints
-prod le temps du build (backup/restore). Le WP3 re-flash le firmware live
-au premier `connectReader` (~10 min).
-
----
-
-## Clés Stripe par environnement
-
-| Environnement | SSM path | Valeur |
-|---|---|---|
-| Sandbox | `/amplify/multipleapps/chrre-sandbox-bbca7e7f8c/STRIPE_SECRET_KEY` | `sk_test_51…` |
-| Prod | `/amplify/multipleapps/master/STRIPE_SECRET_KEY` | `sk_live_…` |
-
-> ⚠️ Utiliser `aws ssm put-parameter` directement (pas `ampx sandbox secret set`
-> qui écrit au mauvais chemin). Après changement SSM, toucher les handlers
-> Lambda pour forcer un redéploiement (les secrets sont résolus au déploiement,
-> pas au runtime).
-
----
-
-## Packages Android installés simultanément
-
-| Icône | Package | Build | Environnement |
-|---|---|---|---|
-| Rouge "ppTPE TEST" | `fr.bridgeclubsaintorens.pptpe.debug` | `assembleDebug` | sandbox / test |
-| Normal "ppTPE" | `fr.bridgeclubsaintorens.pptpe` | `assembleRelease` | prod / live |
-
-Les deux APKs coexistent sur la tablette. Le WP3 ne peut être en firmware
-test ou live, pas les deux à la fois.
-
----
-
-## Prérequis
-
-- adb installé et tablette en mode développeur
-- Profil AWS `amplify-dev` configuré (pour génération des outputs prod)
-- WisePad3 allumé et à portée BLE lors du scan (30s timeout)
+Le build release utilise l'identifiant `fr.bridgeclubsaintorens.ppbcsto`.
+Le build debug, destiné à la recette temporaire, utilise
+`fr.bridgeclubsaintorens.ppbcsto.debug` : il peut coexister avec la release et
+les deux apparaissent sous le nom **ppBCSTO**. L'ancien ppTPE TEST est une
+application distincte ; ne pas utiliser plusieurs applications simultanément
+avec les mêmes lecteurs.

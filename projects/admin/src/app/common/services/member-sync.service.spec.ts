@@ -2,7 +2,9 @@ import { ClubMember } from '../ffb/interface/club-member.interface';
 import { PersonV2 } from '../ffb/interface/person-v2.interface';
 import { Member, LicenseStatus } from '../interfaces/member.interface';
 import { MemberSyncService } from './member-sync.service';
-import { of } from 'rxjs';
+import { MembersService } from './members.service';
+import { Revenue } from '../interfaces/accounting.interface';
+import { Subject, filter, firstValueFrom, of, take } from 'rxjs';
 
 describe('MemberSyncService', () => {
   const clubMember = {
@@ -34,6 +36,7 @@ describe('MemberSyncService', () => {
     membership_date: '2026-08-14',
     person_id: 255110,
     memberStatus: 'SYMPATHISANT',
+    lifecycleStatus: 'ACTIVE',
     iv: 56,
   } as Member;
 
@@ -52,12 +55,18 @@ describe('MemberSyncService', () => {
         'getLifecycleStatus',
         'hasPaidMembership',
         'isInFfbBase',
+        'resolveMemberStatus',
+        'deriveMemberStatusFromData',
+        'full_name',
       ],
     );
     membersService.updateMember.and.resolveTo();
     membersService.listMembers.and.returnValue(of([member]));
     membersService.getLifecycleStatus.and.returnValue('ACTIVE');
     membersService.hasPaidMembership.and.returnValue(true);
+    membersService.resolveMemberStatus.and.returnValue('SYMPATHISANT');
+    membersService.deriveMemberStatusFromData.and.returnValue('SYMPATHISANT');
+    membersService.full_name.and.callFake((candidate: Member) => `${candidate.lastname} ${candidate.firstname}`);
     membersService.buildFfbBaseReferences.and.returnValue(new Set([clubMember.id, clubMember.license_number]));
     membersService.isInFfbBase.and.callFake((candidate: Member, references: Set<number | string>) =>
       references.has(candidate.person_id as number) || references.has(candidate.license_number)
@@ -69,11 +78,13 @@ describe('MemberSyncService', () => {
     licenseesService.getClubMembers$.and.returnValue(of([clubMember]));
     const systemDataService = jasmine.createSpyObj(
       'SystemDataService',
-      ['get_local_season', 'get_accounting_season_state', 'start_date'],
+      ['get_local_season', 'get_accounting_season_state', 'start_date', 'get_configuration', 'getFfbClubIdentity'],
     );
     systemDataService.get_local_season.and.returnValue(localSeason);
     systemDataService.get_accounting_season_state.and.returnValue({ initializedSeason });
     systemDataService.start_date.and.returnValue('2026-07-01');
+    systemDataService.get_configuration.and.returnValue(of({ ffb_club_code: '5500020', ffb_organization_id: '1403' }));
+    systemDataService.getFfbClubIdentity.and.returnValue({ code: '5500020', organizationId: '1403' });
     const bookService = jasmine.createSpyObj(
       'BookService',
       ['list_book_entries', 'is_book_entries_loaded', 'get_operations'],
@@ -96,8 +107,322 @@ describe('MemberSyncService', () => {
       ffbService,
       licenseesService,
       bookService,
+      systemDataService,
     };
   }
+
+  it('publishes AWS members before FFB completes, then only at phase boundaries', async () => {
+    const { service, licenseesService, membersService } = createService();
+    const ffbMembers = new Subject<ClubMember[]>();
+    licenseesService.getClubMembers$.and.returnValue(ffbMembers);
+    const snapshots: Member[][] = [];
+    const subscription = service.syncMembers$.subscribe(snapshot => {
+      if (snapshot !== null) snapshots.push(snapshot);
+    });
+    const initialSnapshot = firstValueFrom(service.syncMembers$.pipe(
+      filter((snapshot): snapshot is Member[] => snapshot !== null),
+      take(1),
+    ));
+    const synchronization = service.ensureMembersSynchronized();
+
+    expect(await initialSnapshot).toEqual([member]);
+    expect(snapshots.length).toBe(1);
+    expect(snapshots[0][0]).not.toBe(member);
+    expect(membersService.updateMember).not.toHaveBeenCalled();
+
+    ffbMembers.next([clubMember, { ...clubMember }]);
+    await synchronization;
+
+    expect(snapshots.length).toBe(6);
+    subscription.unsubscribe();
+  });
+
+  it('reuses a successful synchronization throughout the session and returns current cached members', async () => {
+    const { service, membersService, licenseesService, bookService, ffbService } = createService();
+    await service.ensureMembersSynchronized();
+    const cachedMember = { ...member, email: 'updated@example.fr' };
+    membersService.listMembers.and.returnValue(of([cachedMember]));
+    const updateCount = membersService.updateMember.calls.count();
+    const personLookupCount = ffbService.getFFBPerson.calls.count();
+    const later = Date.now() + 60 * 60 * 1000;
+    spyOn(Date, 'now').and.returnValue(later);
+
+    expect(await service.ensureMembersSynchronized()).toEqual([cachedMember]);
+    expect(licenseesService.getClubMembers$).toHaveBeenCalledOnceWith(true);
+    expect(bookService.list_book_entries).toHaveBeenCalledTimes(1);
+    expect(membersService.listMembers.calls.allArgs().filter((args: [boolean?]) => args[0] === true).length).toBe(1);
+    expect(membersService.updateMember).toHaveBeenCalledTimes(updateCount);
+    expect(ffbService.getFFBPerson).toHaveBeenCalledTimes(personLookupCount);
+  });
+
+  it('does not repeat external-license searches when returning in the same session', async () => {
+    const { service, membersService, ffbService } = createService();
+    membersService.listMembers.and.returnValue(of([
+      member,
+      { ...member, id: 'external', person_id: 987654, license_number: '01234567' },
+    ]));
+    await service.ensureMembersSynchronized();
+    const lookupCount = ffbService.searchPlayersSuchAs.calls.count();
+    expect(lookupCount).toBeGreaterThan(0);
+
+    await service.ensureMembersSynchronized();
+
+    expect(ffbService.searchPlayersSuchAs).toHaveBeenCalledTimes(lookupCount);
+  });
+
+  it('runs a new scan when explicitly forced', async () => {
+    const { service, licenseesService, bookService } = createService();
+    await service.ensureMembersSynchronized();
+    await service.ensureMembersSynchronized(true);
+
+    expect(licenseesService.getClubMembers$).toHaveBeenCalledTimes(2);
+    expect(bookService.list_book_entries).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not reuse a synchronization from another season', async () => {
+    const { service, systemDataService, licenseesService } = createService();
+    await service.ensureMembersSynchronized();
+    systemDataService.get_local_season.and.returnValue('2027/2028');
+    systemDataService.get_accounting_season_state.and.returnValue({ initializedSeason: '2027/2028' });
+    await service.ensureMembersSynchronized();
+
+    expect(licenseesService.getClubMembers$).toHaveBeenCalledTimes(2);
+  });
+
+  it('updates existing members using the configured FFB identity rather than the club label', async () => {
+    const { service, systemDataService, licenseesService, membersService } = createService();
+    systemDataService.get_configuration.and.returnValue(of({ ffb_club_code: '5500055', ffb_organization_id: '1438' }));
+    systemDataService.getFfbClubIdentity.and.returnValue({ code: '5500055', organizationId: '1438' });
+    licenseesService.getClubMembers$.and.returnValue(of([{
+      ...clubMember,
+      licence: true,
+      club: { ...clubMember.club, id: 1438, ffbCode: '5500055', label: 'Nom différent' },
+    }]));
+
+    await service.ensureMembersSynchronized(true);
+
+    expect(membersService.updateMember).toHaveBeenCalledWith(jasmine.objectContaining({
+      id: member.id,
+      memberStatus: 'CLUB_LICENSEE',
+      license_taken_at: 'Nom différent',
+    }));
+  });
+
+  it('recognizes a license taken in another club even if its label matches the configured club', async () => {
+    const { service, systemDataService, membersService } = createService();
+    systemDataService.get_configuration.and.returnValue(of({ ffb_club_code: '5500055', ffb_organization_id: '1438' }));
+    const otherClubMember = {
+      ...clubMember,
+      licence: true,
+      club: { ...clubMember.club, id: 1403, ffbCode: '5500020', label: 'Nom du club configuré' },
+    };
+
+    await service.createMemberWithComputedStatus({ ...member, memberStatus: 'CLUB_LICENSEE' }, otherClubMember);
+
+    expect(membersService.createMember).toHaveBeenCalledWith(jasmine.objectContaining({
+      memberStatus: 'SYMPATHISANT',
+    }));
+  });
+
+  it('recognizes the configured club when the FFB supplies only its code or only its organization id', async () => {
+    const { service, membersService } = createService();
+    for (const club of [
+      { ...clubMember.club, id: 0, ffbCode: '5500020' },
+      { ...clubMember.club, id: 1403, ffbCode: '' },
+    ]) {
+      await service.createMemberWithComputedStatus(member, { ...clubMember, licence: true, club });
+    }
+
+    expect(membersService.createMember).toHaveBeenCalledTimes(2);
+    for (const [created] of membersService.createMember.calls.allArgs()) {
+      expect(created.memberStatus).toBe('CLUB_LICENSEE');
+    }
+  });
+
+  it('cancels synchronization before updating members when a licensed club cannot be identified', async () => {
+    const { service, licenseesService, membersService } = createService();
+    licenseesService.getClubMembers$.and.returnValue(of([{ ...clubMember, licence: true }]));
+
+    await expectAsync(service.ensureMembersSynchronized()).toBeRejectedWithError(/Club de licence FFB non identifié/);
+    expect(membersService.updateMember).not.toHaveBeenCalled();
+    expect(membersService.createMember).not.toHaveBeenCalled();
+  });
+
+  it('rejects inconsistent FFB club identifiers', async () => {
+    const { service } = createService();
+    const inconsistent = {
+      ...clubMember,
+      licence: true,
+      club: { ...clubMember.club, id: 1403, ffbCode: '5500055' },
+    };
+
+    await expectAsync(service.createMemberWithComputedStatus(member, inconsistent))
+      .toBeRejectedWithError(/Identifiants du club de licence FFB incohérents/);
+  });
+
+  it('does not reuse a synchronization after the FFB club is changed', async () => {
+    const { service, systemDataService, licenseesService } = createService();
+    await service.ensureMembersSynchronized();
+    systemDataService.get_configuration.and.returnValue(of({ ffb_club_code: '5500055', ffb_organization_id: '1438' }));
+    systemDataService.getFfbClubIdentity.and.returnValue({ code: '5500055', organizationId: '1438' });
+
+    await service.ensureMembersSynchronized();
+
+    expect(licenseesService.getClubMembers$).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not update members when the FFB club changes during loading', async () => {
+    const { service, systemDataService, licenseesService, membersService } = createService();
+    const ffbMembers = new Subject<ClubMember[]>();
+    licenseesService.getClubMembers$.and.returnValue(ffbMembers);
+    const initialSnapshot = firstValueFrom(service.syncMembers$.pipe(
+      filter((snapshot): snapshot is Member[] => snapshot !== null),
+      take(1),
+    ));
+    const synchronization = service.ensureMembersSynchronized();
+    await initialSnapshot;
+    systemDataService.getFfbClubIdentity.and.returnValue({ code: '5500055', organizationId: '1438' });
+    ffbMembers.next([clubMember]);
+
+    await expectAsync(synchronization).toBeRejectedWithError(/configuration FFB a changé/);
+    expect(membersService.updateMember).not.toHaveBeenCalled();
+    expect(membersService.createMember).not.toHaveBeenCalled();
+  });
+
+  it('retries after a forced synchronization fails', async () => {
+    const { service, licenseesService } = createService();
+    await service.ensureMembersSynchronized();
+    licenseesService.getClubMembers$.and.returnValue(of([]));
+    await expectAsync(service.ensureMembersSynchronized(true)).toBeRejectedWithError(/aucun adhérent/);
+    licenseesService.getClubMembers$.and.returnValue(of([clubMember]));
+
+    await service.ensureMembersSynchronized();
+
+    expect(licenseesService.getClubMembers$).toHaveBeenCalledTimes(3);
+  });
+
+  it('shares an ongoing scan between simultaneous callers', async () => {
+    const { service, licenseesService } = createService();
+    const [first, second] = await Promise.all([
+      service.ensureMembersSynchronized(),
+      service.ensureMembersSynchronized(),
+    ]);
+
+    expect(second).toEqual(first);
+    expect(licenseesService.getClubMembers$).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not mark a scan interrupted by a season change as successful', async () => {
+    const { service, systemDataService, bookService, licenseesService } = createService();
+    bookService.get_operations.and.callFake(() => {
+      systemDataService.get_local_season.and.returnValue('2025/2026');
+      return [];
+    });
+    await service.ensureMembersSynchronized();
+    systemDataService.get_local_season.and.returnValue('2026/2027');
+    bookService.get_operations.and.returnValue([]);
+
+    await service.ensureMembersSynchronized();
+
+    expect(licenseesService.getClubMembers$).toHaveBeenCalledTimes(2);
+  });
+
+  [
+    { label: 'person ID', repeated: { ...clubMember } },
+    { label: 'license number', repeated: { ...clubMember, id: 255111 } },
+  ].forEach(({ label, repeated }) => {
+    it(`does not recreate a new sympathisant repeated by ${label} after a cache update`, async () => {
+      const { licenseesService, ffbService, systemDataService, bookService } = createService();
+      const existingMember: Member = {
+        ...member,
+        id: 'existing-member',
+        person_id: 123456,
+        license_number: '01234567',
+        firstname: 'Alex',
+        lastname: 'EXAMPLE',
+        email: 'alex@example.fr',
+        membership_date: '',
+      };
+      const existingClubMember = {
+        ...clubMember,
+        id: existingMember.person_id,
+        license_number: existingMember.license_number,
+        firstName: existingMember.firstname,
+        lastName: existingMember.lastname,
+      } as ClubMember;
+      const dbHandler = jasmine.createSpyObj('DBhandler', ['listMembers', 'createMember', 'updateMember']);
+      let storedMembers = [existingMember];
+      dbHandler.listMembers.and.callFake(() => of([...storedMembers]));
+      dbHandler.createMember.and.callFake(async (input: Omit<Member, 'id'>): Promise<Member> => {
+        const created = { ...input, id: `created-${dbHandler.createMember.calls.count()}` };
+        storedMembers.push(created);
+        return created;
+      });
+      dbHandler.updateMember.and.callFake(async (updated: Member): Promise<Member> => {
+        storedMembers = storedMembers.map((candidate) => candidate.id === updated.id ? updated : candidate);
+        return updated;
+      });
+      const membersService = new MembersService(
+        jasmine.createSpyObj('ToastService', ['showError', 'showWarning', 'showSuccess']),
+        dbHandler,
+        systemDataService,
+      );
+      const service = new MemberSyncService(
+        membersService, licenseesService, ffbService, systemDataService, bookService,
+      );
+      licenseesService.getClubMembers$.and.returnValue(of([
+        existingClubMember, clubMember, repeated,
+      ]));
+
+      const synchronized = await service.ensureMembersSynchronized(true);
+
+      expect(dbHandler.createMember).toHaveBeenCalledTimes(1);
+      expect(synchronized.length).toBe(2);
+      const sympathisant = synchronized.find((candidate) => candidate.id === 'created-1')!;
+      expect(sympathisant.memberStatus).toBe('SYMPATHISANT');
+      expect(membersService.canPurchase(sympathisant)).toBeTrue();
+      expect(sympathisant.membership_date).toBe('');
+
+      const membershipSale: Revenue = {
+        book_entry_id: 'cash-sale',
+        season: '2026/2027',
+        label: '',
+        member: membersService.full_name(sympathisant),
+        date: '2026-11-06',
+        values: { ADH: 35, CAR: 30 },
+      };
+      bookService.get_operations.and.returnValue([membershipSale]);
+      const afterSale = await service.ensureMembersSynchronized(true);
+
+      expect(dbHandler.createMember).toHaveBeenCalledTimes(1);
+      expect(afterSale.length).toBe(2);
+      expect(afterSale.find((candidate) => candidate.id === sympathisant.id)?.membership_date)
+        .toBe('2026-11-06');
+    });
+  });
+
+  it('reloads AWS before matching a FFB identity created in another session', async () => {
+    const { licenseesService, ffbService, systemDataService, bookService } = createService();
+    const dbHandler = jasmine.createSpyObj('DBhandler', ['listMembers', 'createMember', 'updateMember']);
+    dbHandler.listMembers.and.returnValue(of([]));
+    dbHandler.updateMember.and.callFake(async (updated: Member): Promise<Member> => updated);
+    const membersService = new MembersService(
+      jasmine.createSpyObj('ToastService', ['showError', 'showWarning', 'showSuccess']),
+      dbHandler,
+      systemDataService,
+    );
+    await firstValueFrom(membersService.listMembers());
+    dbHandler.listMembers.and.returnValue(of([{ ...member, email: person.email }]));
+    const service = new MemberSyncService(
+      membersService, licenseesService, ffbService, systemDataService, bookService,
+    );
+
+    const result = await service.ensureMembersSynchronized(true);
+
+    expect(dbHandler.listMembers).toHaveBeenCalledTimes(2);
+    expect(dbHandler.createMember).not.toHaveBeenCalled();
+    expect(result.map((candidate) => candidate.id)).toEqual([member.id]);
+  });
 
   it('returns members without synchronizing when an historical season is selected', async () => {
     const {
@@ -291,6 +616,7 @@ describe('MemberSyncService', () => {
       lastName: 'RAMOS',
       license_number: '24827406',
       licence: true,
+      club: { ...clubMember.club, id: 1403, ffbCode: '5500020' },
     } as ClubMember;
 
     await (service as any).createOrUpdateMember([historicalMember], ramosFfb);

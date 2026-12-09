@@ -1,5 +1,6 @@
-import { AfterViewInit, Component, Input, OnDestroy, OnInit, ViewChild } from '@angular/core';
+import { AfterViewInit, Component, Input, OnDestroy, OnInit, TemplateRef, ViewChild } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
+import { NgbOffcanvas, NgbOffcanvasRef, NgbTooltipModule } from '@ng-bootstrap/ng-bootstrap';
 import { FormGroup, FormControl, Validators, ReactiveFormsModule, FormsModule } from '@angular/forms';
 import { LicenseStatus, Member } from '../../common/interfaces/member.interface';
 import { CartService } from './cart/cart.service';
@@ -11,7 +12,6 @@ import { Product } from '../products/product.interface';
 import { CartComponent } from './cart/cart.component';
 import { MembersService } from '../../common/services/members.service';
 import { ToastService } from '../../common/services/toast.service';
-import { MoveToEndPipe } from '../../common/pipes/move-to-end.pipe';
 import { resolveGlyph } from '../../common/utilities/account-glyph.mapper';
 import { StripeCheckoutOrchestrator } from './stripe-checkout/stripe-checkout.orchestrator';
 import { ShopInitializationService } from './services/shop-initialization.service';
@@ -21,8 +21,20 @@ import { StripeTerminalService } from './services/stripe-terminal.service';
 import { SystemDataService } from '../../common/services/system-data.service';
 import { CartItem, PaymentMode } from './cart/cart.interface';
 import { CardPaymentOrchestratorService } from '../services/card-payment-orchestrator.service';
-import { BookService } from '../services/book.service';
+import { CardSaleService } from '../services/card-sale.service';
+import { SharedTpeStatusComponent } from './shared-tpe-status.component';
+import { TpeReaderIndicatorComponent } from './tpe-reader-indicator.component';
+import { BookService, FulfillmentError } from '../services/book.service';
+import { EventTicketGuardService, SETTLE_TICKETING_RESERVATION } from '../collecte/event-ticket-guard.service';
 import { Subscription } from 'rxjs';
+import { FeesCollectorComponent } from '../fees/fees-collector/fees-collector.component';
+
+interface ProductType {
+  code: string;
+  products: Product[];
+  glyph: string;
+}
+
 /**
  * ShopComponent — Interface de gestion des ventes (cartes, adhésions, produits)
  *
@@ -50,23 +62,25 @@ import { Subscription } from 'rxjs';
  * • Bootstrapping session (date, saison, droits, opérations compta)
  *
  * INTEGRATION:
- * • FeesCollectorComponent redirect vers Shop avec ?buyerId=xxx en offline
- * • QuickSale depuis tournoi → Shop avec buyer pré-sélectionné
+ * • Acheteur éventuellement présélectionné via ?buyerId=xxx en offline
  * • Réconciliation Stripe via observables isSuccess$/receiptUrl$
  */
 
 @Component({
   selector: 'app-shop',
   standalone: true,
-  imports: [ReactiveFormsModule, CommonModule, FormsModule, InputMemberComponent, CartComponent,  MoveToEndPipe],
+  imports: [ReactiveFormsModule, CommonModule, FormsModule, NgbTooltipModule, InputMemberComponent, CartComponent, SharedTpeStatusComponent, TpeReaderIndicatorComponent, FeesCollectorComponent],
   templateUrl: './shop.component.html',
   styleUrl: './shop.component.scss'
 })
 export class ShopComponent implements OnInit, OnDestroy, AfterViewInit {
   @ViewChild('buyerInput') buyerInput?: InputMemberComponent;
+  @ViewChild(FeesCollectorComponent) tournamentCollector?: FeesCollectorComponent;
 
   @Input() member_id: string | null = null;
   @Input() onlineMode !: boolean;
+  @Input() embedded = false;
+  tournamentPanelVisible = false;
   members: Member[] = [];
   membersLoading = true;
 
@@ -82,6 +96,12 @@ export class ShopComponent implements OnInit, OnDestroy, AfterViewInit {
   operations: (Revenue | Expense)[] = [];
 
   products_array: Map<string, Product[]> = new Map();
+  productTypes: ProductType[] = [];
+  selectedProductType = '';
+  mobileView: 'products' | 'cart' = 'products';
+  catalogueOpen = false;
+  private catalogueRef?: NgbOffcanvasRef;
+  private productTypeDescriptions = new Map<string, string>();
 
   logged_member: Member | null = null;
   canEditPrice = false;  // Autorisé pour Admin, Editor, System seulement
@@ -95,23 +115,48 @@ export class ShopComponent implements OnInit, OnDestroy, AfterViewInit {
   private bookEntriesLoadingSubscription?: Subscription;
   private cartSubscription?: Subscription;
   private membersSubscription?: Subscription;
+  private buyerFormSubscription?: Subscription;
+  private loggedMemberSubscription?: Subscription;
+  private buyerRevision = 0;
+  buyerBalanceLoading = false;
+  buyerBalanceReady = false;
+  buyerBalanceMessage = '';
+  private buyerBalance = { debtAmount: 0, assetAmount: 0 };
   private successBannerTimer: ReturnType<typeof setTimeout> | null = null;
   private lastSuccessSessionId: string | null = null;
   private bookEntriesReady = false;
   private shouldNotifyBuyerFlagsAfterSync = false;
   private cartItemsSnapshot: CartItem[] = [];
+  addedToCart = false;
+  private addedToCartTimer?: ReturnType<typeof setTimeout>;
+  get cartItemCount(): number {
+    return this.cartItemsSnapshot.length;
+  }
+
+  get hasPendingSale(): boolean {
+    return this.isSaving || this.tpePaymentInProgress || this.showPairedModal || this.cartItemsSnapshot.length > 0;
+  }
+
+  canLeave(): boolean | Promise<boolean> {
+    return this.tournamentCollector?.canLeave() ?? true;
+  }
   private traceModeEnabled = false;
   membershipCheckoutBlocked = false;
   membershipCheckoutWarning = '';
   accountingCheckoutBlocked = false;
   accountingCheckoutWarning = '';
+  eventTicketCheckoutBlocked = false;
+  eventTicketCheckoutWarning = '';
+  private eventTicketRevision = 0;
 
   get checkoutBlocked(): boolean {
-    return this.accountingCheckoutBlocked || this.membershipCheckoutBlocked;
+    return !this.buyerBalanceReady || this.buyerBalanceLoading
+      || this.accountingCheckoutBlocked || this.membershipCheckoutBlocked || this.eventTicketCheckoutBlocked;
   }
 
   get checkoutWarning(): string {
-    return this.accountingCheckoutWarning || this.membershipCheckoutWarning;
+    return this.buyerBalanceMessage || this.accountingCheckoutWarning || this.membershipCheckoutWarning
+      || this.eventTicketCheckoutWarning;
   }
 
   // ── TPE (Stripe Terminal) ──────────────────────────────────
@@ -125,6 +170,12 @@ export class ShopComponent implements OnInit, OnDestroy, AfterViewInit {
   // Sur PC (Electron/web) : toujours mode distant — WisePad 3 est côté Android.
   get tpeRemoteMode(): boolean {
     return this.cardPaymentOrchestrator.isRemoteMode;
+  }
+
+  get tpeSharedAvailable(): boolean {
+    if (!this.stripeTerminal.sharedTpeEnabled) return true;
+    const request = this.stripeTerminal.sharedRequest$.value;
+    return request === null || request?.status === 'available';
   }
 
   /** Montant en attente du paiement distant (pour affichage dans le bandeau). */
@@ -170,6 +221,9 @@ export class ShopComponent implements OnInit, OnDestroy, AfterViewInit {
     private stripeTerminal: StripeTerminalService,
     private cardPaymentOrchestrator: CardPaymentOrchestratorService,
     private bookService: BookService,
+    private eventTicketGuard: EventTicketGuardService,
+    private cardSale: CardSaleService,
+    private offcanvas: NgbOffcanvas,
   ) {}
 
   ngAfterViewInit(): void {
@@ -199,6 +253,9 @@ export class ShopComponent implements OnInit, OnDestroy, AfterViewInit {
     });
 
     this.systemDataService.get_configuration().subscribe(conf => {
+      this.productTypeDescriptions = new Map(
+        conf.revenue_and_expense_tree.revenues.map((revenue) => [revenue.key, revenue.description]),
+      );
       const accountingState = this.systemDataService.get_accounting_season_state();
       this.accountingCheckoutBlocked = !accountingState.writesAllowed;
       this.accountingCheckoutWarning = this.accountingCheckoutBlocked
@@ -219,7 +276,7 @@ export class ShopComponent implements OnInit, OnDestroy, AfterViewInit {
     this.shopInit.tpeScanning$.subscribe(v => this.tpeReaderScanning = v);
 
     const routeOnlineMode = this.route.snapshot.data['onlineMode'];
-    if (routeOnlineMode !== undefined) {
+    if (!this.embedded && routeOnlineMode !== undefined) {
       this.onlineMode = routeOnlineMode;
     }
 
@@ -243,20 +300,6 @@ export class ShopComponent implements OnInit, OnDestroy, AfterViewInit {
         if (this.buyer && this.bookEntriesReady) {
           this.updateBuyerPaymentFlags(this.buyer, this.shouldNotifyBuyerFlagsAfterSync);
           this.shouldNotifyBuyerFlagsAfterSync = false;
-          // Rafraîchit l'avoir en mode online (chargé avant les book entries au premier render)
-          if (this.onlineMode) {
-            const updatedAsset = this.buyerContext.loadAssets(this.buyer);
-            updatedAsset.then((assetAmount) => {
-              if (assetAmount !== this.asset_amount) {
-                this.asset_amount = assetAmount;
-                const buyerName = this.buyer!.lastname + ' ' + this.buyer!.firstname;
-                this.cartService.setAsset(buyerName, assetAmount);
-                if (assetAmount > 0) {
-                  this.toastService.showInfo('avoir', `cette personne a un avoir de ${assetAmount.toFixed(2)} €`);
-                }
-              }
-            });
-          }
         }
       });
 
@@ -264,7 +307,7 @@ export class ShopComponent implements OnInit, OnDestroy, AfterViewInit {
       // -> pas besoin d'un deuxième appel list_book_entries()
 
       // Handle Stripe redirect from Stripe checkout
-      const checkoutResult = this.route.snapshot.queryParamMap.get('checkout');
+      const checkoutResult = this.embedded ? null : this.route.snapshot.queryParamMap.get('checkout');
       if (checkoutResult === 'success') {
         // session_id est injecté par Stripe directement dans l'URL de retour
         const sessionId = this.route.snapshot.queryParamMap.get('session_id');
@@ -277,6 +320,10 @@ export class ShopComponent implements OnInit, OnDestroy, AfterViewInit {
           this.toastService.showWarning('Paiement', 'Paiement annulé');
         });
       }
+
+      this.buyerFormSubscription = this.buyerForm.valueChanges.subscribe((value) => {
+        void this.onBuyerChange(value['buyer']);
+      });
 
       this.membersSubscription = this.membersService.listMembers().subscribe({
         next: (members) => {
@@ -293,26 +340,24 @@ export class ShopComponent implements OnInit, OnDestroy, AfterViewInit {
       });
 
       // Watch logged member changes (auth)
-      this.auth.logged_member$.subscribe((member) => {
+      this.loggedMemberSubscription = this.auth.logged_member$.subscribe((member) => {
         this.logged_member = member;
         this.handleLoggedMemberChange(member);
-      });
-
-      // Watch buyer form changes
-      this.buyerForm.valueChanges.subscribe((value) => {
-        this.onBuyerChange(value['buyer']);
       });
 
       // Snapshot du panier pour détecter les doublons avant enregistrement.
       this.cartSubscription = this.cartService.cart$.subscribe((cart) => {
         this.cartItemsSnapshot = cart.items || [];
         this.validateMembershipGuardrailBeforeCheckout();
+        void this.refreshEventTicketGuard();
       });
 
       // Load and organize products
       this.shopProducts.loadAndOrganizeProducts().subscribe((data) => {
         this.allProducts = data.allProducts;
         this.products_array = data.productsArray;
+        this.buildProductTypes();
+        void this.refreshEventTicketGuard();
         // Try to complete Stripe checkout if pending
         this.tryCompleteStripeCheckout();
       });
@@ -320,13 +365,23 @@ export class ShopComponent implements OnInit, OnDestroy, AfterViewInit {
   }
 
   ngOnDestroy(): void {
+    this.catalogueRef?.dismiss();
+    clearTimeout(this.addedToCartTimer);
     this.checkoutStateSubscription?.unsubscribe();
     this.bookEntriesSubscription?.unsubscribe();
     this.bookEntriesLoadingSubscription?.unsubscribe();
     this.cartSubscription?.unsubscribe();
     this.membersSubscription?.unsubscribe();
+    this.buyerFormSubscription?.unsubscribe();
+    this.loggedMemberSubscription?.unsubscribe();
+    ++this.buyerRevision;
     this.clearSuccessBannerTimer();
-    this.cardPaymentOrchestrator.cancelRemotePayment();
+    if (this.tpePaymentInProgress && this.tpeRemoteMode) {
+      void this.cardPaymentOrchestrator.cancelRemotePayment().catch(error => {
+        console.error('[Shop] TPE cancellation could not be confirmed', error);
+        this.toastService.showWarning('TPE', 'Paiement non confirmé : vérifiez son résultat avant un nouvel essai.');
+      });
+    }
     // shopInit (singleton root) gère sa propre subscription TPESession
   }
 
@@ -334,6 +389,7 @@ export class ShopComponent implements OnInit, OnDestroy, AfterViewInit {
    * Configure l'acheteur à partir de la route (member_id @Input ou paramètre, ou buyerId query param)
    */
   private setupBuyerFromRoute(): void {
+    if (this.embedded) return;
     if (this.onlineMode) {
       // En mode en ligne : si l'auth a été résolue avant le chargement des membres,
       // handleLoggedMemberChange a sauté le patchValue (this.members était vide).
@@ -369,29 +425,21 @@ export class ShopComponent implements OnInit, OnDestroy, AfterViewInit {
       // En mode retour Stripe (BookEntry-first), le panier est déjà sauvegardé — on ne le recharge pas.
       // En mode normal, on configure l'acheteur seulement si pas encore fait (!this.buyer).
       const isStripeReturnMode = this.stripeCheckout.getCurrentPhase() !== 'idle';
+      if (!isStripeReturnMode && !member) {
+        this.buyerForm.patchValue({ buyer: null }, { emitEvent: false });
+        void this.onBuyerChange(null);
+      }
       if (!isStripeReturnMode && member && this.members?.length && !this.buyer) {
         const m = this.buyerContext.findBuyerById(member.id, this.members);
         if (m) {
-          this.buyerForm.patchValue({ buyer: m });
-          this.setupBuyerAssets(m);
+          this.buyerForm.patchValue({ buyer: m }, { emitEvent: false });
+          void this.onBuyerChange(m);
         }
       }
       // Toujours tenter de compléter le checkout Stripe si en attente
       this.tryCompleteStripeCheckout();
     } else {
       this.cartService.setSeller(member?.firstname ?? 'unknown');
-    }
-  }
-
-  /**
-   * Configure les avoirs pour un acheteur en mode en ligne
-   */
-  private async setupBuyerAssets(buyer: Member): Promise<void> {
-    const assetAmount = await this.buyerContext.loadAssets(buyer);
-    if (assetAmount > 0) {
-      this.asset_amount = assetAmount;
-      const buyerName = buyer.lastname + ' ' + buyer.firstname;
-      this.cartService.setAsset(buyerName, assetAmount);
     }
   }
 
@@ -428,6 +476,7 @@ export class ShopComponent implements OnInit, OnDestroy, AfterViewInit {
   }
 
   on_product_click(product: Product) {
+    if (this.buyerBalanceLoading || !this.buyerBalanceReady || this.isSaving || this.tpePaymentInProgress) return;
 
     if (!this.buyerForm.valid || !this.ensureBuyerCanPurchase(this.buyer)) {
       this.toastService.showWarning('saisie achat', 'selectionner un acheteur');
@@ -442,21 +491,74 @@ export class ShopComponent implements OnInit, OnDestroy, AfterViewInit {
     } else {
       const item = this.cartService.build_cart_item(product, this.buyer!);
       this.cartService.addToCart(item);
+      this.showAddedToCart();
     }
   }
 
   on_paired_confirmed() {
+    if (this.buyerBalanceLoading || !this.buyerBalanceReady || this.isSaving || this.tpePaymentInProgress) return;
     if (!this.pendingPairedProduct || !this.pairedSecondMember) return;
     if (!this.ensureBuyerCanPurchase(this.buyer) || !this.ensureBuyerCanPurchase(this.pairedSecondMember)) return;
-    const item = this.cartService.build_cart_item(
-      this.pendingPairedProduct,
-      this.buyer!,
-      this.pairedSecondMember
-    );
+    const item = this.cartService.build_cart_item(this.pendingPairedProduct, this.buyer!, this.pairedSecondMember);
     this.cartService.addToCart(item);
+    this.showAddedToCart();
     this.showPairedModal = false;
     this.pendingPairedProduct = null;
     this.pairedSecondMember = null;
+  }
+
+  private showAddedToCart(): void {
+    this.addedToCart = true;
+    clearTimeout(this.addedToCartTimer);
+    this.addedToCartTimer = setTimeout(() => {
+      this.addedToCart = false;
+      this.addedToCartTimer = undefined;
+    }, 2000);
+  }
+
+  /**
+   * Repas / événement : le critère est le bénéficiaire (nom porté sur l'article), pas l'acheteur.
+   * Chaque bénéficiaire doit avoir répondu « je viens » au sondage du produit et ne pas l'avoir déjà réglé.
+   */
+  private async refreshEventTicketGuard(): Promise<void> {
+    const revision = ++this.eventTicketRevision;
+    const byProduct = new Map<string, { product: Product; members: Member[] }>();
+    for (const item of this.cartItemsSnapshot) {
+      const product = this.allProducts.find((candidate) => candidate.id === item.product_id);
+      if (!product || product.fulfillmentAction !== SETTLE_TICKETING_RESERVATION) continue;
+      const entry = byProduct.get(product.id) ?? { product, members: [] };
+      entry.members.push(...[item.payee, item.paired_with].filter((member): member is Member => !!member));
+      byProduct.set(product.id, entry);
+    }
+    if (byProduct.size === 0) {
+      this.eventTicketCheckoutBlocked = false;
+      this.eventTicketCheckoutWarning = '';
+      return;
+    }
+
+    this.eventTicketCheckoutBlocked = true;
+    this.eventTicketCheckoutWarning = 'Vérification des réponses au sondage…';
+    let warning = '';
+    try {
+      for (const { product, members } of byProduct.values()) {
+        const duplicate = members.find((member, index) => members.findIndex((other) => other.id === member.id) !== index);
+        if (duplicate) {
+          warning = `« ${product.name} » figure deux fois dans le panier pour ${duplicate.lastname} ${duplicate.firstname}.`;
+          break;
+        }
+        const refusal = await this.eventTicketGuard.refusalReason(product, members);
+        if (refusal) {
+          warning = `${refusal} Changez le bénéficiaire de l’article (clic sur le nom) ou retirez-le.`;
+          break;
+        }
+      }
+    } catch (error) {
+      console.error('[Shop] Contrôle de réponse au sondage impossible', error);
+      warning = 'Impossible de vérifier les réponses au sondage : modifiez le panier pour réessayer.';
+    }
+    if (revision !== this.eventTicketRevision) return;
+    this.eventTicketCheckoutBlocked = warning !== '';
+    this.eventTicketCheckoutWarning = warning;
   }
 
   on_paired_cancelled() {
@@ -466,6 +568,7 @@ export class ShopComponent implements OnInit, OnDestroy, AfterViewInit {
   }
 
   cart_confirmed(): void {
+    if (this.checkoutBlocked || this.isSaving) return;
     if (!this.ensureBuyerCanPurchase(this.buyer)) return;
     let full_name = this.membersService.first_then_last_name(this.buyer!);
     if (!this.validateMembershipGuardrailBeforeCheckout()) {
@@ -478,6 +581,14 @@ export class ShopComponent implements OnInit, OnDestroy, AfterViewInit {
       })
       .catch((error) => {
         console.error('error saving sale', error);
+        if (error instanceof FulfillmentError) {
+          this.toastService.showWarning(
+            'vente à ' + full_name + ' enregistrée',
+            `Attention : ${error.details.join(' ; ') || 'une action après vente a échoué'}. `
+            + 'Une demande d’assistance a été créée ; vérifiez s’il faut rembourser.',
+          );
+          return;
+        }
         this.toastService.showError('vente', 'erreur lors de l\'enregistrement de la vente');
       })
       .finally(() => {
@@ -489,8 +600,13 @@ export class ShopComponent implements OnInit, OnDestroy, AfterViewInit {
   }
 
   clear_sale(): void {
+    if (this.isSaving || this.tpePaymentInProgress) return;
+    clearTimeout(this.addedToCartTimer);
+    this.addedToCartTimer = undefined;
+    this.addedToCart = false;
     this.cartService.clearCart();
     this.buyerForm.reset();
+    this.mobileView = 'products';
     this.debt_amount = 0;
     this.asset_amount = 0;
     setTimeout(() => this.focusBuyerInput());
@@ -584,8 +700,13 @@ export class ShopComponent implements OnInit, OnDestroy, AfterViewInit {
    * Gère les changements d'acheteur dans le formulaire
    */
   private async onBuyerChange(buyer: Member | null): Promise<void> {
+    const revision = ++this.buyerRevision;
+    this.buyerBalanceReady = false;
+    this.buyerBalanceLoading = !!buyer;
+    this.buyerBalanceMessage = '';
     if (!buyer) {
-      this.cartService.clearCart();
+      await this.buyerContext.setupBuyer(null);
+      if (revision !== this.buyerRevision) return;
       this.debt_amount = 0;
       this.asset_amount = 0;
       this.message = '';
@@ -596,25 +717,67 @@ export class ShopComponent implements OnInit, OnDestroy, AfterViewInit {
 
     if (!this.ensureBuyerCanPurchase(buyer)) {
       this.buyerForm.patchValue({ buyer: null }, { emitEvent: false });
-      this.cartService.clearCart();
+      await this.buyerContext.setupBuyer(null);
+      this.buyerBalanceLoading = false;
       return;
     }
 
     // Setup buyer context (dettes, avoirs)
-    const state = await this.buyerContext.setupBuyer(buyer);
-    this.debt_amount = state.debtAmount;
-    this.asset_amount = state.assetAmount;
+    try {
+      const state = await this.buyerContext.setupBuyer(buyer);
+      if (revision !== this.buyerRevision) return;
+      this.debt_amount = state.debtAmount;
+      this.asset_amount = state.assetAmount;
+      this.buyerBalance = { debtAmount: state.debtAmount, assetAmount: state.assetAmount };
+      this.buyerBalanceReady = true;
 
-    // Affichage immédiat: on calcule déjà le message à partir du profil membre.
-    // Quand les écritures sont prêtes, on recalculera avec l'historique comptable.
-    this.updateBuyerPaymentFlags(buyer, this.bookEntriesReady);
-    if (!this.bookEntriesReady) {
-      this.shouldNotifyBuyerFlagsAfterSync = true;
+      this.updateBuyerPaymentFlags(buyer, this.bookEntriesReady);
+      if (!this.bookEntriesReady) {
+        this.shouldNotifyBuyerFlagsAfterSync = true;
+      }
+
+      if (this.asset_amount > 0) {
+        this.toastService.showInfo('avoir', `cette personne a un avoir de ${this.asset_amount.toFixed(2)} €`);
+      }
+    } catch (error: unknown) {
+      if (revision !== this.buyerRevision) return;
+      console.error('[ShopComponent] Impossible de charger le solde', error);
+      this.buyerBalanceMessage = 'Impossible de charger votre dette et vos avoirs. Réessayez avant de payer.';
+    } finally {
+      if (revision === this.buyerRevision) this.buyerBalanceLoading = false;
     }
+  }
 
-    // Add asset info if available
-    if (this.asset_amount > 0) {
-      this.toastService.showInfo('avoir', `cette personne a un avoir de ${this.asset_amount.toFixed(2)} €`);
+  async retryBuyerBalance(): Promise<void> {
+    await this.onBuyerChange(this.buyer);
+  }
+
+  private async verifyOnlineBalance(member: Member): Promise<boolean> {
+    const revision = this.buyerRevision;
+    this.buyerBalanceLoading = true;
+    try {
+      const state = await this.buyerContext.loadBalance(member, true);
+      if (revision !== this.buyerRevision || this.buyer?.id !== member.id) return false;
+      const changed = state.debtAmount !== this.buyerBalance.debtAmount
+        || state.assetAmount !== this.buyerBalance.assetAmount;
+      this.buyerBalance = { debtAmount: state.debtAmount, assetAmount: state.assetAmount };
+      this.debt_amount = state.debtAmount;
+      this.asset_amount = state.assetAmount;
+      const name = `${member.lastname} ${member.firstname}`;
+      this.cartService.setDebt(name, state.debtAmount);
+      this.cartService.setAsset(name, state.assetAmount);
+      this.buyerBalanceMessage = changed
+        ? 'Votre solde a changé. Vérifiez le panier actualisé, puis confirmez à nouveau le paiement.'
+        : '';
+      return !changed;
+    } catch (error: unknown) {
+      if (revision === this.buyerRevision) {
+        console.error('[ShopComponent] Impossible de vérifier le solde avant paiement', error);
+        this.buyerBalanceMessage = 'Impossible de vérifier votre solde. Aucun paiement lancé ; réessayez.';
+      }
+      return false;
+    } finally {
+      if (revision === this.buyerRevision) this.buyerBalanceLoading = false;
     }
   }
 
@@ -652,8 +815,67 @@ export class ShopComponent implements OnInit, OnDestroy, AfterViewInit {
     return this.shopProducts.getProductColorStyle(product);
   }
 
-  product_gradient_style(product: Product): string {
-    return this.shopProducts.getProductGradientStyle(product);
+  selectProductType(code: string): void {
+    this.selectedProductType = code;
+  }
+
+  openCatalogue(content: TemplateRef<unknown>): void {
+    if (this.catalogueRef) return;
+    const ref = this.offcanvas.open(content, { position: 'start', ariaLabelledBy: 'shop-catalogue-title' });
+    this.catalogueRef = ref;
+    this.catalogueOpen = true;
+    ref.hidden.subscribe(() => {
+      if (this.catalogueRef === ref) {
+        this.catalogueRef = undefined;
+        this.catalogueOpen = false;
+      }
+    });
+  }
+
+  get selectedProducts(): Product[] {
+    return this.productTypes.find((type) => type.code === this.selectedProductType)?.products ?? [];
+  }
+
+  productTypeDescription(code: string, account?: string): string {
+    return this.productTypeDescriptions.get(code)
+      || (account ? this.productTypeDescriptions.get(account) : undefined)
+      || code;
+  }
+
+  private buildProductTypes(): void {
+    const visibleProducts = [...this.products_array.values()]
+      .flat()
+      .filter((product) => product.active && (!this.onlineMode || product.stripeEnabled));
+    const byCode = new Map<string, Product[]>();
+
+    for (const product of visibleProducts) {
+      const code = this.getProductTypeCode(product);
+      const products = byCode.get(code) ?? [];
+      products.push(product);
+      byCode.set(code, products);
+    }
+
+    this.productTypes = [...byCode.entries()]
+      .map(([code, products]) => ({
+        code,
+        products,
+        glyph: this.getProductGlyph(products[0]),
+      }))
+      .sort((a, b) => {
+        if (a.code === 'LIC') return 1;
+        if (b.code === 'LIC') return -1;
+        return a.code.localeCompare(b.code, 'fr');
+      });
+
+    if (!this.productTypes.some((type) => type.code === this.selectedProductType)) {
+      this.selectedProductType = this.productTypes[0]?.code ?? '';
+    }
+  }
+
+  private getProductTypeCode(product: Product): string {
+    const code = product.productCode?.trim().toUpperCase();
+    if (!code) return (product.account || 'AUTRES').trim().toUpperCase();
+    return code.replace(/(?:[-_.]?\d.*)$/, '') || code;
   }
 
   dismissSuccessBanner(): void {
@@ -667,6 +889,7 @@ export class ShopComponent implements OnInit, OnDestroy, AfterViewInit {
       const m = this.buyerContext.findBuyerById(this.logged_member.id, this.members);
       if (m) {
         this.buyerForm.patchValue({ buyer: m }, { emitEvent: false });
+        void this.onBuyerChange(m);
       }
     }
     this.router.navigate([], { relativeTo: this.route, queryParams: {} });
@@ -689,12 +912,11 @@ export class ShopComponent implements OnInit, OnDestroy, AfterViewInit {
   }
 
   async on_stripe_checkout(): Promise<void> {
-    if (this.isSaving) {
+    if (this.isSaving || this.checkoutBlocked) {
       return;
     }
 
     const member = this.onlineMode ? this.logged_member : this.buyer;
-    const cartItems = this.cartService.getCartItems();
 
     if (!this.ensureBuyerCanPurchase(member)) {
       return;
@@ -703,6 +925,8 @@ export class ShopComponent implements OnInit, OnDestroy, AfterViewInit {
     if (!this.validateMembershipGuardrailBeforeCheckout()) {
       return;
     }
+    if (this.onlineMode && !await this.verifyOnlineBalance(member!)) return;
+    const cartItems = this.cartService.getCartItems();
 
     // Calculer la ristourne globale (mode offline uniquement)
     // = différence entre prix DB et prix saisis dans le cart
@@ -772,6 +996,11 @@ export class ShopComponent implements OnInit, OnDestroy, AfterViewInit {
       );
     } catch (error) {
       console.error('error saving zero-total online sale', error);
+      if (error instanceof FulfillmentError) {
+        this.toastService.showWarning('Achat enregistré',
+          `Attention : ${error.details.join(' ; ') || 'une action après vente a échoué'}. Le club a été prévenu.`);
+        return;
+      }
       this.toastService.showError('Achat', 'Erreur lors de l’enregistrement de la vente');
     } finally {
       this.isSaving = false;
@@ -828,7 +1057,11 @@ export class ShopComponent implements OnInit, OnDestroy, AfterViewInit {
   }
 
   async onPayByCard(): Promise<void> {
-    if (this.tpePaymentInProgress) {
+    if (this.tpePaymentInProgress || this.checkoutBlocked || this.isSaving) {
+      return;
+    }
+    if (!this.tpeSharedAvailable) {
+      this.toastService.showWarning('TPE', 'TPE occupé ou état non vérifié.');
       return;
     }
 
@@ -858,150 +1091,41 @@ export class ShopComponent implements OnInit, OnDestroy, AfterViewInit {
 
     this.tpePaymentInProgress = true;
     const buyer = this.buyer;
-    const memberName = buyer.lastname + ' ' + buyer.firstname;
-    this.cartService.payment = {
-      amount: this.cartService.getCartAmount(),
-      payer_id: buyer.id,
-      mode: PaymentMode.CARD,
-      bank: '',
-      cheque_no: '',
-    };
-
-    let pendingBookEntry: BookEntry;
     try {
-      pendingBookEntry = await this.cartService.save_sale(this.session, buyer, 'deferred', false);
-    } catch (err: any) {
+      await this.cardSale.start(this.cartService, buyer, this.session, {
+        onSuccess: () => {
+          this.cartService.clearCart();
+          this.buyerForm.reset();
+          this.tpePaymentInProgress = false;
+          this.toastService.showSuccess('Paiement CB', 'Carte acceptée — confirmation de la vente en cours');
+        },
+        onFailed: (msg, cleanupComplete) => {
+          this.tpePaymentInProgress = !cleanupComplete;
+          if (cleanupComplete) this.validateMembershipGuardrailBeforeCheckout();
+          this.toastService.showError('Paiement CB',
+            cleanupComplete ? msg : `${msg} — nettoyage incomplet, nouvel essai bloqué`);
+        },
+        onCancelled: (cleanupComplete) => {
+          this.tpePaymentInProgress = !cleanupComplete;
+          if (cleanupComplete) this.validateMembershipGuardrailBeforeCheckout();
+          this.toastService.showWarning('Paiement CB',
+            cleanupComplete ? 'Paiement annulé' : 'Paiement annulé — nettoyage incomplet, nouvel essai bloqué');
+        },
+        onTimeout: () => {
+          this.tpePaymentInProgress = false;
+          this.validateMembershipGuardrailBeforeCheckout();
+          this.toastService.showWarning('TPE', 'TPE ne répond pas — paiement annulé');
+        },
+        onError: () => {
+          this.tpePaymentInProgress = true;
+          this.toastService.showError('TPE', 'Résultat non confirmé — vérifier le paiement avant un nouvel essai');
+        },
+      });
+    } catch (error) {
       this.tpePaymentInProgress = false;
       this.validateMembershipGuardrailBeforeCheckout();
-      this.toastService.showError('Paiement CB', err?.message ?? 'Impossible de préparer la vente');
-      return;
-    }
-
-    const paymentParams = {
-      amountCents,
-      memberName,
-      memberFirstName: buyer.firstname,
-      buyerMemberId: buyer.id,
-      buyerEmail: buyer.email || '',
-      season: this.session.season,
-      date: this.session.date,
-      bookEntryId: pendingBookEntry.id,
-    };
-    let paymentIntentId: string | null = null;
-
-    const paymentSucceeded = () => {
-      this.cartService.clearCart();
-      this.buyerForm.reset();
-      this.tpePaymentInProgress = false;
-      this.toastService.showSuccess('Paiement CB', 'Carte acceptée — confirmation de la vente en cours');
-    };
-
-    // ── Conf A : mode distant — PC crée le PaymentRequest, ppTPE gère le TPE ──
-    if (this.tpeRemoteMode) {
-      this.cardPaymentOrchestrator.payByCard(
-        paymentParams,
-        {
-          onPaymentIntentCreated: (stripeTag, createdPaymentIntentId) => {
-            paymentIntentId = createdPaymentIntentId;
-            this.cartService.setStripeTag(stripeTag);
-          },
-          onSuccess: paymentSucceeded,
-          onFailed: (msg, cleanupComplete) => {
-            this.tpePaymentInProgress = !cleanupComplete;
-            if (cleanupComplete) {
-              this.validateMembershipGuardrailBeforeCheckout();
-            }
-            this.toastService.showError(
-              'Paiement CB',
-              cleanupComplete ? msg : `${msg} — nettoyage incomplet, nouvel essai bloqué`,
-            );
-          },
-          onCancelled: (cleanupComplete) => {
-            this.tpePaymentInProgress = !cleanupComplete;
-            if (cleanupComplete) {
-              this.validateMembershipGuardrailBeforeCheckout();
-            }
-            this.toastService.showWarning(
-              'Paiement CB',
-              cleanupComplete ? 'Paiement annulé' : 'Paiement annulé — nettoyage incomplet, nouvel essai bloqué',
-            );
-          },
-          onTimeout: () => {
-            this.tpePaymentInProgress = false;
-            this.validateMembershipGuardrailBeforeCheckout();
-            this.toastService.showWarning('TPE', 'TPE ne répond pas — paiement annulé');
-          },
-          onError: () => {
-            this.tpePaymentInProgress = true;
-            this.toastService.showError('TPE', 'Connexion AppSync perdue — vérifier le paiement avant un nouvel essai');
-          },
-        },
-      ).catch(async err => {
-        const cleanupComplete = await this.cleanupLocalCardPayment(pendingBookEntry, paymentIntentId);
-        this.toastService.showError(
-          'Paiement CB',
-          cleanupComplete
-            ? (err.message || 'Erreur PaymentRequest')
-            : `${err.message || 'Erreur PaymentRequest'} — nettoyage incomplet, nouvel essai bloqué`,
-        );
-        this.tpePaymentInProgress = !cleanupComplete;
-        if (cleanupComplete) {
-          this.validateMembershipGuardrailBeforeCheckout();
-        }
-      });
-      return;
-    }
-
-    let cleanupComplete = true;
-    try {
-      await this.cardPaymentOrchestrator.payByCard(
-        paymentParams,
-        {
-          onPaymentIntentCreated: (stripeTag, createdPaymentIntentId) => {
-            paymentIntentId = createdPaymentIntentId;
-            this.cartService.setStripeTag(stripeTag);
-          },
-          onSuccess: paymentSucceeded,
-          onFailed: (msg) => this.toastService.showError('Paiement CB', msg),
-          onCancelled: () => this.toastService.showWarning('Paiement CB', 'Paiement annulé'),
-          onTimeout: () => this.toastService.showWarning('TPE', 'TPE ne répond pas — paiement annulé'),
-          onError: () => this.toastService.showError('TPE', 'Connexion AppSync perdue'),
-        },
-      );
-    } catch (err: any) {
-      cleanupComplete = await this.cleanupLocalCardPayment(pendingBookEntry, paymentIntentId);
-      this.toastService.showError(
-        'Paiement CB',
-        cleanupComplete
-          ? (err.message || 'Erreur paiement TPE')
-          : `${err.message || 'Erreur paiement TPE'} — nettoyage incomplet, nouvel essai bloqué`,
-      );
-      this.stripeTerminal.resetStatus();
-    } finally {
-      this.tpePaymentInProgress = !cleanupComplete;
-      if (cleanupComplete) {
-        this.validateMembershipGuardrailBeforeCheckout();
-      }
-    }
-  }
-
-  private async cleanupLocalCardPayment(
-    pendingBookEntry: BookEntry,
-    paymentIntentId: string | null,
-  ): Promise<boolean> {
-    try {
-      if (paymentIntentId) {
-        await this.stripeTerminal.cancelPaymentIntent(paymentIntentId);
-      }
-      await this.bookService.delete_book_entry(pendingBookEntry);
-      return true;
-    } catch (error) {
-      console.error('[TPE] Failed local payment cleanup incomplete:', {
-        bookEntryId: pendingBookEntry.id,
-        paymentIntentId,
-        error,
-      });
-      return false;
+      this.toastService.showError('Paiement CB',
+        error instanceof Error ? error.message : 'Impossible de préparer la vente');
     }
   }
 
@@ -1009,8 +1133,13 @@ export class ShopComponent implements OnInit, OnDestroy, AfterViewInit {
    * Annule le PaymentRequest en attente (mode distant) — délégué au service.
    */
   async cancelRemotePayment(): Promise<void> {
-    await this.cardPaymentOrchestrator.cancelRemotePayment();
-    this.tpePaymentInProgress = false;
-    this.validateMembershipGuardrailBeforeCheckout();
+    try {
+      await this.cardPaymentOrchestrator.cancelRemotePayment();
+      this.tpePaymentInProgress = false;
+      this.validateMembershipGuardrailBeforeCheckout();
+    } catch (error) {
+      console.error('[Shop] TPE cancellation could not be confirmed', error);
+      this.toastService.showWarning('TPE', 'Annulation non confirmée : vérifiez le paiement avant un nouvel essai.');
+    }
   }
 }

@@ -43,7 +43,7 @@
         <h6 class="text-uppercase text-success fw-bolder mt-2 mb-2">Les dernières nouvelles</h6>
         @if (highlights$ | async; as highlights) {
         <app-a-la-une-render [snippets]="highlights" [row_cols]="news_row_cols"
-            [highlightRecent]="true" [compact]="true"></app-a-la-une-render>
+            [highlightRecent]="true" [compact]="true" [imagePreview]="true"></app-a-la-une-render>
         }
     </div>
 </div>

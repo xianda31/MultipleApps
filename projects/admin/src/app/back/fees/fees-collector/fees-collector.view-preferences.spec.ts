@@ -25,6 +25,7 @@ describe('FeesCollectorService view preferences', () => {
     expect(service.get_view_preferences()).toEqual({
       alphabeticSort: true,
       hideValidated: true,
+      compactValidated: false,
     });
   });
 
@@ -37,7 +38,7 @@ describe('FeesCollectorService view preferences', () => {
       viewPreferencesByTournament: new Map(),
     });
     service.toggle_sort();
-    service.toggle_hide_validated();
+    service.set_hide_validated(true, true);
 
     Object.assign(service as object, { tournament: { id: 2 } });
     service.game = createGame(2);
@@ -45,6 +46,15 @@ describe('FeesCollectorService view preferences', () => {
     expect(service.get_view_preferences()).toEqual({
       alphabeticSort: false,
       hideValidated: false,
+      compactValidated: false,
+    });
+
+    Object.assign(service as object, { tournament: { id: 1 } });
+    service.game = createGame(1);
+    expect(service.get_view_preferences()).toEqual({
+      alphabeticSort: true,
+      hideValidated: true,
+      compactValidated: true,
     });
   });
 
@@ -57,10 +67,12 @@ describe('FeesCollectorService view preferences', () => {
       tournament: { id: 1 },
       viewPreferencesByTournament: new Map(),
     });
-    service.toggle_hide_validated();
+    service.set_hide_validated(true, true);
+    expect(service.get_view_preferences().compactValidated).toBeTrue();
 
     expect(service.set_hide_validated(false)).toBeFalse();
     expect(service.get_view_preferences().hideValidated).toBeFalse();
+    expect(service.get_view_preferences().compactValidated).toBeFalse();
   });
 
   function createGame(tournamentId: number, gamers: Gamer[] = []): Game {

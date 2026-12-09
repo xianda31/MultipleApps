@@ -1,22 +1,46 @@
-<div class="card shadow-lg mt-3 g-0 fees-collector-root" [class.compact-footer-visible]="compactFooterVisible">
-    <div class="card-header fees-collector-header">
+<app-fees-check-in-confirmation [feedback]="manualCheckInConfirmation"></app-fees-check-in-confirmation>
+<div class="card shadow-lg mt-3 g-0 fees-collector-root" [class.compact-footer-visible]="compactFooterVisible || operationalMode === 'cashier'"
+    [class.fees-collector-root--fill]="game && !cashierView && operationalMode !== 'cashier'">
+    <div class="card-header fees-collector-header" [class.fees-collector-header--cashier]="cashierView">
         <!-- bandeau tournoi date, mode roy rené , alread_charges ? , add_team -->
 
+        <button *ngIf="cashierView" type="button" class="btn-close fee-cashier-close"
+            aria-label="Fermer l'encart tournoi" (click)="closeCashierPanel()"
+            [disabled]="cashierCloseDisabled"></button>
+
         <div *ngIf="!selected_tournament || selected_tournament === undefined" class="row gy-2 fees-tournament-picker">
-            <div class="col-12 d-flex align-items-center">
-                <h5 class="mb-0 d-none d-sm-inline">Tournois Club</h5>
+            <div class="col-12 d-flex flex-wrap align-items-center gap-2">
+                <h5 class="mb-0 d-none d-sm-inline">{{ cashierView ? 'Encaissement tournoi' : 'Tournois Club' }}</h5>
                 <!-- <span class="text-muted ms-2  d-sm-inline"> sélectionner le tournoi</span> -->
-                <span class="text-muted ms-2 small">(fenêtre de recherche: {{tournamentsWindow}} jours)</span>
-                <button class="btn btn-sm btn-primary ms-auto" (click)="one_week_back()" title="début de recherche -7 jours">
+                <span *ngIf="!cashierView" class="text-muted ms-2 small">(fenêtre de recherche: {{tournamentsWindow}} jours)</span>
+                <button *ngIf="cashierView" type="button" class="btn btn-sm btn-outline-primary ms-auto"
+                    (click)="showAllTournaments = !showAllTournaments">{{ showAllTournaments ? 'Tournois du jour' : 'Autres tournois' }}</button>
+                <button *ngIf="!cashierView || showAllTournaments" class="btn btn-sm btn-primary ms-auto" (click)="one_week_back()" title="début de recherche -7 jours">
                     <i class="bi bi-skip-backward"></i>
                 </button>
-                <button class="btn btn-sm btn-outline-primary ms-2" (click)="extend_week()" title="fin de recherche +7 jours">
+                <button *ngIf="!cashierView || showAllTournaments" class="btn btn-sm btn-outline-primary ms-2" (click)="extend_week()" title="fin de recherche +7 jours">
                     <i class="bi bi-chevron-double-right"></i>
                 </button>
             </div>
+            <div *ngIf="resumeTournament && !cashierView" class="col-12">
+                <div class="alert alert-info py-2 mb-0 d-flex flex-wrap align-items-center gap-2">
+                    Un pointage précédent est disponible : {{ resumeTournament.title || 'Tournoi' }}.
+                    <button type="button" class="btn btn-sm btn-outline-primary" (click)="set_tournament(resumeTournament)">
+                        Reprendre
+                    </button>
+                </div>
+            </div>
+            <p *ngIf="cashierView && tournamentsLoading" class="text-muted small mb-0" role="status">Recherche des tournois…</p>
+            <p *ngIf="cashierView && !tournamentsLoading && tournamentsLoadFailed" class="text-danger small mb-0" role="alert">
+                La liste des tournois est indisponible.
+            </p>
+            <p *ngIf="cashierView && !tournamentsLoading && !tournamentsLoadFailed && !availableCashierTournaments.length"
+                class="text-muted small mb-0" role="status">
+                {{ showAllTournaments ? 'Aucun tournoi disponible.' : 'Aucun tournoi ouvert ou prévu aujourd’hui.' }}
+            </p>
             <div *ngFor="let chrono of ['passed', 'today', 'upcoming']; let i = index">
-                <div class="row row-cols-1 row-cols-md-6 g-2 justify-content-start">
-                    <ng-container *ngFor="let trn of next_tournaments">
+                <div class="row row-cols-1 g-2 justify-content-start" [class.row-cols-md-6]="!cashierView">
+                    <ng-container *ngFor="let trn of cashierView ? availableCashierTournaments : next_tournaments">
                         <div class="col" *ngIf="trn.chrono === chrono">
                             <div class="card h-100 nice_shadow"
                                 [ngClass]="{'card-passedOrupcoming': trn.chrono !== 'today'}" role="button"
@@ -54,18 +78,28 @@
             </div>
         </div>
 
-        <div *ngIf="game" class="row align-items-center g-2">
+        <div *ngIf="game" class="row align-items-center justify-content-between g-2 fee-selected-tournament">
             <div *ngIf="game && game.tournament"
-                class="col-12 col-md-auto d-flex flex-wrap justify-content-center justify-content-md-start align-items-center gap-2 text-primary fw-bold">
-                <span> {{ game.tournament.date | date:'EEEE d MMMM':'':'fr-FR' }}</span>
-                <span class="text-secondary" aria-hidden="true">•</span>
-                <span> {{ game.tournament.name }}</span>
-                <span class="text-secondary" aria-hidden="true">•</span>
-                <span>{{game.gamers.length / 2 | number:'1.0-0'}} paires</span>
+                class="col-12 col-md-auto">
+                <div class="fee-tournament-title">{{ game.tournament.name }}</div>
+                <div class="fee-tournament-meta">
+                    {{ game.tournament.date | date:'EEEE d MMMM':'':'fr-FR' }}
+                    <span aria-hidden="true"> · </span>
+                    {{ pairs.length }} paires
+                </div>
             </div>
-            
-            <div class="col-12 col-md d-flex justify-content-center align-items-center gap-2">
-                <span class="fw-semibold text-nowrap">Tarification :</span>
+
+            <div class="col-auto">
+                <span class="fee-progress" aria-live="polite">
+                    <i class="bi bi-check-circle-fill" aria-hidden="true"></i>
+                    {{ checkedInCount }} / {{ game.gamers.length }} pointés
+                </span>
+            </div>
+            <div *ngIf="cashierView && settlementInProgress" class="col-12 text-muted small" role="status">
+                Clôture du tournoi en cours. La vente reste disponible.
+            </div>
+            <div *ngIf="!cashierView" class="col-auto d-flex flex-wrap align-items-center gap-2">
+                <span class="fee-block-label">Tarification :</span>
                 <div class="btn-group" role="group" aria-label="Tarification du tournoi">
                     <ng-container *ngFor="let feeMode of feeModes">
                         <input class="btn-check" type="radio" name="feeMode"
@@ -79,185 +113,280 @@
                 </div>
             </div>
 
-            <div class="col-12 col-md-auto d-flex justify-content-center justify-content-md-end">
-                <button type="button" class="btn btn-sm btn-primary shadow-sm" (click)="openAddPlayersModal()">
-                    <i class="bi bi-person-plus-fill me-1"></i>Ajouter une paire
+            <div *ngIf="!cashierView && game.tournament"
+                class="col-auto d-flex flex-wrap align-items-center gap-2 fee-operator-controls">
+                <span class="fee-block-label">Opérateur :</span>
+                <button type="button" id="localCashier" class="btn btn-sm fee-cash-toggle"
+                    [class.btn-primary]="!remoteCashier" [class.btn-outline-secondary]="remoteCashier"
+                    [attr.aria-pressed]="!remoteCashier" aria-label="Caisse sur ce poste"
+                    [ngbTooltip]="cashierTooltip" container="body" placement="bottom"
+                    [disabled]="quickSaleModalOpen || quickSaleSaving || pendingCheckIns.size > 0"
+                    (click)="setRemoteCashier(!remoteCashier)">
+                    <span class="fee-cash-icon" [class.fee-cash-icon--absent]="remoteCashier" aria-hidden="true">
+                        <i class="bi bi-cash-coin"></i>
+                    </span>
                 </button>
+                <ng-template #cashierTooltip>
+                    {{ remoteCashier ? 'Sans caisse sur ce poste : cliquer pour prendre la caisse' : 'Caisse sur ce poste : cliquer pour ne pas gérer la caisse' }}
+                </ng-template>
+                <div *ngIf="stationRoleReady && nfcCheckInEnabled && operationalMode === 'classic'"
+                    class="fee-reader-pair">
+                    <app-fees-nfc-control [game]="game" [paymentPreference]="paymentPreference"
+                        [blocked]="pairManagementDisabled || recoveryDecisionPending" (checkedIn)="check_status(true)"
+                        (lockBusy)="onNfcLockBusy($event)"></app-fees-nfc-control>
+                    <button *ngIf="!nfcSound.ready" type="button" class="btn btn-sm btn-outline-secondary ms-2"
+                        (click)="nfcSound.prepare()">Activer le son</button>
+                </div>
+            </div>
+
+            <div class="col-auto" *ngIf="operationalMode !== 'cashier'">
+                <ng-container *ngTemplateOutlet="display_controls"></ng-container>
             </div>
 
         </div>
 
     </div>
 
-    <div *ngIf="game" class="d-flex flex-wrap gap-3 align-items-center px-3 py-2 small">
-        <span class="text-secondary fw-bold">Affichage selon</span>
+    <app-tournament-cashier-conflict *ngIf="selected_tournament && game?.tournament && selected_tournament.status !== GAME_STATUS.COMPLETED"
+        [game]="game" [cashierView]="cashierView" [claimsCashier]="cashierView || !remoteCashier"></app-tournament-cashier-conflict>
+
+    <ng-template #display_controls>
+    <div class="fee-display-controls d-flex flex-wrap gap-2 align-items-center p-2 small">
+        <span class="fee-block-label">Affichage :</span>
         <span class="d-flex align-items-center gap-2">
             <span class="text-muted">Tri :</span>
             <span class="btn-group" role="group" aria-label="Tri des joueurs">
-                <input class="btn-check" type="radio" name="gamerSort" id="gamerSortPairs"
+                <input class="btn-check" type="radio" name="gamerSort" id="gamerSortPairs" aria-label="Par paires"
                     [checked]="!game.alphabetic_sort" (change)="setAlphabeticSort(false)">
-                <label class="btn btn-outline-primary btn-sm" for="gamerSortPairs">Par paires</label>
+                <label class="btn btn-outline-primary btn-sm" for="gamerSortPairs"
+                    ngbTooltip="tri par paires" container="body" placement="bottom">
+                    <i class="bi bi-people-fill ms-1" aria-hidden="true"></i>
+                </label>
                 <input class="btn-check" type="radio" name="gamerSort" id="gamerSortAlphabetical"
                     [checked]="game.alphabetic_sort" (change)="setAlphabeticSort(true)">
-                <label class="btn btn-outline-primary btn-sm" for="gamerSortAlphabetical">A–Z</label>
+                <label class="btn btn-outline-primary btn-sm" for="gamerSortAlphabetical"
+                    ngbTooltip="tri alphabétique" container="body" placement="bottom">A–Z</label>
             </span>
         </span>
         <span class="d-flex align-items-center gap-2">
-            <span class="text-muted">Pointage :</span>
+            <span class="text-muted">Filtre :</span>
             <span class="btn-group" role="group" aria-label="Filtrer les joueurs">
-                <input class="btn-check" type="radio" name="gamerFilter" id="gamerFilterAll"
+                <input class="btn-check" type="radio" name="gamerFilter" id="gamerFilterAll" aria-label="Tous"
                     [checked]="!hideValidated" (change)="setValidatedFilter(false)">
-                <label class="btn btn-outline-primary btn-sm" for="gamerFilterAll">Tous</label>
-                <input class="btn-check" type="radio" name="gamerFilter" id="gamerFilterPending"
-                    [checked]="hideValidated" (change)="setValidatedFilter(true)">
-                <label class="btn btn-outline-primary btn-sm" for="gamerFilterPending">Manquants</label>
+                <label class="btn btn-outline-primary btn-sm" for="gamerFilterAll"
+                    ngbTooltip="Tous les joueurs" container="body" placement="bottom">
+                    <i class="bi bi-grid-3x3-gap-fill" aria-hidden="true"></i>
+                </label>
+                <input class="btn-check" type="radio" name="gamerFilter" id="gamerFilterPending" aria-label="Manquants"
+                    [checked]="hideValidated && !compactValidated" (click)="setValidatedFilter(true)">
+                <label class="btn btn-outline-primary btn-sm" for="gamerFilterPending"
+                    ngbTooltip="Les pointés disparaissent mais les places sont conservées.Cliquer à nouveau pour compacter la liste." container="body" placement="bottom">
+                    <i class="bi bi-grid-3x3-gap" aria-hidden="true"></i>
+                </label>
+                <input class="btn-check" type="radio" name="gamerFilter" id="gamerFilterRemaining" aria-label="Restants"
+                    [checked]="hideValidated && compactValidated" (change)="setValidatedFilter(true, true)">
+                <label class="btn btn-outline-primary btn-sm" for="gamerFilterRemaining"
+                    ngbTooltip="Restants : liste automatiquement compactée" container="body" placement="bottom">
+                    <i class="bi bi-list-ul" aria-hidden="true"></i>
+                </label>
             </span>
         </span>
     </div>
+    </ng-template>
 
-    <div *ngIf="game " class="card-body fees-collector-body">
+    <div *ngIf="game " class="card-body fees-collector-body"
+        [class.fees-collector-body--cashier]="operationalMode === 'cashier'" id="fees-mode-panel">
 
-        <!-- loop sur les gamers -->
-        <div class="row fees-gamers-scroll" #feesGamersScroll (scroll)="onGamersScroll($event)">
-            <div class="row row-cols-1 row-cols-md-2 row-cols-lg-4 row-cols-xl-6 g-2 fees-gamers-grid">
-                <ng-container *ngFor="let gamer of game.gamers">
-                    <div class="col gamer-container" *ngIf="shouldShowGamer(gamer)"
-                        [ngClass]="{'explode-disappear': isDisappearing(gamer)}">
-                        <ng-container
-                            *ngTemplateOutlet="fee_editor; context:{gamer: gamer, doubled: (game.fees_doubled)}"></ng-container>
+        <div *ngIf="operationalMode === 'cashier'; else checkInWorkspace" class="fees-cashier-workspace">
+            <aside class="fees-cashier-pending" aria-label="Payeurs espèces potentiels">
+                <div class="fees-cashier-players">
+                    <div class="fees-cashier-player" *ngFor="let gamer of cashierRemainingGamers">
+                        <ng-container *ngTemplateOutlet="fee_editor; context:{gamer: gamer, doubled: game.fees_doubled, cashier: true}"></ng-container>
                     </div>
-                </ng-container>
-            </div>
+                </div>
+                <p *ngIf="!cashierRemainingGamers.length" class="text-muted small mb-0" role="status">
+                    Aucun paiement espèces à traiter.
+                </p>
+            </aside>
         </div>
+        <ng-template #checkInWorkspace>
+        <div class="fees-workspace">
+            <div class="fees-gamers-scroll" #feesGamersScroll (scroll)="onGamersScroll($event)">
+                <div class="row row-cols-1 row-cols-md-2 row-cols-lg-4 row-cols-xl-6 g-2 fees-gamers-grid">
+                    <ng-container *ngFor="let gamer of game.gamers">
+                        <div class="col gamer-container" *ngIf="shouldShowGamer(gamer)"
+                            [class.gamer-placeholder]="hideValidated && gamer.validated"
+                            [attr.inert]="hideValidated && gamer.validated ? '' : null">
+                            <ng-container
+                                *ngTemplateOutlet="fee_editor; context:{gamer: gamer, doubled: (game.fees_doubled)}"></ng-container>
+                        </div>
+                    </ng-container>
+                </div>
+            </div>
+            <ng-container *ngIf="quickSaleModalOpen" [ngTemplateOutlet]="quickSalePanel"></ng-container>
+        </div>
+        </ng-template>
 
-        <div class="col-auto mt-2">
-            <span class="text-muted">
-                <strong>
-                    recette:
-                    {{stamps_collected()}} tampon(s)
-                    et {{euros_collected()}} €
-
-                </strong>
-            </span>
+        <div class="fee-receipt">
+            Recette prévue : <strong>{{ stamps_collected() }} tampon(s)</strong>
+            <span aria-hidden="true"> · </span>
+            <strong>{{ euros_collected() }} €</strong>
+            <button type="button" class="btn btn-link btn-sm p-1 ms-1" (click)="downloadTournamentPdf()"
+                aria-label="Télécharger la feuille de pointage en PDF"
+                ngbTooltip="Télécharger la feuille de pointage en PDF" container="body" placement="top">
+                <i class="bi bi-printer-fill" aria-hidden="true"></i>
+            </button>
         </div>
 
     </div>
 
     <!-- footer -->
-    <div *ngIf="game " class="card-footer fees-collector-footer" [class.compact-footer-visible]="compactFooterVisible">
-        <div class="row justify-content-between align-items-center">
+    <div *ngIf="game " class="card-footer fees-collector-footer" [class.compact-footer-visible]="compactFooterVisible || operationalMode === 'cashier'">
+        <div class="fees-footer-warning fees-footer-secondary">
             <ng-container *ngTemplateOutlet="save_dialog"></ng-container>
-            <div class="col">
-                <span class="text-muted">imprimer la feuille de tournoi </span>
-                <button (click)="printTable()" type="button" class="btn btn-sm btn-outline-primary">
-                    <i class="bi bi-printer"> imprimer</i>
+        </div>
+        <div class="fees-footer-actions" [class.fees-footer-actions--cashier]="cashierView">
+            <button *ngIf="all_gamers_validated() && selected_tournament?.status !== GAME_STATUS.COMPLETED"
+                type="button" class="btn btn-sm btn-primary" (click)="check_status()"
+                [disabled]="settlementInProgress || quickSaleModalOpen || quickSaleSaving || quickSalePaidEntryId || changingOperationalMode || pairChangePending || pendingCheckIns.size > 0 || nfcControl?.checkInState === 'checking'">
+                Valider les droits du tournoi
+            </button>
+            <button type="button" class="btn btn-sm btn-primary" (click)="openPairsModal()"
+                [disabled]="pairManagementDisabled" [ngbTooltip]="cashierView ? 'Ajouter, remplacer ou retirer des joueurs et des paires' : null"
+                container="body" placement="top">
+                <i *ngIf="!cashierView" class="bi bi-people-fill me-1" aria-hidden="true"></i>{{ cashierView ? 'Paires' : 'Gérer les paires' }}
+            </button>
+            <div class="fees-footer-secondary">
+                <button (click)="export_csv_files()" type="button" class="btn btn-sm btn-outline-primary"
+                    [ngbTooltip]="cashierView ? 'Exporter les fichiers CSV pour FFBclubnet' : null" container="body" placement="top">
+                    <i *ngIf="!cashierView" class="bi bi-filetype-csv" aria-hidden="true"></i> FFBclubnet
                 </button>
             </div>
-
-            <div class="col">
-                <button (click)="export_csv_files()" type="button" class="ms-1 btn btn-sm btn-outline-primary">
-                    <i class="bi bi-cloud-download"> .csv pour FFBclubnet</i>
+            <div *ngIf="!cashierView" class="fees-footer-secondary">
+                <button type="button" class="btn btn-sm btn-outline-primary" (click)="closePointerTournament()"
+                    [disabled]="quickSaleModalOpen || quickSaleSaving || quickSalePaidEntryId || changingOperationalMode || pairChangePending || pairsModalOpen || pendingCheckIns.size > 0 || openingTournament || recoveryDecisionPending || settlementInProgress">
+                    <i class="bi bi-x-circle-fill"> fermer</i>
                 </button>
             </div>
-
-            <div class="col-auto">
-                <div class="col-auto">
-                    <button type="button" class="ms-1 btn btn-sm btn-outline-primary" (click)="clear_session()">
-                        <i class="bi bi-x-circle-fill"> fermer</i>
-                    </button>
-                </div>
-            </div>
-
         </div>
     </div>
 
-    <ng-template #fee_editor ; let-gamer="gamer" ; let-doubled="doubled">
-        <div [class]="gamer_class(gamer)" style="position: relative; background-color: #f0f4f8;">
-            <!-- Bottom-left badges: NP (non payant) and member credits -->
-            <div class="position-absolute bottom-0 start-0 m-1 d-flex gap-1" style="z-index: 2;">
-                <span *ngIf="!gamer.enabled" class="badge bg-secondary fixed-badge">NP</span>
-                <span *ngIf="gamer.is_member" class="badge fixed-badge"
-                    [ngClass]="{ 'text-bg-danger': gamer.game_credits <= 1, 'text-bg-warning': gamer.game_credits > 1 && gamer.game_credits < 3, 'text-dark': gamer.game_credits > 1 && gamer.game_credits < 3, 'text-bg-success': gamer.game_credits >= 3 }">
-                    <span>{{ gamer.game_credits }}</span> <i class="bi bi-pass"></i>
-                </span>
-                <span *ngIf="gamer.enabled && gamer.is_member && gamer.game_credits <= 4">
-                    <button type="button" class="btn btn-outline-primary btn-sm rounded-circle quick-sale-btn"
-                        [ngbTooltip]="'Acheter une carte'" placement="top" (click)="quickSale(gamer)">
-                        <i class="bi bi-cart-fill"></i>
-                    </button>
-                </span>
-                <div class="ms-3 d-flex align-items-end">
-                    <ul *ngIf="gamer.is_member" class="small list-unstyled mb-0 d-flex flex-column justify-content-end">
-                        <li *ngIf="gamer.debt > 0" class="mb-0 text-muted small">dette : <span class="text-muted">{{
-                                gamer.debt | currency : 'EUR': 'symbol'}}</span></li>
-                        <li *ngIf="gamer.credit>0" class="mb-0 text-muted small">avoir : <span class="text-muted">{{
-                                gamer.credit | currency : 'EUR': 'symbol'}}</span></li>
-                    </ul>
-                </div>
-            </div>
-            <span *ngIf="showMembershipPaymentWarning(gamer)"
-                class="position-absolute start-0 membership-payment-warning"
-                [ngClass]="membershipPaymentWarningClass()"
-                ngbTooltip="Adhésion à régler" placement="right">
-                <i class="bi bi-exclamation-circle" aria-hidden="true"></i>
-            </span>
-            <div class="card-body py-0 position-relative" style="z-index: 1; overflow: visible;">
-                <!-- Avatar wrapper for centering -->
-                <div *ngIf="(gamer.photo_url$ | async) as photoUrl">
-                    <ng-container *ngIf="photoUrl">
-                        <div class="position-absolute top-50 start-50 translate-middle d-flex justify-content-center align-items-center w-100 h-100"
-                            style="z-index: 0; pointer-events: none;">
-                            <img [src]="photoUrl" alt="{{ gamer.lastname }}" class="img-fluid rounded-circle"
-                                style="max-height: 120px; max-width: 120px; object-fit: cover; border: 2px solid #fff; box-shadow: 0 4px 14px rgba(0,0,0,0.25);"
-                                (error)="gamer.photo_url = null">
-                            <span *ngIf="gamer.is_member && isBirthday(gamer)" class="birthday-emoji" title="Joyeux anniversaire!" style="z-index: 5; margin-left: 10px; pointer-events: auto;">
-                                🎂
-                            </span>
-                        </div>
+    <ng-template #fee_editor ; let-gamer="gamer" ; let-doubled="doubled" ; let-cashier="cashier">
+        <div [class]="gamer_class(gamer)">
+            <div class="fee-player-main">
+                <div class="fee-avatar" [ngbTooltip]="gamer.is_member ? null : guestTooltip"
+                    [attr.tabindex]="gamer.is_member ? null : 0"
+                    (mouseenter)="loadGuestClub(gamer)" (focus)="loadGuestClub(gamer)"
+                    container="body" placement="top">
+                    <ng-container *ngIf="gamer.is_member; else guestAvatar">
+                        <ng-container *ngIf="gamer.photo_url$ | async as photoUrl; else noPhoto">
+                            <img [src]="photoUrl" alt="" (error)="gamer.photo_url$ = null">
+                        </ng-container>
                     </ng-container>
+                    <ng-template #guestAvatar>
+                        <svg viewBox="0 0 48 48" role="img" aria-label="Joueur extérieur" focusable="false">
+                            <circle cx="24" cy="24" r="24" fill="#fff1dc"></circle>
+                            <circle cx="24" cy="18" r="8" fill="#b77928"></circle>
+                            <path d="M9 41c1-8 7-13 15-13s14 5 15 13" fill="#b77928"></path>
+                        </svg>
+                    </ng-template>
+                    <ng-template #noPhoto>
+                        <svg viewBox="0 0 48 48" aria-hidden="true" focusable="false">
+                            <circle cx="24" cy="24" r="24" fill="#e7eef7"></circle>
+                            <circle cx="24" cy="18" r="8" fill="#8298b0"></circle>
+                            <path d="M9 41c1-8 7-13 15-13s14 5 15 13" fill="#8298b0"></path>
+                        </svg>
+                    </ng-template>
                 </div>
-
-                <div class="row">
-                    <!-- nom et prénom du joueur -->
-                    <div class="col-6 px-0 pt-1">
-                        <h6 class="p-0 mb-0">{{gamer.lastname}} </h6>
-                        <span class="text-muted">{{gamer.firstname}}  </span>
+                <ng-template #guestTooltip>Joueur extérieur<br>{{ guestClubDescription(gamer) }}</ng-template>
+                <div class="fee-player-details">
+                    <div class="fee-player-name">
+                        <strong>{{ gamer.lastname }}</strong> {{ gamer.firstname }}
+                        <span *ngIf="gamer.is_member && isBirthday(gamer)" title="Joyeux anniversaire !">🎂</span>
+                        <span *ngIf="showMembershipPaymentWarning(gamer)" [ngClass]="membershipPaymentWarningClass()"
+                            ngbTooltip="Adhésion à régler" placement="top" aria-label="Adhésion à régler">
+                            <i class="bi bi-exclamation-circle-fill" aria-hidden="true"></i>
+                        </span>
                     </div>
-
-                    <!-- mode de réglement (vertical: carte / euro / non payant) -->
-                    <div class="col-6 d-flex flex-column-reverse gap-2" style="height: 120px;">
-                        <!-- Non payant option (dernier, en bas) -->
-                        <div class="form-check form-check-reverse mb-2">
-                            <input class="form-check-input fee-radio-lg" type="radio"
-                                [name]="'card_or_euro' + gamer.index" [id]="'none_radio'+ gamer.index" [value]="'none'"
-                                [checked]="gamer.validated && !gamer.enabled" [disabled]="gamer.disabled"
-                                (change)="setGamerPayment(gamer, 'none')" />
-                            <label class="form-check-label" [for]="'none_radio'+ gamer.index">offert</label>
-                        </div>
-                        <!-- Euro -->
-                        <div class="form-check form-check-reverse">
-                            <input class="form-check-input fee-radio-lg" type="radio"
-                                [name]="'card_or_euro' + gamer.index" [id]="'euro_radio'+ gamer.index" [value]="'euro'"
-                                [checked]="gamer.validated && gamer.enabled && gamer.in_euro"
-                                [disabled]="gamer.disabled"
-                                (change)="setGamerPayment(gamer, 'euro')" />
-                            <label class="form-check-label" [for]="'euro_radio'+ gamer.index">{{gamer.price}}€</label>
-                        </div>
-                        <!-- Carte (membres uniquement, en haut si affiché) -->
-                        <div *ngIf="gamer.is_member" class="form-check form-check-reverse">
-                            <input class="form-check-input fee-radio-lg" type="radio"
-                                [name]="'card_or_euro' + gamer.index" [id]="'pass-radio'+ gamer.index" [value]="'card'"
-                                [checked]="gamer.validated && gamer.enabled && !gamer.in_euro"
-                                [disabled]="gamer.disabled || gamer.game_credits < (doubled ? 2 : 1)"
-                                (change)="setGamerPayment(gamer, 'card')" />
-                            <label class="form-check-label" [for]="'pass-radio'+ gamer.index">
-                                <!-- {{doubled ? '2 tampons' : '1 tampon'}} -->
-                                carte
-                            </label>
-                        </div>
+                    <div *ngIf="gamer.is_member" class="fee-player-credit">
+                        <span *ngIf="gamer.is_member" class="fee-credit-badge"
+                            [class.fee-credit-low]="displayedGameCredits(gamer) <= 1">
+                            {{ displayedGameCredits(gamer) }} {{ displayedGameCredits(gamer) > 1 ? 'crédits' : 'crédit' }}
+                        </span>
+                        <span *ngIf="!cashier && !remoteCashier && gamer.enabled && gamer.is_member && displayedGameCredits(gamer) <= 4"
+                            class="d-inline-block"
+                            ngbTooltip="Acheter une carte"
+                            container="body" placement="top"
+                            >
+                            <button type="button" class="btn btn-outline-primary btn-sm quick-sale-btn"
+                                (click)="quickSale(gamer)"
+                                [disabled]="quickSaleModalOpen || changingOperationalMode"
+                                [attr.aria-label]="'Acheter une carte pour ' + gamer.firstname + ' ' + gamer.lastname">
+                                <i class="bi bi-cart-fill" aria-hidden="true"></i>
+                            </button>
+                        </span>
+                    </div>
+                    <div *ngIf="(cashier || !remoteCashier) && gamer.is_member && (gamer.debt > 0 || gamer.credit > 0)" class="fee-financial-info">
+                        <span *ngIf="gamer.debt > 0">Dette : {{ gamer.debt | currency:'EUR':'symbol' }}</span>
+                        <span *ngIf="gamer.credit > 0">Avoir : {{ gamer.credit | currency:'EUR':'symbol' }}</span>
                     </div>
                 </div>
             </div>
+            <div *ngIf="!cashier; else cashierActions" ngbDropdown #actions="ngbDropdown" container="body" placement="bottom-end" class="fee-actions">
+                <div class="d-flex gap-1">
+                    <button *ngIf="gamer.validated || !remoteCashier || canUseCard(gamer)"
+                        type="button" class="btn btn-sm fee-checkin-button"
+                        [class.btn-success]="gamer.validated" [class.btn-outline-primary]="!gamer.validated"
+                        [disabled]="pairManagementDisabled || pendingCheckIns.has(gamer.license) || (remoteCashier && paymentPreference === 'euro' && !gamer.validated)"
+                        [attr.aria-label]="gamer.validated ? 'Annuler le pointage de ' + gamer.firstname + ' ' + gamer.lastname : null"
+                        [title]="gamer.validated ? 'Annuler le pointage' : 'Pointer le joueur'"
+                        (click)="gamer.validated ? cancelCheckIn(gamer) : (paymentPreference === 'euro' ? setGamerPayment(gamer, 'euro') : (canUseCard(gamer) ? setGamerPayment(gamer, 'card') : actions.open()))">
+                        <i *ngIf="gamer.validated" class="bi bi-check-lg" aria-hidden="true"></i>
+                        {{ checkInLabel(gamer) }}
+                    </button>
+                    <button type="button" class="btn btn-sm btn-outline-secondary fee-options-button ms-auto" ngbDropdownToggle
+                        [disabled]="pairManagementDisabled || pendingCheckIns.has(gamer.license)"
+                        [attr.aria-label]="'Options de pointage pour ' + gamer.firstname + ' ' + gamer.lastname">⋯</button>
+                </div>
+                <div ngbDropdownMenu class="fee-options-menu">
+                    <button *ngIf="gamer.is_member" ngbDropdownItem type="button"
+                        [disabled]="!canUseCard(gamer)" (click)="setGamerPayment(gamer, 'card')">
+                        <span class="fee-option-check" aria-hidden="true"><i *ngIf="gamer.validated && gamer.enabled && !gamer.in_euro" class="bi bi-check-lg"></i></span>
+                        <span *ngIf="gamer.validated && gamer.enabled && !gamer.in_euro" class="visually-hidden">Sélectionné : </span>Carte
+                    </button>
+                    <button ngbDropdownItem type="button" [disabled]="remoteCashier || (paymentPreference === 'card' && canUseCard(gamer))" (click)="setGamerPayment(gamer, 'euro')">
+                        <span class="fee-option-check" aria-hidden="true"><i *ngIf="gamer.validated && gamer.enabled && gamer.in_euro" class="bi bi-check-lg"></i></span>
+                        <span *ngIf="gamer.validated && gamer.enabled && gamer.in_euro" class="visually-hidden">Sélectionné : </span>€ — {{ gamer.price | currency:'EUR' }}
+                    </button>
+                    <button ngbDropdownItem type="button" (click)="setGamerPayment(gamer, 'none')">
+                        <span class="fee-option-check" aria-hidden="true"><i *ngIf="gamer.validated && !gamer.enabled" class="bi bi-check-lg"></i></span>
+                        <span *ngIf="gamer.validated && !gamer.enabled" class="visually-hidden">Sélectionné : </span>Offert
+                    </button>
+                    <button *ngIf="gamer.validated" ngbDropdownItem type="button" (click)="cancelCheckIn(gamer)">
+                        <span class="fee-option-check" aria-hidden="true"></span>Annuler le pointage
+                    </button>
+                </div>
+            </div>
+            <ng-template #cashierActions>
+                <div class="fee-actions">
+                    <button type="button" class="btn btn-success btn-sm fee-checkin-button w-100"
+                        [disabled]="pairManagementDisabled || pendingCheckIns.size > 0"
+                        title="Encaisser en espèces et pointer le joueur"
+                        [attr.aria-label]="'Encaisser ' + (gamer.price | number:'1.0-2') + ' euros en espèces et pointer ' + gamer.firstname + ' ' + gamer.lastname"
+                        [attr.aria-busy]="pendingCheckIns.has(gamer.license)"
+                        (click)="collectCash(gamer)">
+                        {{ gamer.price | number:'1.0-2' }}€
+                    </button>
+                    <div *ngIf="paymentPreference === 'euro' && canUseCard(gamer)" ngbDropdown container="body">
+                        <button type="button" class="btn btn-sm btn-outline-secondary" ngbDropdownToggle
+                            [disabled]="pairManagementDisabled || pendingCheckIns.size > 0"
+                            [attr.aria-label]="'Options de pointage pour ' + gamer.firstname + ' ' + gamer.lastname">⋯</button>
+                        <div ngbDropdownMenu>
+                            <button ngbDropdownItem type="button" (click)="setGamerPayment(gamer, 'card')">Pointer sur carte</button>
+                        </div>
+                    </div>
+                </div>
+            </ng-template>
         </div>
     </ng-template>
 
@@ -272,132 +401,214 @@
             </div>
         </div>
     </ng-template>
-    <!-- Modal inline : Vente rapide de carte (QuickSale) -->
-    <div *ngIf="quickSaleModalOpen" class="modal d-block" tabindex="-1" style="background:rgba(0,0,0,0.45);">
-        <div class="modal-dialog modal-dialog-centered">
-            <div class="modal-content">
-                <div class="modal-header py-2">
-                    <h6 class="modal-title d-flex align-items-center gap-3">
-                        <i class="bi bi-cart-plus me-2"></i>
-                        Vente rapide de carte
-
-                    </h6>
-                    <button type="button" class="btn-close" (click)="cancelQuickSale()"></button>
+    <ng-template #quickSalePanel>
+        <aside class="card quick-sale-panel" aria-labelledby="advanceTitle" *ngIf="quickSaleForm as form">
+            <div class="card-header quick-sale-panel-header d-flex align-items-center">
+                <h6 id="advanceTitle" class="mb-0"><i class="bi bi-cart-plus me-2"></i>Vente rapide de carte</h6>
+                <div *ngIf="tpePaymentActive && quickSaleTpeEnabled"
+                    class="fee-tpe-indicator quick-sale-tpe-indicator ms-auto me-3">
+                    <app-tpe-reader-indicator [connected]="tpeReaderConnected" [scanning]="tpeReaderScanning"
+                        [label]="tpeReaderLabel"></app-tpe-reader-indicator>
+                    <app-shared-tpe-status [connected]="tpeReaderConnected" [showAvailability]="false"></app-shared-tpe-status>
                 </div>
-                <div class="modal-body">
-                    <div *ngIf="quickSaleError" class="alert alert-danger py-2">{{ quickSaleError }}</div>
-                    <div class="mb-3">
-                        <div class="row mb-3">
-                            <div class="col-6">
-                                <label class="form-label fw-semibold small">Titulaire</label>
-                                <div class="form-control form-control-sm bg-light">
-                                    <i class="bi bi-person-check-fill text-success me-1"></i>
-                                    {{ quickSaleForm?.titulaire?.firstname }} {{ quickSaleForm?.titulaire?.lastname }}
-                                </div>
-                            </div>
-
-                            <div class="col-6" style="min-height:56px;">
-                                <span class="form-switch mb-0 ">
-                                    <input class="form-check-input" type="checkbox" role="switch" id="cartePartagee"
-                                        [(ngModel)]="quickSaleForm.cartePartagee">
-                                    <label class="form-label fw-semibold small ms-1" for="cartePartagee">
-                                        {{ quickSaleForm.cartePartagee ? 'partagée avec' : 'individuelle' }}
-                                    </label>
-                                </span>
-                                <app-input-member *ngIf="quickSaleForm.cartePartagee"
-                                    [(ngModel)]="quickSaleForm.coTitulaire" [members]="members"
-                                    placeholder="Nom ou prénom du co-titulaire" class="form-control form-control-sm"
-                                    listeId="quick_sale_cotitulaire">
-                                </app-input-member>
-                            </div>
-                        </div>
-                        <div class="mb-3">
-                            <label class="form-label fw-semibold small">Mode de paiement</label>
-                            <div class="payment-buttons row g-2">
-                                <div class="col-6">
-                                    <button type="button" class="btn-pay w-100"
-                                        [class.active]="quickSaleForm.mode === 'espèces'"
-                                        (click)="quickSaleForm.mode = 'espèces'">
-                                        <i class="bi bi-cash me-1"></i>Espèces
-                                    </button>
-                                </div>
-                                <div class="col-6">
-                                    <button type="button" class="btn-pay w-100"
-                                        [class.active]="quickSaleForm.mode === 'chèque'"
-                                        (click)="quickSaleForm.mode = 'chèque'">
-                                        <i class="bi bi-file-earmark-text me-1"></i>Chèque
-                                    </button>
-                                </div>
-                                <div class="col-6">
-                                    <button type="button" class="btn-pay w-100"
-                                        [class.active]="quickSaleForm.mode === 'virement'"
-                                        (click)="quickSaleForm.mode = 'virement'">
-                                        <i class="bi bi-bank me-1"></i>Virement
-                                    </button>
-                                </div>
-                                <div class="col-6">
-                                    <button type="button" class="btn-pay w-100"
-                                        [class.active]="quickSaleForm.mode === 'crédit'"
-                                        (click)="quickSaleForm.mode = 'crédit'">
-                                        <i class="bi bi-arrow-up-circle me-1"></i>Avance
-                                    </button>
-                                </div>
-                            </div>
-                        </div>
-                        <div class="mb-3" *ngIf="quickSaleForm.mode === 'chèque'">
-                            <div class="row g-2">
-                                <div class="col">
-                                    <select class="form-select form-select-sm" [(ngModel)]="quickSaleForm.bank">
-                                        <option value="">Sélectionner une banque</option>
-                                        <option *ngFor="let b of banks" [value]="b.key">{{b.name}}</option>
-                                    </select>
-                                </div>
-                                <div class="col">
-                                    <input type="text" class="form-control form-control-sm" placeholder="N° de chèque"
-                                        [(ngModel)]="quickSaleForm.chequeNo">
-                                </div>
-                            </div>
-                        </div>
-                        <div class="mb-3">
-                            <label class="form-label">Prix</label>
-                            <div class="form-control form-control-sm bg-light">{{ CARD_PRICE |
-                                currency:'EUR':'symbol':'1.2-2':'fr' }}</div>
-                        </div>
-                    </div>
-                    <div class="modal-footer py-2">
-                        <button type="button" class="btn btn-sm btn-outline-secondary"
-                            (click)="cancelQuickSale()">Annuler</button>
-                        <button type="button" class="btn btn-sm btn-primary" (click)="confirmQuickSale()" [disabled]="
-                                                    (quickSaleForm.cartePartagee && !quickSaleForm.coTitulaire)
-                                                    || quickSaleForm.mode === null
-                                                    || quickSaleForm.mode === undefined
-                                                    || (quickSaleForm.mode === 'chèque' && (!quickSaleForm.bank || !quickSaleForm.chequeNo))
-                                                ">
-                            <i class="bi bi-check-circle me-1"></i>Valider la vente
-                        </button>
-                    </div>
-                </div>
+                <button type="button" class="btn-close" [class.ms-auto]="!(tpePaymentActive && quickSaleTpeEnabled)"
+                    aria-label="Fermer la vente"
+                    [disabled]="quickSaleSaving || !!quickSalePaidEntryId" (click)="cancelQuickSale()"></button>
             </div>
-        </div>
-    </div>
+            <div class="card-body">
+                <div *ngIf="quickSaleSuccess" class="alert alert-success py-2" role="status">
+                    Vente enregistrée et carte créée.
+                </div>
+                <div *ngIf="quickSaleError" class="alert alert-danger py-2" role="alert">{{ quickSaleError }}</div>
+                <div *ngIf="quickSaleUncertain" class="alert alert-warning py-2" role="alert">
+                    Vérifiez la vente précédente avant toute nouvelle tentative, y compris sur un autre poste.
+                    <button *ngIf="quickSaleReservationId" type="button" class="btn btn-sm btn-outline-secondary"
+                        [disabled]="quickSaleSaving" (click)="recoverQuickSale()">Vérifier la vente précédente</button>
+                    <span *ngIf="!quickSaleReservationId">Contactez un responsable.</span>
+                </div>
+                <div *ngIf="quickSaleTpeInProgress" class="alert alert-info py-2" role="status">
+                    Paiement en cours sur {{ tpeReaderLabel || 'le TPE' }}.
+                    <button *ngIf="cardPayment.isRemoteMode" type="button" class="btn btn-sm btn-outline-secondary"
+                        (click)="cancelQuickSalePayment()">Annuler le paiement</button>
+                </div>
+                <div *ngIf="quickSalePaidEntryId" class="mb-2">
+                    <button type="button" class="btn btn-sm btn-outline-primary" [disabled]="quickSaleSaving"
+                        (click)="refreshPaidQuickSale()">Actualiser la carte</button>
+                </div>
+                <div class="mb-2"><strong>Titulaire :</strong> {{ form.titulaire.firstname }} {{ form.titulaire.lastname }}</div>
+                <fieldset [disabled]="quickSaleSaving || quickSaleSuccess || !!advancePending">
+                    <legend class="visually-hidden">Type de carte</legend>
+                    <div class="d-flex align-items-center gap-2 mb-2">
+                        <span aria-hidden="true">Type de carte</span>
+                        <div class="btn-group" role="group" aria-label="Type de carte">
+                            <input class="btn-check" type="radio" name="quickSaleCardType" id="quickSaleShared"
+                                [value]="true" [(ngModel)]="form.cartePartagee"
+                                (ngModelChange)="onAdvanceHoldersChanged(); updateQuickSaleTotal()">
+                            <label class="btn btn-sm btn-outline-primary" for="quickSaleShared">Partagée</label>
+                            <input class="btn-check" type="radio" name="quickSaleCardType" id="quickSaleIndividual"
+                                [value]="false" [(ngModel)]="form.cartePartagee"
+                                (ngModelChange)="onAdvanceHoldersChanged(); updateQuickSaleTotal()">
+                            <label class="btn btn-sm btn-outline-primary" for="quickSaleIndividual">Individuelle</label>
+                        </div>
+                    </div>
+                    <app-input-member *ngIf="form.cartePartagee"
+                        [(ngModel)]="form.coTitulaire" (ngModelChange)="onAdvanceHoldersChanged(); updateQuickSaleTotal()" [members]="members"
+                        placeholder="Nom ou prénom du cotitulaire" class="form-control form-control-sm mb-2"
+                        listeId="quick_sale_cotitulaire">
+                    </app-input-member>
+                </fieldset>
+                <div class="mb-3">
+                    <div *ngIf="quickSaleBalanceLoading" class="small text-muted">Vérification du solde…</div>
+                    <button *ngIf="!quickSaleBalanceReady && !quickSaleBalanceLoading && !quickSaleUncertain"
+                        type="button" class="btn btn-sm btn-outline-secondary mb-2"
+                        (click)="loadQuickSaleBalance(form)">Réessayer la vérification du solde</button>
+                    <ng-container *ngIf="quickSaleBalanceReady">
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" id="quickSaleDebt"
+                                [(ngModel)]="form.takeDebt" (ngModelChange)="updateQuickSaleTotal()" [disabled]="quickSaleSaving || quickSaleDebt === 0">
+                            <label class="form-check-label" for="quickSaleDebt">
+                                Régler la dette : {{ quickSaleDebt | currency:'EUR':'symbol':'1.2-2':'fr' }}
+                            </label>
+                        </div>
+                        <div class="form-check mb-2">
+                            <input class="form-check-input" type="checkbox" id="quickSaleAsset"
+                                [(ngModel)]="form.takeAsset" (ngModelChange)="updateQuickSaleTotal()" [disabled]="quickSaleSaving || quickSaleAsset === 0">
+                            <label class="form-check-label" for="quickSaleAsset">
+                                Utiliser l’avoir : {{ quickSaleAsset | currency:'EUR':'symbol':'1.2-2':'fr' }}
+                            </label>
+                        </div>
+                        <div class="small mb-2">Carte : {{ CARD_PRICE | currency:'EUR':'symbol':'1.2-2':'fr' }} —
+                            Total : <strong>{{ quickSaleTotalAmount | currency:'EUR':'symbol':'1.2-2':'fr' }}</strong>
+                        </div>
+                    </ng-container>
+                    <fieldset [disabled]="quickSaleSaving || quickSaleSuccess">
+                        <legend class="form-label fs-6">Mode de paiement</legend>
+                        <div class="d-flex gap-1">
+                            <input type="radio" class="btn-check" name="quickSalePayment" id="quickSaleCash"
+                                aria-label="Espèces" [value]="paymentModes.CASH" [(ngModel)]="form.mode">
+                            <label class="btn btn-sm btn-outline-primary quick-sale-payment-option" for="quickSaleCash"
+                                ngbTooltip="Espèces" container="body" placement="top">
+                                <i class="bi bi-cash" aria-hidden="true"></i>
+                            </label>
+                            <input type="radio" class="btn-check" name="quickSalePayment" id="quickSaleCheque"
+                                aria-label="Chèque" [value]="paymentModes.CHEQUE" [(ngModel)]="form.mode">
+                            <label class="btn btn-sm btn-outline-primary quick-sale-payment-option" for="quickSaleCheque"
+                                ngbTooltip="Chèque" container="body" placement="top">
+                                <span class="quick-sale-cheque-icon position-relative d-inline-block" aria-hidden="true">
+                                    <i class="bi bi-card-text"></i>
+                                    <i class="bi bi-pen-fill position-absolute bottom-0 end-0 bg-white text-primary rounded-circle"></i>
+                                </span>
+                            </label>
+                            <input type="radio" class="btn-check" name="quickSalePayment" id="quickSaleTransfer"
+                                aria-label="Virement" [value]="paymentModes.TRANSFER" [(ngModel)]="form.mode">
+                            <label class="btn btn-sm btn-outline-primary quick-sale-payment-option" for="quickSaleTransfer"
+                                ngbTooltip="Virement" container="body" placement="top">
+                                <i class="bi bi-bank" aria-hidden="true"></i>
+                            </label>
+                            <input type="radio" class="btn-check" name="quickSalePayment" id="quickSaleCredit"
+                                aria-label="Avance" [value]="paymentModes.CREDIT" [(ngModel)]="form.mode">
+                            <label class="btn btn-sm btn-outline-primary quick-sale-payment-option" for="quickSaleCredit"
+                                ngbTooltip="Avance" container="body" placement="top">
+                                <i class="bi bi-journal-bookmark" aria-hidden="true"></i>
+                            </label>
+                            <ng-container *ngIf="tpePaymentActive && quickSaleTpeEnabled">
+                                <input type="radio" class="btn-check" name="quickSalePayment" id="quickSaleCard"
+                                    aria-label="Carte bancaire (TPE)" [value]="paymentModes.CARD" [(ngModel)]="form.mode"
+                                    [attr.disabled]="quickSaleTpeAvailable ? null : true">
+                                <label class="btn btn-sm btn-outline-primary quick-sale-payment-option" for="quickSaleCard"
+                                    [ngbTooltip]="quickSaleTpeAvailable ? 'Carte bancaire (TPE)' : 'TPE indisponible'"
+                                    container="body" placement="top">
+                                    <i class="bi bi-calculator" aria-hidden="true"></i>
+                                </label>
+                            </ng-container>
+                        </div>
+                    </fieldset>
+                    <div *ngIf="tpePaymentActive && !quickSaleTpeEnabled" class="small mt-1 text-muted">
+                        Paiement TPE en vente rapide indisponible en attendant la validation du partage entre postes.
+                    </div>
+                    <div *ngIf="form.mode === paymentModes.CHEQUE" class="mt-2">
+                        <select class="form-select form-select-sm mb-2" aria-label="Banque du chèque" [(ngModel)]="form.bank"
+                            [disabled]="quickSaleSaving || quickSaleSuccess">
+                            <option value="">Sélectionner une banque</option>
+                            <option *ngFor="let bank of banks" [value]="bank.key">{{ bank.name }}</option>
+                        </select>
+                        <input class="form-control form-control-sm" placeholder="N° de chèque" [(ngModel)]="form.chequeNo"
+                            [disabled]="quickSaleSaving || quickSaleSuccess">
+                    </div>
+                    <div *ngIf="form.mode === paymentModes.CREDIT && quickSaleNeedsPayment()" class="small mt-2">
+                        Le total sera ajouté à la dette du titulaire, sans encaissement.
+                    </div>
+                    <div *ngIf="quickSaleBalanceReady && !quickSaleNeedsPayment()" class="small mt-2">
+                        Aucun paiement nécessaire.
+                    </div>
+                </div>
+                <button type="button" class="btn btn-sm btn-primary w-100" (click)="confirmQuickSale()"
+                    [disabled]="quickSaleSaving || quickSaleUncertain || quickSaleSuccess
+                        || !!quickSalePaidEntryId || !quickSaleBalanceReady || quickSaleBalanceLoading
+                        || form.cartePartagee === null
+                        || (quickSaleNeedsPayment()
+                            && (!form.mode || (form.mode === paymentModes.CHEQUE && (!form.bank || !form.chequeNo.trim()))))
+                        || (quickSaleNeedsPayment() && form.mode === paymentModes.CARD && !quickSaleTpeAvailable)
+                        || (form.cartePartagee && (!form.coTitulaire?.id || !form.coTitulaire?.license_number
+                            || form.coTitulaire?.id === form.titulaire.id))">
+                    {{ quickSaleSaving ? 'Enregistrement…' : 'Valider la vente' }}
+                </button>
+            </div>
+        </aside>
+    </ng-template>
 
-    <!-- Modal ajout paire de joueurs (inline - comme quickSaleModal) -->
-    <div *ngIf="addPlayersModalOpen" class="modal d-block" tabindex="-1" style="background:rgba(0,0,0,0.45);">
-        <div class="modal-dialog modal-xl modal-dialog-centered">
+    <div *ngIf="pairsModalOpen" class="modal d-block" tabindex="-1" role="dialog" aria-modal="true"
+        aria-labelledby="pairsModalTitle" style="background:rgba(0,0,0,0.45);">
+        <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
             <div class="modal-content">
                 <div class="modal-header py-2">
-                    <h6 class="modal-title d-flex align-items-center gap-3">
-                        <i class="bi bi-person-plus-fill me-2"></i>
-                        Ajouter une nouvelle paire
+                    <h6 id="pairsModalTitle" class="modal-title">
+                        <i class="bi bi-people-fill me-2" aria-hidden="true"></i>
+                        Gérer les paires
                     </h6>
-                    <button type="button" class="btn-close" aria-label="Close" (click)="closeAddPlayersModal()"></button>
+                    <button type="button" class="btn-close" aria-label="Fermer" [disabled]="pairChangePending"
+                        (click)="closePairsModal()"></button>
                 </div>
-                <div class="modal-body">
+                <div class="modal-body"
+                    [class.fee-pair-selection-body]="pairEditMode === 'add' || pairEditMode === 'replace'">
                     <div *ngIf="modalErrorMessage" class="alert alert-danger alert-dismissible fade show py-2" role="alert">
                         {{ modalErrorMessage }}
                         <button type="button" class="btn-close" (click)="modalErrorMessage = ''"></button>
                     </div>
-                    <div class="mb-3">
+                    <p class="small text-muted">Modifications de la liste de pointage uniquement. Les inscriptions FFB restent inchangées.</p>
+                    <ng-container *ngIf="pairEditMode === 'list'">
+                        <div class="d-flex align-items-center justify-content-between gap-2 mb-3">
+                            <span>{{ pairs.length }} paire(s)</span>
+                            <button type="button" class="btn btn-primary btn-sm" [disabled]="pairManagementDisabled"
+                                (click)="beginAddPair()">
+                                <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Ajouter une paire
+                            </button>
+                        </div>
+                        <p class="small text-muted">Un joueur pointé doit être dépointé avant remplacement ; les deux doivent l’être avant suppression de la paire.</p>
+                        <div *ngFor="let pair of pairs; let i = index" class="fee-pair-row border rounded p-2 mb-2">
+                            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                                <strong>Paire {{ i + 1 }}</strong>
+                                <button type="button" class="btn btn-sm btn-outline-danger"
+                                    [disabled]="pairManagementDisabled || pairHasCheckedInPlayers(pair)"
+                                    (click)="beginRemovePair(pair)">Supprimer la paire</button>
+                            </div>
+                            <div *ngFor="let player of pair.players" class="d-flex align-items-center justify-content-between gap-2 py-1">
+                                <span>
+                                    {{ player.lastname }} {{ player.firstname }}
+                                    <i *ngIf="player.validated" class="bi bi-check-circle-fill text-success ms-1"
+                                        aria-label="Pointé" role="img"></i>
+                                </span>
+                                <button type="button" class="btn btn-sm btn-outline-primary flex-shrink-0"
+                                    [disabled]="pairManagementDisabled || player.validated"
+                                    [attr.aria-label]="'Remplacer ' + player.firstname + ' ' + player.lastname"
+                                    (click)="beginReplacePlayer(player)">Remplacer</button>
+                            </div>
+                            <span *ngIf="pair.players.length === 1" class="small text-muted">Paire importée incomplète</span>
+                        </div>
+                        <p *ngIf="!pairs.length" class="text-muted">Aucune paire dans la liste.</p>
+                    </ng-container>
+                    <div *ngIf="pairEditMode === 'add'" class="mb-3">
+                        <h6>Ajouter une paire complète</h6>
                         <div class="row mb-3 g-2">
                             <div class="col-12 col-sm-6">
                                 <label class="form-label fw-semibold small">
@@ -419,13 +630,37 @@
                             </div>
                         </div>
                     </div>
+                    <div *ngIf="pairEditMode === 'replace' && replacedPlayer">
+                        <h6>Remplacer {{ replacedPlayer.firstname }} {{ replacedPlayer.lastname }}</h6>
+                        <app-input-player listeId="replacement_player" placeholder="Rechercher le remplaçant"
+                            [groupSessionId]="selected_tournament?.id"
+                            class="form-control form-control-sm" [(ngModel)]="replacementPlayer">
+                        </app-input-player>
+                        <p *ngIf="replacementPlayer" class="mt-3">
+                            Confirmer le remplacement de <strong>{{ replacedPlayer.firstname }} {{ replacedPlayer.lastname }}</strong>
+                            par <strong>{{ replacementPlayer.firstName }} {{ replacementPlayer.lastName }}</strong> ?
+                            Le partenaire est conservé et le remplaçant arrive non pointé.
+                        </p>
+                    </div>
+                    <div *ngIf="pairEditMode === 'remove' && removedPair" class="alert alert-warning">
+                        <p>Supprimer cette paire de la liste de pointage ?</p>
+                        <ul class="mb-0">
+                            <li *ngFor="let player of removedPair.players">{{ player.firstname }} {{ player.lastname }}</li>
+                        </ul>
+                    </div>
                 </div>
                 <div class="modal-footer py-2">
-                    <button type="button" class="btn btn-sm btn-outline-secondary" (click)="closeAddPlayersModal()">Annuler</button>
-                    <button type="button" class="btn btn-sm btn-primary"
-                        (click)="add_pair(new_pair_player1, new_pair_player2)"
-                        [disabled]="!new_pair_player1 && !new_pair_player2">
-                        <i class="bi bi-plus-circle me-1"></i>Ajouter
+                    <button *ngIf="pairEditMode === 'list'" type="button" class="btn btn-sm btn-outline-secondary"
+                        (click)="closePairsModal()">Fermer</button>
+                    <button *ngIf="pairEditMode !== 'list'" type="button" class="btn btn-sm btn-outline-secondary"
+                        [disabled]="pairChangePending" (click)="showPairList()">Retour à la liste</button>
+                    <button *ngIf="pairEditMode !== 'list'" type="button" class="btn btn-sm"
+                        [class.btn-primary]="pairEditMode !== 'remove'" [class.btn-danger]="pairEditMode === 'remove'"
+                        (click)="confirmPairChange()"
+                        [disabled]="pairManagementDisabled
+                            || (pairEditMode === 'add' && (!new_pair_player1 || !new_pair_player2))
+                            || (pairEditMode === 'replace' && !replacementPlayer)">
+                        {{ pairChangePending ? 'Enregistrement…' : pairEditMode === 'add' ? 'Ajouter la paire' : pairEditMode === 'replace' ? 'Confirmer le remplacement' : 'Supprimer la paire' }}
                     </button>
                 </div>
             </div>

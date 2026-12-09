@@ -11,7 +11,7 @@
  */
 export const ACCOUNT_GLYPH_MAP: Record<string, string> = {
   'ADH': 'bi-person-vcard',      // Adhésion au club
-  'LIC': 'bi-suit-club',       // Licences FFB
+  'LIC': 'bi-ffb-fill',        // Licences FFB
   'CAR': 'bi-table',                     // Carte de 10+2 droits de table
   'ACC': 'bi-cup-hot',            // Forfait tournoi accession
   'PER': 'bi-award',                     // Cours perfectionnement

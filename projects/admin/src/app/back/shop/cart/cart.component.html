@@ -1,5 +1,5 @@
 <!-- <form [formGroup]="payment_form"> -->
-<div class="cart-panel">
+<div class="cart-panel" [class.has-warning]="message">
 
     @if (message) {
     <div class="buyer-warning mb-2">
@@ -9,10 +9,15 @@
     }
 
     <h3 class="cart-title">
-        @if (!onlineMode) {
-        <span class="shop-step-number">3</span>
-        }
-        <i class="bi bi-bag-check"></i> Panier
+        <span class="cart-title-icon" aria-hidden="true">
+            <i class="bi bi-cart"></i>
+            @if (cart.items.length > 0) {
+            <span class="cart-title-count">{{ cart.items.length }}</span>
+            }
+        </span>
+        Panier
+        <span class="visually-hidden">{{ cart.items.length }} {{ cart.items.length > 1 ? 'articles' : 'article' }}</span>
+        <ng-content select="[cart-title-end]"></ng-content>
     </h3>
 
     @if (onlineMode && !onlinePaymentActive) {

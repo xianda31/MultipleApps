@@ -1,0 +1,56 @@
+<section class="card mb-4" aria-labelledby="member-usage-title">
+  <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+    <h5 id="member-usage-title" class="mb-0">Fréquentation du site</h5>
+    <button class="btn btn-sm btn-outline-secondary" type="button" (click)="refresh()" [disabled]="loading">
+      Actualiser
+    </button>
+  </div>
+  <div class="card-body">
+    <p *ngIf="loading" role="status">Chargement de la fréquentation...</p>
+    <p *ngIf="error" class="text-danger" role="alert">{{error}}</p>
+    <p *ngIf="usage.recordingFailed" class="text-warning" role="alert">
+      La mesure de votre activité a échoué ; les chiffres peuvent être incomplets.
+    </p>
+    <ng-container *ngIf="stats as data">
+      <div class="row g-3">
+        <div class="col-12 col-md-4">
+          <strong>Aujourd'hui</strong>
+          <div>{{data.today.members}} {{data.today.members === 1 ? 'utilisateur connecté distinct' : 'utilisateurs connectés distincts'}}</div>
+          <div>{{data.today.consultations}} {{data.today.consultations === 1 ? 'consultation' : 'consultations'}}</div>
+          <div class="small text-muted" *ngIf="data.today.members">
+            {{(data.today.consultations! / data.today.members) | number:'1.0-1'}} par utilisateur
+          </div>
+        </div>
+        <div class="col-12 col-md-4">
+          <strong>Ce mois-ci</strong>
+          <div>{{data.month.members}} {{data.month.members === 1 ? 'utilisateur connecté distinct' : 'utilisateurs connectés distincts'}}</div>
+          <div>{{data.month.consultations}} {{data.month.consultations === 1 ? 'consultation' : 'consultations'}}</div>
+          <div class="small text-muted" *ngIf="data.month.members">
+            {{(data.month.consultations! / data.month.members) | number:'1.0-1'}} par utilisateur
+          </div>
+        </div>
+        <div class="col-12 col-md-4">
+          <strong>Consultations anonymes</strong>
+          <div>{{data.today.anonymousConsultations}} aujourd'hui</div>
+          <div>{{data.month.anonymousConsultations}} ce mois-ci</div>
+        </div>
+      </div>
+      <div class="row g-3 mt-2">
+        <div class="col-12 col-lg-6">
+          <h6>Par jour — 30 derniers jours</h6>
+          <div class="usage-chart">
+            <canvas baseChart [data]="dailyChartData" [options]="chartOptions" [type]="'bar'"
+              role="img" aria-label="Utilisateurs connectés distincts, consultations connectées et anonymes par jour"></canvas>
+          </div>
+        </div>
+        <div class="col-12 col-lg-6">
+          <h6>Par mois — 12 derniers mois (mois courant en cours)</h6>
+          <div class="usage-chart">
+            <canvas baseChart [data]="monthlyChartData" [options]="chartOptions" [type]="'bar'"
+              role="img" aria-label="Utilisateurs connectés distincts, consultations connectées et anonymes par mois"></canvas>
+          </div>
+        </div>
+      </div>
+    </ng-container>
+  </div>
+</section>

@@ -1,6 +1,8 @@
 import { Injectable } from '@angular/core';
 
-import { BookEntry, Revenue, FINANCIAL_ACCOUNT, BALANCE_ACCOUNT, Expense, CUSTOMER_ACCOUNT, TRANSACTION_ID, Operation, AMOUNTS, PurchaseStatementEntry, TRANSFER_PROMISE_REF_PREFIX } from '../../common/interfaces/accounting.interface';
+import { announcedTransferAmount, announcedTransferPayer, bookEntryAccountingSnapshot, BookEntry, Revenue, FINANCIAL_ACCOUNT, BALANCE_ACCOUNT, Expense, CUSTOMER_ACCOUNT, TRANSACTION_ID, Operation, AMOUNTS, PurchaseStatementEntry, TRANSFER_PROMISE_REF_PREFIX } from '../../common/interfaces/accounting.interface';
+import { GroupService } from '../../common/authentification/group.service';
+import { Group_names } from '../../common/authentification/group.interface';
 // import { Schema } from '../../../../amplify/data/resource';
 import { BehaviorSubject, catchError, combineLatest, distinctUntilKeyChanged, filter, firstValueFrom, from, map, Observable, of, race, skipWhile, Subscription, switchMap, tap, timer } from 'rxjs';
 import { SystemDataService } from '../../common/services/system-data.service';
@@ -11,8 +13,20 @@ import { DBhandler } from '../../common/services/graphQL.service';
 import { AuthentificationService } from '../../common/authentification/authentification.service';
 import { TransactionService } from './transaction.service';
 import { PaymentMode, SALE_ACCOUNTS } from '../shop/cart/cart.interface';
+import { TicketingService } from '../collecte/ticketing.service';
 
 export type Fields = 'date' | 'classe' | 'transaction' | 'montant' | 'tag' | 'invoice';
+
+/**
+ * La vente est enregistrée, mais une action après vente a échoué (ex. double paiement d'une réservation).
+ * Le détail est déjà transmis à l'assistance par le backend.
+ */
+export class FulfillmentError extends Error {
+  constructor(readonly bookEntryId: string, readonly details: string[]) {
+    super(`Le traitement métier de l'écriture ${bookEntryId} a échoué${details.length ? ` : ${details.join(' ; ')}` : ''}`);
+    this.name = 'FulfillmentError';
+  }
+}
 
 @Injectable({
   providedIn: 'root'
@@ -79,7 +93,9 @@ export class BookService {
     private toastService: ToastService,
     private transactionService: TransactionService,
     private dbHandler: DBhandler,
-    private authService: AuthentificationService
+    private authService: AuthentificationService,
+    private groupService: GroupService,
+    private ticketingService?: TicketingService,
   ) {
 
     // Chargement conditionné à l'authentification : BookEntry est une donnée métier
@@ -207,7 +223,10 @@ export class BookService {
   async process_book_entry_actions(bookEntryId: string): Promise<any> {
     const result = await this.dbHandler.processBookEntryActions(bookEntryId);
     if (Number(result?.failed || 0) > 0) {
-      throw new Error(`Le traitement métier de l'écriture ${bookEntryId} a échoué`);
+      const details = (Array.isArray(result?.results) ? result.results : [])
+        .filter((action: any) => action?.status === 'failed' && action?.error)
+        .map((action: any) => String(action.error));
+      throw new FulfillmentError(bookEntryId, details);
     }
     return result;
   }
@@ -235,6 +254,45 @@ export class BookService {
   }
 
   // update
+
+  async can_edit_book_entry_documentation(entry: BookEntry): Promise<boolean> {
+    const groups = await this.groupService.getCurrentUserGroups();
+    const state = this.systemDataService.get_accounting_season_state();
+    const pastSeason = /^\d{4}\/\d{4}$/.test(entry.season)
+      && Number(entry.season.slice(0, 4)) < Math.min(
+        Number(state.initializedSeason.slice(0, 4)), Number(state.calendarSeason.slice(0, 4)),
+      );
+    return (groups.includes(Group_names.Admin) || groups.includes(Group_names.System))
+      && (pastSeason || this.systemDataService.can_write_accounting_season(entry.season));
+  }
+
+  async update_book_entry_documentation(entry: BookEntry): Promise<BookEntry> {
+    try {
+      const current = await this.dbHandler.readBookEntry(entry.id);
+      if (!await this.can_edit_book_entry_documentation(current)) {
+        throw new Error('Seuls Administrateur et System peuvent modifier les documents d’une saison passée.');
+      }
+      if (bookEntryAccountingSnapshot(entry) !== bookEntryAccountingSnapshot(current)) {
+        throw new Error('Modification refusée : seules les modifications de libellé, tag et référence de facture sont autorisées.');
+      }
+      const changes: { tag?: string | null; invoice_ref?: string | null; operations?: Operation[] } = {};
+      if ((entry.tag ?? null) !== (current.tag ?? null)) changes.tag = entry.tag ?? null;
+      if ((entry.invoice_ref ?? null) !== (current.invoice_ref ?? null)) changes.invoice_ref = entry.invoice_ref ?? null;
+      if (entry.operations.some((operation, index) => operation.label !== current.operations[index].label)) {
+        changes.operations = current.operations.map((operation, index) => ({
+          ...operation, label: entry.operations[index].label,
+        }));
+      }
+      if (Object.keys(changes).length === 0) return current;
+      const updated = await this.dbHandler.updateBookEntryDocumentation(entry.id, changes);
+      this.upsertBookEntry(updated);
+      return updated;
+    } catch (error: unknown) {
+      console.error('[BookService] Modification documentaire refusée', error);
+      this.toastService.showError('Documentation comptable', error instanceof Error ? error.message : 'Modification documentaire impossible.');
+      throw error;
+    }
+  }
 
   async update_book_entry(book_entry: BookEntry) {
     this.systemDataService.assert_accounting_write_allowed(book_entry.season);
@@ -264,8 +322,9 @@ export class BookService {
 
   async delete_book_entry(book_entry: BookEntry) {
     this.systemDataService.assert_accounting_write_allowed(book_entry.season);
+    let done: unknown;
     try {
-      let done = await this.dbHandler.deleteBookEntry(book_entry.id);
+      done = await this.dbHandler.deleteBookEntry(book_entry.id);
       if (done) {
         this.publishBookEntries(
           (this._book_entries ?? []).filter((entry) => entry.id !== book_entry.id)
@@ -275,6 +334,23 @@ export class BookService {
       console.error('error', error);
       this.toastService.showError('base comptabilité', 'Vous n\'êtes pas autorisé à supprimer une entrée comptable');
       throw error instanceof Error ? error.message : String(error);
+    }
+    if (done) await this.release_ticketing_reservations(book_entry.id, 'Écriture supprimée');
+  }
+
+  /** Les réservations billetterie réglées par cette écriture redeviennent « à payer ». */
+  private async release_ticketing_reservations(bookEntryId: string, reason: string): Promise<void> {
+    if (!this.ticketingService) return;
+    try {
+      const names = await this.ticketingService.releaseReservationsOfBookEntry(bookEntryId);
+      if (names.length > 0) {
+        this.toastService.showWarning('Billetterie',
+          `${reason} : réservation de ${names.join(', ')} remise « à payer ».`);
+      }
+    } catch (error) {
+      console.error('[BookService] Mise à jour de la billetterie impossible', error);
+      this.toastService.showError('Billetterie',
+        `${reason}, mais les réservations qu’elle réglait n’ont pas pu être remises « à payer » : à corriger en billetterie.`);
     }
   }
 
@@ -318,6 +394,14 @@ export class BookService {
     // Le chargement est piloté par le constructeur (singleton).
     // Tous les subscribers partagent le même BehaviorSubject.
     return this._book_entries$.asObservable();
+  }
+
+  async refresh_book_entries(): Promise<void> {
+    const season = this.season_filter;
+    if (!season || !this.syncAvailable) throw new Error('Les données comptables ne sont pas chargées.');
+    const entries = await firstValueFrom(this.dbHandler.listBookEntries(season));
+    if (season !== this.season_filter || !this.syncAvailable) throw new Error('La saison comptable a changé.');
+    this.publishBookEntries(entries);
   }
 
   book_entries_bulk_delete$(season: string): Observable<number> {
@@ -386,21 +470,30 @@ export class BookService {
       )
       .map(entry => {
         const transactionClass = this.transactionService.transaction_class(entry.transaction_id);
-        const payerOperation = entry.operations.find(operation =>
-          (operation.values[CUSTOMER_ACCOUNT.DEBT_debit] ?? 0) > 0
-        ) ?? entry.operations[0];
+        const hasGlobalAnnouncedTransfer = entry.amounts[CUSTOMER_ACCOUNT.DEBT_debit] !== undefined;
+        const payerOperation = announcedTransferPayer(entry);
         const selectedMemberIsPayer = payerOperation?.member === member_full_name;
         const relevantOperations = selectedMemberIsPayer && !options.memberOperationsOnly
           ? entry.operations
           : entry.operations.filter(operation => operation.member === member_full_name);
-        const detailAmounts = relevantOperations
-          .flatMap(operation => Object.entries(operation.values).map(([key, amount]) => ({
-            key,
-            amount,
-            beneficiary: selectedMemberIsPayer && operation.member !== member_full_name
-              ? operation.member
-              : undefined,
-          })))
+        const operationDetails = relevantOperations
+          .flatMap(operation => Object.entries(operation.values)
+            .filter(([key]) => !hasGlobalAnnouncedTransfer || key !== CUSTOMER_ACCOUNT.DEBT_debit)
+            .map(([key, amount]) => ({
+              key,
+              amount,
+              beneficiary: selectedMemberIsPayer && operation.member !== member_full_name
+                ? operation.member
+                : undefined,
+            })));
+        if (hasGlobalAnnouncedTransfer && selectedMemberIsPayer) {
+          operationDetails.push({
+            key: CUSTOMER_ACCOUNT.DEBT_debit,
+            amount: announcedTransferAmount(entry),
+            beneficiary: undefined,
+          });
+        }
+        const detailAmounts = operationDetails
           .reduce((amounts, detail) => {
             const aggregationKey = `${detail.key}\u0000${detail.beneficiary ?? ''}`;
             const current = amounts.get(aggregationKey);
@@ -747,16 +840,25 @@ book_entries_to_revenues(book_entries: BookEntry[]): Revenue[] {
       !book_entry.bank_report || book_entry.bank_report === null && this._is_bankable(book_entry));
   }
 
-  get_debts(): Map<string, { total: number, entries: BookEntry[] }> {
+  get_debts(entries: BookEntry[] | undefined = this._book_entries): Map<string, { total: number, entries: BookEntry[] }> {
     let debt = new Map<string, { total: number, entries: BookEntry[] }>();
 
-    if (this._book_entries === undefined) { // if no book entries are loaded yet
+    if (entries === undefined) { // if no book entries are loaded yet
       return debt;
     }
 
-    this._book_entries.forEach((book_entry) => {
+    entries.forEach((book_entry) => {
+      const globalDebt = book_entry.amounts[CUSTOMER_ACCOUNT.DEBT_debit];
+      if (globalDebt) {
+        const name = announcedTransferPayer(book_entry)?.member;
+        if (!name) throw new Error('no member name found for announced transfer payer');
+        debt.set(name, {
+          total: (debt.get(name)?.total || 0) + globalDebt,
+          entries: [...(debt.get(name)?.entries || []), book_entry]
+        });
+      }
       book_entry.operations.forEach((op) => {
-        if (op.values[CUSTOMER_ACCOUNT.DEBT_debit]) {
+        if (globalDebt === undefined && op.values[CUSTOMER_ACCOUNT.DEBT_debit]) {
           let name = op.member;   // member is the name of the debt owner & payee
           if (!name) throw new Error('no member name found');
           debt.set(name, {
@@ -788,8 +890,10 @@ book_entries_to_revenues(book_entries: BookEntry[]): Revenue[] {
     let value = 0;
     // console.log(':::', this._book_entries);
     this._book_entries.forEach((book_entry) => {
+      const globalDebt = book_entry.amounts[CUSTOMER_ACCOUNT.DEBT_debit];
+      if (globalDebt) value += globalDebt;
       book_entry.operations.forEach((op) => {
-        if (op.values[CUSTOMER_ACCOUNT.DEBT_debit]) {
+        if (globalDebt === undefined && op.values[CUSTOMER_ACCOUNT.DEBT_debit]) {
           value += op.values[CUSTOMER_ACCOUNT.DEBT_debit];
         }
         if (op.values[CUSTOMER_ACCOUNT.DEBT_credit]) {
@@ -861,18 +965,18 @@ book_entries_to_revenues(book_entries: BookEntry[]): Revenue[] {
 
   }
 
-  find_member_debt(member_full_name: string): number {
-    let debts = this.get_debts();
+  find_member_debt(member_full_name: string, entries?: BookEntry[]): number {
+    let debts = this.get_debts(entries);
 
     // console.log('%s debt is : ', member_full_name, debt.get(member_full_name) || 0);
     return debts.get(member_full_name)?.total || 0;
 
   }
 
-  find_assets(member_full_name: string): number {
-    if (!this._book_entries) return 0;
+  find_assets(member_full_name: string, entries: BookEntry[] | undefined = this._book_entries): number {
+    if (!entries) return 0;
     let assets = new Map<string, number>();
-    this._book_entries.forEach((book_entry) => {
+    entries.forEach((book_entry) => {
       book_entry.operations.forEach((op) => {
         if (op.values[CUSTOMER_ACCOUNT.ASSET_debit]) {
           let name = op.member;
@@ -1045,7 +1149,17 @@ book_entries_to_revenues(book_entries: BookEntry[]): Revenue[] {
       tag: sourceEntry.tag ? `refund_${sourceEntry.tag}` : undefined
     };
 
-    return this.create_book_entry(refundEntry);
+    const created = await this.create_book_entry(refundEntry);
+    if (refundAmountCents === Math.round(sourceAmount * 100)) {
+      await this.release_ticketing_reservations(sourceEntry.id, 'Paiement intégralement remboursé');
+    } else if (this.ticketingService) {
+      const linked = await this.ticketingService.listReservationsOfBookEntry(sourceEntry.id).catch(() => []);
+      if (linked.length > 0) {
+        this.toastService.showWarning('Billetterie',
+          `Remboursement partiel : la réservation de ${linked.map((row) => row.memberName).join(', ')} reste « payée ».`);
+      }
+    }
+    return created;
   }
 
   get_total_revenues(key?: string): number {
@@ -1294,13 +1408,13 @@ book_entries_to_revenues(book_entries: BookEntry[]): Revenue[] {
       .filter(entry => !entry.amounts[FINANCIAL_ACCOUNT.BANK_debit])
       .filter(entry => !settled_transfer_ids.has(entry.id))
       .forEach(entry => {
-        entry.operations
-          .filter(operation => operation.member && (operation.values[CUSTOMER_ACCOUNT.DEBT_debit] ?? 0) > 0)
-          .forEach(operation => {
-            const member = operation.member!;
+        const transferAmount = announcedTransferAmount(entry);
+        const payer = announcedTransferPayer(entry);
+        if (transferAmount > 0 && payer?.member) {
+            const member = payer.member;
             const remaining_debt = remaining_debts.get(member) ?? 0;
             const amount = this.Round(Math.min(
-              operation.values[CUSTOMER_ACCOUNT.DEBT_debit],
+              transferAmount,
               remaining_debt
             ));
             if (amount <= 0) return;
@@ -1318,7 +1432,7 @@ book_entries_to_revenues(book_entries: BookEntry[]): Revenue[] {
               }],
             });
             remaining_debts.set(member, this.Round(remaining_debt - amount));
-          });
+        }
       });
 
     if (Array.from(debts).length !== 0) {

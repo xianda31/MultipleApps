@@ -1,7 +1,7 @@
 <app-custom-dropdown
   [items]="members"
   [loading]="loading"
-  placeholder="Rechercher un membre"
+  [placeholder]="placeholder"
   [searchValue]="searchInput"
   [displayFn]="displayMemberFn"
   (searchValueChange)="onSearchChange($event)"

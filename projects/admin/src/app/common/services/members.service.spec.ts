@@ -4,16 +4,18 @@ import { MembersService } from './members.service';
 
 describe('MembersService', () => {
   function createService(memberLoad$: Subject<Member[]>) {
-    const dbHandler = jasmine.createSpyObj('DBhandler', ['listMembers']);
+    const dbHandler = jasmine.createSpyObj('DBhandler', ['listMembers', 'createMember', 'updateMember']);
     dbHandler.listMembers.and.returnValue(memberLoad$.asObservable());
+    const systemDataService = jasmine.createSpyObj('SystemDataService', ['getFfbClubIdentity']);
+    systemDataService.getFfbClubIdentity.and.returnValue({ code: '5500020', organizationId: '1403' });
 
     const service = new MembersService(
       jasmine.createSpyObj('ToastService', ['showError', 'showWarning', 'showSuccess']),
       dbHandler,
-      {} as any,
+      systemDataService,
     );
 
-    return { service, dbHandler };
+    return { service, dbHandler, systemDataService };
   }
 
   it('shares one initial database load between concurrent consumers', async () => {
@@ -41,13 +43,81 @@ describe('MembersService', () => {
     await expectAsync(load).toBeRejectedWithError('Member database unavailable');
   });
 
-  it('treats members without a persisted lifecycle status as active', () => {
+  it('refreshes a loaded cache and shares the refresh between concurrent consumers', async () => {
+    const initialLoad$ = new Subject<Member[]>();
+    const { service, dbHandler } = createService(initialLoad$);
+    const initialLoad = firstValueFrom(service.listMembers());
+    initialLoad$.next([]);
+    initialLoad$.complete();
+    await initialLoad;
+    const refreshedLoad$ = new Subject<Member[]>();
+    dbHandler.listMembers.and.returnValue(refreshedLoad$.asObservable());
+
+    const firstRefresh = firstValueFrom(service.listMembers(true));
+    const secondRefresh = firstValueFrom(service.listMembers(true));
+    const members = [{ id: 'created-in-another-session', lastname: 'EXAMPLE' } as Member];
+    refreshedLoad$.next(members);
+    refreshedLoad$.complete();
+
+    await expectAsync(firstRefresh).toBeResolvedTo(members);
+    await expectAsync(secondRefresh).toBeResolvedTo(members);
+    await expectAsync(firstValueFrom(service.listMembers())).toBeResolvedTo(members);
+    expect(dbHandler.listMembers).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not fall back to stale members when refreshing fails', async () => {
+    const initialLoad$ = new Subject<Member[]>();
+    const { service, dbHandler } = createService(initialLoad$);
+    const initialLoad = firstValueFrom(service.listMembers());
+    initialLoad$.next([{ id: 'cached-member', lastname: 'EXAMPLE' } as Member]);
+    initialLoad$.complete();
+    await initialLoad;
+    const refreshedLoad$ = new Subject<Member[]>();
+    dbHandler.listMembers.and.returnValue(refreshedLoad$.asObservable());
+    const refresh = firstValueFrom(service.listMembers(true));
+    refreshedLoad$.error(new Error('Member database unavailable'));
+
+    await expectAsync(refresh).toBeRejectedWithError('Member database unavailable');
+  });
+
+  it('rejects members without a persisted lifecycle status', () => {
     const { service } = createService(new Subject<Member[]>());
     const member = { id: 'legacy-member' } as Member;
 
-    expect(service.getLifecycleStatus(member)).toBe('ACTIVE');
+    spyOn(console, 'error');
+    expect(() => service.getLifecycleStatus(member)).toThrowError(/Statut du membre absent/);
+    expect(service.canLogin(member)).toBeFalse();
+    expect(service.canPurchase(member)).toBeFalse();
+  });
+
+  it('allows active members to log in and purchase independently of their FFB license', () => {
+    const { service } = createService(new Subject<Member[]>());
+    const member = { id: 'outside-ffb', lifecycleStatus: 'ACTIVE', license_status: 'unregistered' } as Member;
     expect(service.canLogin(member)).toBeTrue();
     expect(service.canPurchase(member)).toBeTrue();
+  });
+
+  it('rejects null and invalid lifecycle statuses', () => {
+    const { service } = createService(new Subject<Member[]>());
+    spyOn(console, 'error');
+    for (const lifecycleStatus of [null, '', 'UNKNOWN']) {
+      const member: Member = JSON.parse(JSON.stringify({ id: 'invalid', lifecycleStatus }));
+      expect(service.canLogin(member)).toBeFalse();
+      expect(service.canPurchase(member)).toBeFalse();
+      expect(() => service.getLifecycleStatus(member)).toThrowError(/Statut du membre absent/);
+    }
+  });
+
+  it('does not create or update members without an explicit valid lifecycle status', async () => {
+    const { service, dbHandler } = createService(new Subject<Member[]>());
+    const member = { id: 'missing-status' } as Member;
+    spyOn(console, 'error');
+
+    await expectAsync(service.createMember(member)).toBeRejected();
+    await expectAsync(service.updateMember(member)).toBeRejected();
+
+    expect(dbHandler.createMember).not.toHaveBeenCalled();
+    expect(dbHandler.updateMember).not.toHaveBeenCalled();
   });
 
   it('blocks archived and banned members from login and purchases', () => {
@@ -73,5 +143,33 @@ describe('MembersService', () => {
     } as Member;
 
     expect(service.resolveMemberStatus(member)).toBe('OUTSIDE_FFB_CLUB');
+  });
+
+  it('uses the synchronized status instead of a hard-coded club name', () => {
+    const { service } = createService(new Subject<Member[]>());
+    const licensedMember = {
+      id: 'licensed',
+      license_status: 'duly_registered',
+      license_taken_at: 'Autre club',
+      memberStatus: 'CLUB_LICENSEE',
+      person_id: 123,
+    } as Member;
+    expect(service.getMemberStatus(licensedMember, new Set([123]))).toBe('CLUB_LICENSEE');
+    expect(service.getMemberStatus({
+      ...licensedMember,
+      license_taken_at: 'Bridge Club de Saint Orens',
+      memberStatus: 'SYMPATHISANT',
+    }, new Set([123]))).toBe('SYMPATHISANT');
+  });
+
+  it('uses the historical club name only as a fallback for legacy Saint-Orens records', () => {
+    const { service, systemDataService } = createService(new Subject<Member[]>());
+    const legacy = { id: 'legacy', license_taken_at: 'Bridge Club de Saint Orens' } as Member;
+    expect(service.isLicenseAtClub(legacy)).toBeTrue();
+
+    systemDataService.getFfbClubIdentity.and.returnValue({ code: '5500055', organizationId: '1438' });
+    spyOn(console, 'warn');
+    expect(service.isLicenseAtClub(legacy)).toBeFalse();
+    expect(console.warn).toHaveBeenCalled();
   });
 });

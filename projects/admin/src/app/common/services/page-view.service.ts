@@ -10,6 +10,13 @@ export interface PageViewStats {
   todayAnonymous: number;
   todayUnclassifiedAuthenticated?: number;
   usesDailyFallback?: boolean;
+  anonymousDetail?: {
+    measured: number;
+    unmeasured: number;
+    singlePage: number;
+    multiplePages: number;
+    entryPages: { page: string; count: number }[];
+  };
   byMonth: {
     yearMonth: string;
     total: number;
@@ -35,15 +42,23 @@ export class PageViewService {
 
   constructor(private db: DBhandler) {}
 
-  trackVisit(url: string, authenticated = false, groupName?: Group_names | Promise<Group_names | undefined>): Promise<void> {
+  trackVisit(
+    url: string,
+    authenticated = false,
+    groupName?: Group_names | Promise<Group_names | undefined>,
+    isNavigation = true,
+    entryPage = '/autres',
+  ): Promise<void> {
     const tracking = this.trackingQueue.then(async () =>
-      this.trackVisitInternal(url, authenticated, await Promise.resolve(groupName))
+      this.trackVisitInternal(url, authenticated, await Promise.resolve(groupName), isNavigation, entryPage)
     );
     this.trackingQueue = tracking.catch(() => undefined);
     return tracking;
   }
 
-  private async trackVisitInternal(url: string, authenticated: boolean, groupName?: Group_names): Promise<void> {
+  private async trackVisitInternal(
+    url: string, authenticated: boolean, groupName: Group_names | undefined, isNavigation: boolean, entryPage: string,
+  ): Promise<void> {
     const cleanUrl = this.normalizeUrl(url);
 
     if (!this.shouldTrackUrl(cleanUrl)) {
@@ -78,6 +93,8 @@ export class PageViewService {
           firstSeenAt: nowIso,
           lastSeenAt: nowIso,
           pageViewCount: 1,
+          observedPageViews: 1,
+          entryPage,
           authenticated: isAuthenticated,
           groupName,
           section,
@@ -95,6 +112,8 @@ export class PageViewService {
             firstSeenAt: nowIso,
             lastSeenAt: nowIso,
             pageViewCount: 1,
+            observedPageViews: 1,
+            entryPage,
             authenticated: isAuthenticated,
             groupName,
             section,
@@ -108,8 +127,10 @@ export class PageViewService {
           await this.db.updateVisitSession({
             sessionId: currentSession.sessionId,
             lastSeenAt: nowIso,
-            // Keep session alive without tracking page-by-page navigation.
             pageViewCount: currentSession.pageViewCount || 1,
+            observedPageViews: currentSession.observedPageViews != null
+              ? currentSession.observedPageViews + (isNavigation ? 1 : 0)
+              : undefined,
             authenticated: currentSession.authenticated || isAuthenticated,
             groupName: currentSession.groupName || groupName,
             section: currentSession.section,
@@ -117,6 +138,8 @@ export class PageViewService {
           });
         }
       }
+
+      this.saveLocalSession({ sessionId: sessionId!, lastSeenAt: nowIso });
 
       if (isNewSession || transitionedToAuthenticated) {
         await this.upsertDailyStat({
@@ -129,7 +152,6 @@ export class PageViewService {
         });
       }
 
-      this.saveLocalSession({ sessionId: sessionId!, lastSeenAt: nowIso });
     } catch (err) {
       // non bloquant
       console.warn('[PageViewService] trackVisit failed:', err);
@@ -165,12 +187,31 @@ export class PageViewService {
         });
 
         const todayAuthenticatedSessions = todaySessions.filter(session => session.authenticated);
+        const anonymousSessions = scopedSessions.filter(session => !session.authenticated);
+        const measuredSessions = anonymousSessions.filter(session =>
+          typeof session.observedPageViews === 'number' && session.observedPageViews >= 1
+        );
+        const entryPageCounts = new Map<string, number>();
+        for (const session of measuredSessions) {
+          if (session.entryPage) {
+            entryPageCounts.set(session.entryPage, (entryPageCounts.get(session.entryPage) || 0) + 1);
+          }
+        }
 
         return of({
           todayAuthenticated: todayAuthenticatedSessions.length,
           todayMembers: todayAuthenticatedSessions.filter(session => this.isMemberSession(session.groupName)).length,
           todayStaff: todayAuthenticatedSessions.filter(session => !this.isMemberSession(session.groupName)).length,
           todayAnonymous: todaySessions.filter(session => !session.authenticated).length,
+          anonymousDetail: {
+            measured: measuredSessions.length,
+            unmeasured: anonymousSessions.length - measuredSessions.length,
+            singlePage: measuredSessions.filter(session => session.observedPageViews === 1).length,
+            multiplePages: measuredSessions.filter(session => (session.observedPageViews ?? 0) > 1).length,
+            entryPages: Array.from(entryPageCounts, ([page, count]) => ({ page, count }))
+              .sort((a, b) => b.count - a.count || a.page.localeCompare(b.page))
+              .slice(0, 5),
+          },
           byMonth,
         });
       }),

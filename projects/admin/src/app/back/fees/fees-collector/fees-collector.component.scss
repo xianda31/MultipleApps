@@ -3,32 +3,486 @@
   width: 100%;
 }
 
-// Boutons de mode de paiement harmonisés avec cart
-.btn-pay {
-  flex: 1;
-  min-width: calc(50% - 0.2rem);
-  padding: 0.45rem 0.5rem;
-  border: 1.5px solid #bdc3c7;
-  border-radius: 8px;
-  background: white;
-  color: #5f5f5f;
-  font-size: 0.82rem;
-  cursor: pointer;
-  transition: all 0.2s ease;
-  text-align: center;
+.fees-collector-root {
+  border: 1px solid #dfe6ef;
+  border-radius: 0.75rem;
+  overflow: clip;
+}
 
-  &:hover {
-    border-color: #667eea;
-    color: #667eea;
+.fees-collector-body {
+  background: #eef2f7;
+}
+
+.fees-collector-body--cashier {
+  padding: 0.5rem;
+}
+
+.fee-cash-toggle {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  font-size: 1.2rem;
+  line-height: 1;
+}
+
+.fee-cash-icon {
+  position: relative;
+  display: inline-flex;
+}
+
+.fee-cash-icon--absent::before,
+.fee-cash-icon--absent::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: -10%;
+  width: 120%;
+  height: 3px;
+  background: #dc3545;
+  box-shadow: 0 0 0 1px #fff;
+  transform: translateY(-50%) rotate(-45deg);
+  pointer-events: none;
+}
+
+.fee-cash-icon--absent::before {
+  transform: translateY(-50%) rotate(45deg);
+}
+
+.fee-operator-presence {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 3rem;
+  min-height: 3rem;
+  font-size: 2rem;
+  line-height: 1;
+}
+
+.fee-operator-presence-icon {
+  position: relative;
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  font-size: 2rem;
+  line-height: 1;
+}
+
+.fee-operator-absent-overlay {
+  position: absolute;
+  inset: 0;
+}
+
+.fees-workspace {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+}
+
+.fees-cashier-workspace {
+  --cashier-card-width: 11rem;
+  --cashier-card-gap: 0.5rem;
+  display: grid;
+  // Include body padding, borders and room for the scrollbar.
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 0.75rem;
+}
+
+.fees-cashier-shop {
+  min-width: 0;
+}
+
+.fees-cashier-pending {
+  max-height: max(28rem, calc(100dvh - 18rem));
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-gutter: stable;
+}
+
+.fees-cashier-players {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(0, min(100%, var(--cashier-card-width), max(6rem, (100% - var(--cashier-card-gap)) / 2))));
+  gap: var(--cashier-card-gap);
+}
+
+@media (max-width: 1100px) {
+  .fees-cashier-workspace {
+    grid-template-columns: minmax(0, 1fr);
   }
 
-  &.active {
-    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-    color: white;
-    border-color: transparent;
-    font-weight: 600;
+  .fees-cashier-pending {
+    max-height: 28rem;
   }
 }
+
+.fees-gamers-scroll {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.quick-sale-panel {
+  flex: 0 0 min(24rem, 40%);
+  max-height: calc(100dvh - 12rem);
+  overflow-y: auto;
+  border-color: #9cb7d3;
+}
+
+.quick-sale-payment-option {
+  flex: 1 1 0;
+  min-width: 0;
+  padding-inline: 0.25rem;
+  font-size: 1.25rem;
+  line-height: 1.25rem;
+}
+
+.quick-sale-cheque-icon {
+  width: 1.25rem;
+  height: 1.25rem;
+  line-height: 1.25rem;
+  vertical-align: middle;
+}
+
+.quick-sale-cheque-icon .bi-card-text {
+  font-size: 1.25rem;
+}
+
+.quick-sale-cheque-icon .bi-pen-fill {
+  padding: 0.1rem;
+  font-size: 0.65rem;
+  line-height: 1;
+  transform: translate(25%, 25%);
+}
+
+@media (max-width: 700px) {
+  .fees-workspace {
+    flex-direction: column-reverse;
+  }
+
+  .fees-gamers-scroll,
+  .quick-sale-panel {
+    width: 100%;
+  }
+
+  .quick-sale-panel {
+    flex: none;
+    max-height: 45dvh;
+  }
+}
+
+.fees-footer-actions {
+  display: flex;
+  align-items: stretch;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.fees-collector-footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 10;
+  background: #fff;
+}
+
+.fees-footer-actions > * {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.fees-footer-actions .btn {
+  width: 100%;
+  height: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.fees-footer-actions--cashier {
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+
+.fees-footer-actions--cashier > * {
+  min-width: max-content;
+}
+
+.fees-footer-actions--cashier .fees-footer-secondary {
+  display: flex;
+}
+
+.fees-footer-actions--cashier .btn {
+  padding: 0.25rem 0.3rem;
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
+@media (max-width: 575.98px) {
+  .fees-collector-footer {
+    padding-inline: 0.35rem;
+  }
+
+  .fees-footer-actions {
+    gap: 0.2rem;
+  }
+
+  .fees-footer-actions .btn {
+    padding-inline: 0.15rem;
+    font-size: 0.7rem;
+  }
+}
+
+.fee-pair-selection-body {
+  min-height: min(28rem, calc(100dvh - 9rem));
+}
+
+.fees-gamers-grid {
+  margin-inline: 0;
+}
+
+.fees-collector-header {
+  background: #fff;
+  border-bottom: 1px solid #e6ecf3;
+}
+
+.fees-collector-header--cashier {
+  position: relative;
+  padding-right: 2.75rem;
+}
+
+.fee-cashier-close {
+  position: absolute;
+  top: 0.75rem;
+  right: 0.75rem;
+}
+
+/* Mobile portrait : blocs Opérateur et Affichage côte à côte, sans libellés. */
+@media (orientation: portrait) and (max-width: 767.98px) {
+  .fee-operator-controls .fee-block-label,
+  .fee-display-controls .fee-block-label,
+  .fee-display-controls .text-muted {
+    display: none;
+  }
+
+  .fee-display-controls {
+    padding: 0.25rem 0.35rem !important;
+    gap: 0.35rem !important;
+  }
+
+  .fee-operator-controls {
+    gap: 0.35rem !important;
+  }
+}
+
+.fee-operational-mode {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.fee-reader-pair,
+.fee-tpe-indicator {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+}
+
+.fee-reader-pair {
+  gap: 0.4rem;
+}
+
+.fee-reader-pair > app-fees-nfc-control,
+.fee-reader-pair app-tpe-reader-indicator {
+  display: inline-flex;
+  align-items: center;
+  width: 36px;
+  height: 36px;
+  flex: 0 0 36px;
+}
+
+.fee-tpe-indicator {
+  position: relative;
+}
+
+.fee-tpe-indicator app-shared-tpe-status {
+  position: absolute;
+  z-index: 5;
+  top: 2.45rem;
+  right: 0;
+  width: max-content;
+}
+
+.fee-tournament-title {
+  color: #17365b;
+  font-weight: 700;
+}
+
+.fee-tournament-meta,
+.fee-receipt {
+  color: #526579;
+  font-size: 0.82rem;
+}
+
+.fee-receipt {
+  margin-top: 0.5rem;
+}
+
+.fee-progress {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.35rem 0.65rem;
+  border-radius: 999px;
+  background: #e7f5ec;
+  color: #17653a;
+  font-size: 0.8rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.fee-display-controls {
+  color: #34495e;
+  background: #f7f9fc;
+  border-bottom: 1px solid #e6ecf3;
+}
+
+.fee-block-label {
+  color: #34495e;
+  font-size: 0.875rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.fee-player-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.4rem;
+  background: #fff;
+  border: 1px solid #d3dce7;
+  border-radius: 0.6rem;
+  box-shadow: 0 1px 2px rgba(28, 54, 84, 0.08), 0 2px 6px rgba(28, 54, 84, 0.08);
+}
+
+.fee-player-card.is-checked-in {
+  background: #edf8f1;
+  border-color: #80c99b;
+}
+
+.fee-player-main {
+  display: flex;
+  gap: 0.4rem;
+  align-items: flex-start;
+  min-width: 0;
+}
+
+.fee-avatar {
+  display: grid;
+  flex: 0 0 2.5rem;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 50%;
+  background: #e7eef7;
+  color: #59728e;
+  font-size: 1.4rem;
+}
+
+.fee-avatar img,
+.fee-avatar svg {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+  transition: transform 180ms ease, box-shadow 180ms ease;
+}
+
+.fee-avatar img:hover,
+.fee-avatar svg:hover {
+  position: relative;
+  z-index: 1;
+  transform: scale(1.2);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+}
+
+.fee-player-details {
+  flex: 1;
+  min-width: 0;
+}
+
+.fee-player-name {
+  color: #18324e;
+  font-size: 0.9rem;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.fee-player-credit {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem;
+  margin-top: 0.2rem;
+}
+
+.fee-credit-badge {
+  padding: 0.15rem 0.4rem;
+  border-radius: 0.35rem;
+  background: #e8f0fb;
+  color: #264f7d;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.fee-credit-badge.fee-credit-low {
+  background: #fff0e3;
+  color: #914400;
+}
+
+.fee-financial-info {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.6rem;
+  color: #526579;
+  font-size: 0.72rem;
+}
+
+.fee-actions {
+  position: relative;
+  margin-top: auto;
+}
+
+.fee-checkin-button {
+  flex: 1;
+  min-width: 0;
+  min-height: 2rem;
+  font-weight: 600;
+}
+
+.fee-options-button {
+  flex: 0 0 2rem;
+  min-height: 2rem;
+  font-size: 1.15rem;
+  line-height: 1;
+}
+
+.fee-options-button::after {
+  display: none;
+}
+
+.fee-options-menu {
+  background-color: #fff;
+  box-shadow: 0 4px 12px rgba(28, 54, 84, 0.18);
+}
+
+.fee-option-check {
+  display: inline-block;
+  width: 1.25rem;
+  color: #17653a;
+}
+
 // Large radio buttons with visible selection - squared with rounded corners
 .fee-radio-lg {
   width: 1.6rem;
@@ -105,47 +559,96 @@
 /* Radios plus gros pour la colonne droite du fee editor */
 // Remove duplicate/old definition
 
-/* Transition pour le conteneur de joueur */
 .gamer-container {
-  transition: all 1.2s ease-out;
   overflow: hidden;
 }
 
-/* Animation d'explosion-disparition */
-.explode-disappear {
-  animation: explode-disappear 2.5s ease-out forwards;
-  max-height: 0;
-  margin-top: 0 !important;
-  margin-bottom: 0 !important;
-  padding-top: 0 !important;
-  padding-bottom: 0 !important;
+/* Laptop/desktop paysage : autant de fiches que la largeur le permet. */
+@media (orientation: landscape) and (min-width: 992px) {
+  /* Plein écran : fiches, recette et boutons calés dans la hauteur de la fenêtre. */
+  .fees-collector-root--fill {
+    display: flex;
+    flex-direction: column;
+    height: calc(100dvh - var(--fee-collector-top, 0px) - 0.5rem);
+  }
+
+  .fees-collector-root--fill .fees-collector-body {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 0;
+    padding-bottom: 0.3rem;
+  }
+
+  .fees-collector-root--fill .fees-workspace {
+    flex: 1 1 auto;
+    align-items: stretch;
+    min-height: 0;
+  }
+
+  .fees-collector-root--fill .fees-gamers-scroll {
+    overflow-y: auto; /* sécurité si l'estimation de hauteur déborde légèrement */
+  }
+
+  .fees-collector-root--fill .fee-receipt {
+    margin-top: auto;
+    padding-top: 0.2rem;
+  }
+
+  .fees-collector-root--fill .fees-collector-footer {
+    padding-top: 0.3rem;
+    padding-bottom: 0.3rem;
+  }
+
+  .fees-gamers-grid {
+    --fee-player-padding: calc(0.65rem - 0.35rem * var(--fee-player-density, 1));
+    --fee-player-gap: calc(0.55rem - 0.25rem * var(--fee-player-density, 1));
+    --fee-player-avatar-size: calc(3.4rem - 1.2rem * var(--fee-player-density, 1));
+    --fee-player-name-size: calc(1.08rem - 0.26rem * var(--fee-player-density, 1));
+    display: grid;
+    /* Nombre pair de colonnes, calculé par le composant, pour garder les paires alignées. */
+    grid-template-columns: repeat(var(--fee-player-cols, 4), minmax(0, 1fr));
+    gap: 0.35rem;
+    margin: 0;
+  }
+
+  .fees-gamers-grid > .gamer-container {
+    width: auto;
+    max-width: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  .fee-player-card {
+    padding: var(--fee-player-padding, 0.3rem);
+  }
+
+  .fee-player-main {
+    gap: var(--fee-player-gap, 0.3rem);
+  }
+
+  .fee-avatar {
+    flex-basis: var(--fee-player-avatar-size, 2.2rem);
+    width: var(--fee-player-avatar-size, 2.2rem);
+    height: var(--fee-player-avatar-size, 2.2rem);
+  }
+
+  .fee-player-name {
+    font-size: var(--fee-player-name-size, 0.82rem);
+  }
+
+  .fee-player-credit {
+    flex-wrap: nowrap;
+  }
+
+  .fee-credit-badge {
+    white-space: nowrap;
+  }
 }
 
-@keyframes explode-disappear {
-  0% {
-    transform: scale(1);
-    filter: brightness(1);
-    opacity: 1;
-    max-height: 500px;
-  }
-  25% {
-    transform: scale(1.1);
-    filter: brightness(1.2);
-    opacity: 0.9;
-    max-height: 500px;
-  }
-  40% {
-    transform: scale(0.2);
-    filter: brightness(0.3);
-    opacity: 0;
-    max-height: 500px;
-  }
-  100% {
-    transform: scale(0.2);
-    filter: brightness(0.3);
-    opacity: 0;
-    max-height: 0;
-  }
+.gamer-placeholder {
+  visibility: hidden;
+  pointer-events: none;
 }
 
 /* Keep badges a fixed height so quickSale button presence doesn't change layout */
@@ -172,9 +675,10 @@
 
 /* Ensure quickSale button matches the same height */
 .quick-sale-btn {
-  width: 2.2rem !important;
-  height: 2.2rem !important;
+  width: 1.6rem !important;
+  height: 1.6rem !important;
   padding: 0 !important;
+  font-size: 0.75rem;
   display: inline-flex !important;
   align-items: center !important;
   justify-content: center !important;
@@ -202,29 +706,9 @@
   pointer-events: auto !important;
   cursor: pointer !important;
   position: relative !important;
-  z-index: 9999 !important;
 }
 
-/* Ensure the bottom-left badge container is interactive (allows its children to receive pointer events) */
-.gamer-container > .position-absolute.bottom-0.start-0 {
-  pointer-events: auto !important;
-  z-index: 10001 !important;
-}
-
-/* Avatar hover: allow pointer events on avatar and apply slight zoom + shadow */
-.gamer-container .position-absolute.top-50.start-50.translate-middle img.img-fluid.rounded-circle {
-  pointer-events: auto !important;
-  transition: transform 180ms ease, box-shadow 180ms ease;
-  transform-origin: center center;
-}
-.gamer-container .position-absolute.top-50.start-50.translate-middle:hover img.img-fluid.rounded-circle,
-.gamer-container .position-absolute.top-50.start-50.translate-middle img.img-fluid.rounded-circle:hover {
-  transform: scale(1.20) !important;
-  box-shadow: 0 8px 20px rgba(0,0,0,0.25) !important;
-}
-
-/* Compact tablet mode aligned with Bootstrap md range for consistency across devices. */
-@media (orientation: landscape) and (min-width: 768px) and (max-width: 991.98px) {
+@media (orientation: landscape) and (max-width: 991.98px) {
   .fees-collector-root {
     margin-top: 0 !important;
     border-top: 0 !important;
@@ -247,6 +731,14 @@
 
   .fees-collector-header {
     padding: 0.25rem 0.45rem !important;
+  }
+
+  .fees-collector-header--cashier {
+    padding-right: 2.75rem !important;
+  }
+
+  .fee-selected-tournament > .col-12 {
+    width: auto;
   }
 
   .fees-collector-body {
@@ -288,26 +780,9 @@
   }
 
   .fees-collector-footer {
-    display: block;
-    position: static;
     background: #fff;
-    border-top: 0;
-    padding-top: 0;
-    padding-bottom: 0;
-    max-height: 0;
-    opacity: 0;
-    overflow: hidden;
-    pointer-events: none;
-    transition: max-height 180ms ease, opacity 140ms ease, padding 140ms ease;
-  }
-
-  .fees-collector-footer.compact-footer-visible {
-    border-top: 1px solid rgba(0, 0, 0, 0.08);
     padding-top: 0.2rem;
     padding-bottom: 0.2rem;
-    max-height: 260px;
-    opacity: 1;
-    pointer-events: auto;
   }
 
   .fees-collector-footer .text-muted {
@@ -322,20 +797,20 @@
     line-height: 1.1;
   }
 
-  .fees-collector-footer .row {
-    --bs-gutter-x: 0.35rem;
-    --bs-gutter-y: 0.2rem;
-  }
-
-  /* In landscape tablet range, use three cards per row to avoid unused right-side space. */
   .fees-gamers-grid > .gamer-container {
     flex: 0 0 33.333333%;
     max-width: 33.333333%;
   }
 }
 
-/* Tablet portrait: keep two player cards per row for better space usage. */
-@media (orientation: portrait) and (min-width: 768px) and (max-width: 991.98px) {
+@media (orientation: landscape) and (max-width: 575.98px) {
+  .fees-gamers-grid > .gamer-container {
+    flex-basis: 50%;
+    max-width: 50%;
+  }
+}
+
+@media (orientation: portrait) {
   .fees-gamers-grid > .gamer-container {
     flex: 0 0 50%;
     max-width: 50%;

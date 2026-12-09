@@ -34,8 +34,8 @@ export class ShopInitializationService implements OnDestroy {
   readonly tpeScanning$        = new BehaviorSubject<boolean>(false);
 
   private tpeSessionSub: any = null;
+  private sharedTpeSub: { unsubscribe(): void } | null = null;
   private tpeInitialized = false;
-  private tpeToastShown  = false;
   private lastKnownConnectedTtl = 0; // Unix s — utilisé par le staleness timer
   private stalenessTimer: any = null;
   private wakeGraceUntil = 0; // ms — staleness timer suspendu après réveil de veille
@@ -109,7 +109,7 @@ export class ShopInitializationService implements OnDestroy {
 
   /**
    * Initialise la gestion TPE (idempotent — sûr à appeler plusieurs fois).
-   * - Mode distant (PC) : souscrit au TPESession AppSync ; toast de rappel après 5s.
+   * - Mode distant (PC) : souscrit au TPESession AppSync.
    * - Mode local (Android) : lance la découverte BLE et connecte le premier reader trouvé.
    */
   async initTPE(tpePaymentActive: boolean): Promise<void> {
@@ -118,16 +118,22 @@ export class ShopInitializationService implements OnDestroy {
 
     if (!this.stripeTerminal.isNativeAndroid) {
       // ── Mode distant (PC) ──
+      this.stripeTerminal.observeSharedTpe();
+      if (this.stripeTerminal.sharedTpeEnabled && !this.sharedTpeSub) {
+        let wasOccupied = false;
+        this.sharedTpeSub = this.stripeTerminal.sharedRequest$.subscribe(request => {
+          if (request === undefined) return;
+          const occupied = !!request && request.status !== 'available';
+          if (wasOccupied && !occupied && this.bookService.is_book_entries_loaded()) {
+            void this.bookService.refresh_book_entries().catch(error => {
+              console.error('[TPE] Actualisation comptable impossible:', error);
+              this.toastService.showWarning('TPE', 'Actualisation comptable impossible : rechargez avant une nouvelle vente.');
+            });
+          }
+          wasOccupied = occupied;
+        });
+      }
       this.subscribeTPESession();
-      setTimeout(() => {
-        if (!this.tpeReaderConnected$.value && !this.tpeToastShown) {
-          this.tpeToastShown = true;
-          this.toastService.showInfo(
-            'TPE distant',
-            'Lancez ppTPE sur la tablette Android pour activer le paiement par carte.',
-          );
-        }
-      }, 5000);
     } else {
       // ── Mode local (Android BLE) ──
       await this.autoDiscoverBLE();
@@ -237,6 +243,7 @@ export class ShopInitializationService implements OnDestroy {
 
   ngOnDestroy(): void {
     this.tpeSessionSub?.unsubscribe();
+    this.sharedTpeSub?.unsubscribe();
     document.removeEventListener('visibilitychange', this.onVisibilityChange);
     if (this.stalenessTimer !== null) {
       clearInterval(this.stalenessTimer);

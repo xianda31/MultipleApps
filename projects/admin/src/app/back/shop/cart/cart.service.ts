@@ -116,6 +116,7 @@ export class CartService {
   getCartAmount(): number {
     // console.log('getCartAmount', this._cart.debt, this._cart.asset);
     let due = this._cart.items.reduce((total, item) => total + item.paied, 0) + (this._cart.take_debt ? (this._cart.debt?.amount  || 0) : 0);
+    this._cart.asset_used = null;
 
     if (this._cart.take_asset && this._cart.asset_available && this._cart.asset_available.amount > 0) {
       let asset_available = this._cart.asset_available.amount;
@@ -173,7 +174,13 @@ export class CartService {
       this.bookService.create_book_entry(sale)
         .then(async (sale) => {
           if (fulfillmentMode === 'backend') {
-            await this.bookService.process_book_entry_actions(sale.id);
+            try {
+              await this.bookService.process_book_entry_actions(sale.id);
+            } catch (error) {
+              // La vente est enregistrée : vider le panier pour ne pas la ressaisir une seconde fois.
+              if (clearCartOnSuccess) this.clearCart();
+              throw error;
+            }
             await this.gameCardService.refreshCards();
           } else if (fulfillmentMode === 'frontend') {
             // Temporary online-checkout path until the Stripe webhook invokes the backend processor.
@@ -279,7 +286,7 @@ export class CartService {
     });
 
     // push debt_credit and asset_debit as "CartItems"
-    if (this._cart.debt && this._cart.take_debt) {
+    if (this._cart.debt && this._cart.take_debt && this._cart.debt.amount !== 0) {
       let items = payees.get(this._cart.debt.name) ?? [];
       items.push({ payee: { lastname: this._cart.debt.name, firstname: '' } as any, paied: this._cart.debt.amount, product_account: CUSTOMER_ACCOUNT.DEBT_credit, payee_name: this._cart.debt.name, product_id: '' });
       payees.set(this._cart.debt.name, items);
@@ -336,9 +343,9 @@ export class CartService {
           }
         }
       });
-      // paiement différé : crédit explicite ou virement annoncé
+      // paiement différé : crédit explicite
       if (payee === this._cart.buyer_name
-        && (this.payment.mode === PaymentMode.CREDIT || this.payment.mode === PaymentMode.TRANSFER)) {
+        && this.payment.mode === PaymentMode.CREDIT) {
         ops[0].values[CUSTOMER_ACCOUNT.DEBT_debit] = this.getCartAmount();
       }
       // console.log('operation', operation);
@@ -348,6 +355,16 @@ export class CartService {
     }
 
     cobuyer_ops.forEach(op => operations.push(op));
+    if (this.payment.mode === PaymentMode.TRANSFER) {
+      const payerIndex = operations.findIndex(operation => operation.member === this._cart.buyer_name);
+      if (payerIndex < 0) {
+        throw new Error('The announced transfer payer must have an operation');
+      }
+      if (payerIndex > 0) {
+        const [payerOperation] = operations.splice(payerIndex, 1);
+        operations.unshift(payerOperation);
+      }
+    }
     return operations;
   }
 
@@ -378,6 +395,9 @@ export class CartService {
   payments2fValue(payment_mode: PaymentMode): AMOUNTS {
     if (payment_mode === PaymentMode.CREDIT) {
       return { [FINANCIAL_ACCOUNT.CASHBOX_debit]: 0 };
+    }
+    if (payment_mode === PaymentMode.TRANSFER) {
+      return { [CUSTOMER_ACCOUNT.DEBT_debit]: this.getCartAmount() };
     }
     let f_amounts: AMOUNTS = {};
     if (Object.values(FINANCIAL_ACCOUNT).includes(SALE_ACCOUNTS[payment_mode] as FINANCIAL_ACCOUNT)) {

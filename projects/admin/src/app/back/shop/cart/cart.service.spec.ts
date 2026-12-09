@@ -2,8 +2,26 @@ import { Member } from '../../../common/interfaces/member.interface';
 import { CUSTOMER_ACCOUNT, FINANCIAL_ACCOUNT, TRANSACTION_ID } from '../../../common/interfaces/accounting.interface';
 import { CartService } from './cart.service';
 import { PaymentMode } from './cart.interface';
+import { FulfillmentError } from '../../services/book.service';
 
 describe('CartService', () => {
+  it('does not retain an asset debit after a refreshed balance removes the available asset', () => {
+    const service = new CartService(
+      jasmine.createSpyObj('BookService', ['create_book_entry']),
+      jasmine.createSpyObj('ProductService', ['getProduct']),
+      jasmine.createSpyObj('GameCardService', ['createCard']),
+    );
+    service.payment = { mode: PaymentMode.CARD, amount: 30, payer_id: 'buyer', bank: '', cheque_no: '' };
+    service.setDebt('TEST Jean', 30);
+    service.setAsset('TEST Jean', 10);
+    expect(service.getCartAmount()).toBe(20);
+    expect(service.cart2Operations()[0].values[CUSTOMER_ACCOUNT.ASSET_debit]).toBe(10);
+
+    service.setAsset('TEST Jean', 0);
+    expect(service.getCartAmount()).toBe(30);
+    expect(service.cart2Operations()[0].values[CUSTOMER_ACCOUNT.ASSET_debit]).toBeUndefined();
+    expect(service.cart2Operations()[0].values[CUSTOMER_ACCOUNT.DEBT_credit]).toBe(30);
+  });
   it('waits for both game cards before completing a two-card sale', async () => {
     const sale = {
       id: '0382e17b-70af-47a0-b380-8aa09002f313',
@@ -178,6 +196,9 @@ describe('CartService', () => {
     const member = {
       id: 'member-1', firstname: 'Jean', lastname: 'TEST', license_number: '00000001',
     } as Member;
+    const beneficiary = {
+      id: 'member-2', firstname: 'Marie', lastname: 'AUTRE', license_number: '00000002',
+    } as Member;
     const bookService = jasmine.createSpyObj('BookService', ['create_book_entry', 'process_book_entry_actions']);
     bookService.create_book_entry.and.resolveTo(sale);
     bookService.process_book_entry_actions.and.resolveTo({ completed: 0, failed: 0 });
@@ -187,7 +208,10 @@ describe('CartService', () => {
     gameCardService.refreshCards.and.resolveTo();
     const service = new CartService(bookService, productService, gameCardService);
     service.setBuyer('TEST Jean');
-    service.payment = { mode: PaymentMode.TRANSFER, amount: 30, payer_id: member.id, bank: '', cheque_no: '' };
+    service.payment = { mode: PaymentMode.TRANSFER, amount: 60, payer_id: member.id, bank: '', cheque_no: '' };
+    service.addToCart({
+      product_id: 'other-membership', product_account: 'ADH', payee: beneficiary, payee_name: 'AUTRE Marie', paied: 30,
+    });
     service.addToCart({
       product_id: 'membership', product_account: 'ADH', payee: member, payee_name: 'TEST Jean', paied: 30,
     });
@@ -196,8 +220,34 @@ describe('CartService', () => {
 
     const createdEntry = bookService.create_book_entry.calls.mostRecent().args[0];
     expect(createdEntry.amounts[FINANCIAL_ACCOUNT.BANK_debit]).toBeUndefined();
-    expect(createdEntry.operations[0].values[CUSTOMER_ACCOUNT.DEBT_debit]).toBe(30);
+    expect(createdEntry.amounts[CUSTOMER_ACCOUNT.DEBT_debit]).toBe(60);
+    expect(createdEntry.operations[0].member).toBe('TEST Jean');
+    expect(createdEntry.operations[1].member).toBe('AUTRE Marie');
+    expect(createdEntry.operations[0].values[CUSTOMER_ACCOUNT.DEBT_debit]).toBeUndefined();
     expect(createdEntry.operations[0].values['ADH']).toBe(30);
+  });
+
+  it('empties the cart when the sale is recorded but an after-sale action fails', async () => {
+    const sale = { id: 'double-payment-sale', season: '2026/2027', date: '2026-12-05' };
+    const member = { id: 'member-1', firstname: 'Christian', lastname: 'RENOUX', license_number: '00000001' } as Member;
+    const failure = new FulfillmentError(sale.id, ['RENOUX Christian avait déjà réglé ce repas (billetterie) : double paiement']);
+    const bookService = jasmine.createSpyObj('BookService', ['create_book_entry', 'process_book_entry_actions']);
+    bookService.create_book_entry.and.resolveTo(sale);
+    bookService.process_book_entry_actions.and.rejectWith(failure);
+    const productService = jasmine.createSpyObj('ProductService', ['getProduct']);
+    productService.getProduct.and.returnValue({ fulfillmentAction: 'SETTLE_TICKETING_RESERVATION' });
+    const gameCardService = jasmine.createSpyObj('GameCardService', ['refreshCards']);
+    const service = new CartService(bookService, productService, gameCardService);
+    service.payment = { mode: PaymentMode.CASH, amount: 15, payer_id: member.id, bank: '', cheque_no: '' };
+    service.addToCart({
+      product_id: 'product-noel', product_account: 'PAF', payee: member, payee_name: 'RENOUX Christian', paied: 15,
+    });
+
+    await expectAsync(service.save_sale({ season: sale.season, date: sale.date })).toBeRejectedWith(failure);
+
+    expect(bookService.create_book_entry).toHaveBeenCalledTimes(1);
+    expect(service.getCartItems().length).toBe(0);
+    expect(failure.message).toContain('double paiement');
   });
 
   it('keeps the cart while preparing a deferred terminal sale', async () => {

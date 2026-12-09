@@ -7,6 +7,7 @@ export interface SaleItem {
   description: string;
   glyph: string;
   price: number;              // en euros (prix total de l'achat)
+  nonMemberPrice?: number | null;
   account: string;
   paired: boolean;            // produit couplé (paire de membres)
   currency: string;
@@ -14,7 +15,7 @@ export interface SaleItem {
   active: boolean;
   shopEnabled?: boolean | null;   // visible dans Shop (vente nominative adhérent)
   batchEnabled?: boolean | null;  // visible dans Billetterie (vente en batch/événement)
-  fulfillmentAction?: 'CREATE_PLAYBOOK' | null;
+  fulfillmentAction?: 'CREATE_PLAYBOOK' | 'SETTLE_TICKETING_RESERVATION' | null;
   fulfillmentParameters?: Record<string, unknown> | null;
   createdAt?: string;
   updatedAt?: string;

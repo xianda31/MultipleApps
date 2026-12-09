@@ -3,6 +3,17 @@ apply plugin: 'com.android.application'
 def keystoreProperties = new Properties()
 def keystorePropertiesFile = rootProject.file('keystore.properties')
 def hasKeystoreProperties = keystorePropertiesFile.exists()
+def buildTimestamp = new Date().format('yyMMdd.HHmm')
+def versionCodeValue = (System.currentTimeMillis() / 1000) as int
+def gitRevision = 'unknown'
+try {
+    gitRevision = providers.exec {
+        commandLine 'git', 'rev-parse', '--short', 'HEAD'
+        workingDir rootProject.projectDir.parentFile
+    }.standardOutput.asText.get().trim()
+} catch (ignored) {
+    // Git is not required to compile an already exported Android project.
+}
 if (hasKeystoreProperties) {
     keystoreProperties.load(new FileInputStream(keystorePropertiesFile))
 }
@@ -11,11 +22,11 @@ android {
     namespace = "fr.bridgeclubsaintorens.pptpe"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
-        applicationId "fr.bridgeclubsaintorens.pptpe"
+        applicationId "fr.bridgeclubsaintorens.ppbcsto"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        versionCode versionCodeValue
+        versionName "${buildTimestamp}-${gitRevision}"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -37,8 +48,8 @@ android {
     buildTypes {
         debug {
             applicationIdSuffix ".debug"
-            resValue "string", "app_name", "ppTPE TEST"
-            resValue "string", "title_activity_main", "ppTPE TEST"
+            resValue "string", "app_name", "ppBCSTO"
+            resValue "string", "title_activity_main", "ppBCSTO"
         }
         release {
             if (hasKeystoreProperties) {
@@ -72,6 +83,8 @@ repositories {
 
 dependencies {
     implementation fileTree(include: ['*.jar'], dir: 'libs')
+    // SDK ACS propriétaire (acssmcio + smartcardio), non versionné : voir TODO-NFC.md.
+    implementation fileTree(include: ['*.aar'], dir: 'libs')
     implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
     implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
     implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
