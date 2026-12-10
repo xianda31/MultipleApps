@@ -1002,7 +1002,7 @@ describe('FeesCollectorComponent player cards', () => {
     expect(panelClosed).toHaveBeenCalledTimes(1);
     component.selected_tournament = selectedTournament;
     component.game = game;
-    component.cashierView = false;
+    component.cashierView = true;
     component.operationalMode = 'classic';
     feesService.paymentPreference = 'card';
     game.gamers[1].validated = true;
@@ -1010,8 +1010,26 @@ describe('FeesCollectorComponent player cards', () => {
     fixture.detectChanges();
     fixture.nativeElement.querySelector('.fees-footer-actions button').click();
     fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.fees-collector-root').classList).toContain('fees-collector-pairs-open');
+    expect(fixture.nativeElement.querySelector('[aria-labelledby="pairsModalTitle"]').classList).toContain('fees-pairs-modal');
+    expect(fixture.nativeElement.querySelector('#pairsModalTitle').textContent).toContain('(1)');
+    expect(fixture.nativeElement.querySelector('.fee-pairs-header-action button').textContent).toContain('Ajouter une paire');
+    expect(fixture.nativeElement.textContent).not.toContain('Les inscriptions FFB restent inchangées');
     expect(fixture.nativeElement.querySelectorAll('.fee-pair-row').length).toBe(1);
-    expect(fixture.nativeElement.querySelector('.fee-pair-row .btn-outline-danger').disabled).toBeTrue();
+    const pairRow = fixture.nativeElement.querySelector('.fee-pair-row') as HTMLElement;
+    expect(pairRow.querySelector('.fee-pair-number')?.textContent?.trim()).toBe('1');
+    expect(getComputedStyle(pairRow).borderTopWidth).toBe('0px');
+    const pairControls = Array.from(pairRow.querySelectorAll('button'));
+    expect(pairControls.length).toBe(3);
+    expect(pairControls.every(button => button.getBoundingClientRect().height < 28)).toBeTrue();
+    expect(pairControls[1].disabled).toBeFalse();
+    expect(pairControls[2].getAttribute('aria-label')).toBe('Supprimer la paire 1');
+    expect(pairControls[2].disabled).toBeFalse();
+    const controlCenters = pairControls.map(button => {
+      const bounds = button.getBoundingClientRect();
+      return bounds.top + bounds.height / 2;
+    });
+    expect(Math.max(...controlCenters) - Math.min(...controlCenters)).toBeLessThan(2);
     const replacement: ClubMember = {
       id: 3, license_number: '00000003', firstName: 'Paul', lastName: 'MARTIN',
       gender: 'M', birthdate: '', licence: true, season: { id: 1, category: 'senior' },
@@ -1019,13 +1037,41 @@ describe('FeesCollectorComponent player cards', () => {
       club: { id: 1, ffbCode: '', name: '', label: '', type: '',
         committee: { id: 1, label: '', zone: { id: 1, label: '' } } },
     };
+    gamer.validated = true;
+    gamer.in_euro = true;
+    fixture.detectChanges();
     fixture.nativeElement.querySelector('[aria-label="Remplacer Jean DUPONT"]').click();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[role="alert"]').textContent).toContain('Jean DUPONT');
+    expect(fixture.nativeElement.querySelector('[role="alert"]').textContent).not.toContain('Anne');
+    component.showPairList();
+    game.gamers[1].in_euro = true;
+    game.gamers[1].enabled = true;
+    fixture.detectChanges();
+    fixture.nativeElement.querySelector('[aria-label="Supprimer la paire 1"]').click();
+    fixture.detectChanges();
+    const refundAlerts = Array.from(fixture.nativeElement.querySelectorAll('[role="alert"]')) as HTMLElement[];
+    expect(refundAlerts.some(alert => alert.textContent?.includes('Jean DUPONT') && alert.textContent?.includes('Anne'))).toBeTrue();
+    await component.confirmPairChange();
+    const warning = TestBed.inject(ToastService).showWarning as jasmine.Spy;
+    expect(warning).toHaveBeenCalledWith('Espèces à restituer', jasmine.stringMatching(/Jean DUPONT.*Anne/), true);
+    feesService.removePair.calls.reset();
+    gamer.validated = false;
+    gamer.in_euro = false;
+    game.gamers[1].in_euro = false;
+    game.gamers[1].enabled = false;
+    fixture.detectChanges();
+    const replaceButton = fixture.nativeElement.querySelector('[aria-label="Remplacer Jean DUPONT"]') as HTMLButtonElement;
+    replaceButton.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[aria-label="Remplacer Jean DUPONT"]')).toBe(replaceButton);
+    replaceButton.click();
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('app-input-player[listeId="replacement_player"]')).not.toBeNull();
     expect(fixture.nativeElement.querySelector('#player1')).toBeNull();
     component.replacementPlayer = replacement;
     await component.confirmPairChange();
-    expect(feesService.replacePlayer).toHaveBeenCalledOnceWith(gamer.license, replacement, rosterSignature(game.gamers));
+    expect(feesService.replacePlayer).toHaveBeenCalledOnceWith(jasmine.objectContaining({ license: gamer.license }), replacement, rosterSignature(game.gamers));
     component.beginAddPair();
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelectorAll('app-input-player').length).toBe(2);
@@ -1041,10 +1087,11 @@ describe('FeesCollectorComponent player cards', () => {
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('.alert-warning').textContent).toContain('Anne');
     await component.confirmPairChange();
-    expect(feesService.removePair).toHaveBeenCalledOnceWith('legacy-0', rosterSignature(game.gamers));
+    expect(feesService.removePair).toHaveBeenCalledOnceWith(jasmine.objectContaining({ id: 'legacy-0' }), rosterSignature(game.gamers));
     component.closePairsModal();
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('[aria-labelledby="pairsModalTitle"]')).toBeNull();
+    component.cashierView = false;
     component.cancelQuickSale();
     gamer.game_credits = 0;
     gamer.validated = false;

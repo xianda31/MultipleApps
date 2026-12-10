@@ -1,5 +1,8 @@
 <app-fees-check-in-confirmation [feedback]="manualCheckInConfirmation"></app-fees-check-in-confirmation>
-<div class="card shadow-lg mt-3 g-0 fees-collector-root" [class.compact-footer-visible]="compactFooterVisible || operationalMode === 'cashier'"
+<div class="card shadow-lg g-0 fees-collector-root"
+    [class.mt-3]="!cashierView"
+    [class.fees-collector-pairs-open]="pairsModalOpen"
+    [class.compact-footer-visible]="compactFooterVisible || operationalMode === 'cashier'"
     [class.fees-collector-root--fill]="game && !cashierView && operationalMode !== 'cashier'">
     <div class="card-header fees-collector-header" [class.fees-collector-header--cashier]="cashierView">
         <!-- bandeau tournoi date, mode roy rené , alread_charges ? , add_team -->
@@ -557,15 +560,21 @@
         </aside>
     </ng-template>
 
-    <div *ngIf="pairsModalOpen" class="modal d-block" tabindex="-1" role="dialog" aria-modal="true"
+    <div *ngIf="pairsModalOpen" class="modal d-block fees-pairs-modal" tabindex="-1" role="dialog" aria-modal="true"
         aria-labelledby="pairsModalTitle" style="background:rgba(0,0,0,0.45);">
         <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
             <div class="modal-content">
-                <div class="modal-header py-2">
+                <div class="modal-header fee-pairs-header py-2">
                     <h6 id="pairsModalTitle" class="modal-title">
                         <i class="bi bi-people-fill me-2" aria-hidden="true"></i>
-                        Gérer les paires
+                        Gérer les paires <span class="text-muted">({{ pairs.length }})</span>
                     </h6>
+                    <div class="fee-pairs-header-action">
+                        <button *ngIf="pairEditMode === 'list'" type="button" class="btn btn-primary btn-sm"
+                            [disabled]="pairManagementDisabled" (click)="beginAddPair()">
+                            <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Ajouter une paire
+                        </button>
+                    </div>
                     <button type="button" class="btn-close" aria-label="Fermer" [disabled]="pairChangePending"
                         (click)="closePairsModal()"></button>
                 </div>
@@ -575,35 +584,32 @@
                         {{ modalErrorMessage }}
                         <button type="button" class="btn-close" (click)="modalErrorMessage = ''"></button>
                     </div>
-                    <p class="small text-muted">Modifications de la liste de pointage uniquement. Les inscriptions FFB restent inchangées.</p>
                     <ng-container *ngIf="pairEditMode === 'list'">
-                        <div class="d-flex align-items-center justify-content-between gap-2 mb-3">
-                            <span>{{ pairs.length }} paire(s)</span>
-                            <button type="button" class="btn btn-primary btn-sm" [disabled]="pairManagementDisabled"
-                                (click)="beginAddPair()">
-                                <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Ajouter une paire
-                            </button>
-                        </div>
-                        <p class="small text-muted">Un joueur pointé doit être dépointé avant remplacement ; les deux doivent l’être avant suppression de la paire.</p>
-                        <div *ngFor="let pair of pairs; let i = index" class="fee-pair-row border rounded p-2 mb-2">
-                            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
-                                <strong>Paire {{ i + 1 }}</strong>
-                                <button type="button" class="btn btn-sm btn-outline-danger"
-                                    [disabled]="pairManagementDisabled || pairHasCheckedInPlayers(pair)"
-                                    (click)="beginRemovePair(pair)">Supprimer la paire</button>
-                            </div>
-                            <div *ngFor="let player of pair.players" class="d-flex align-items-center justify-content-between gap-2 py-1">
-                                <span>
+                        <div *ngFor="let pair of pairs; let i = index; trackBy: trackPair" class="fee-pair-row">
+                            <strong class="fee-pair-number" [attr.aria-label]="'Paire ' + (i + 1)">{{ i + 1 }}</strong>
+                            <div *ngFor="let player of pair.players" class="fee-pair-player">
+                                <span class="fee-pair-player-name" [title]="player.lastname + ' ' + player.firstname">
                                     {{ player.lastname }} {{ player.firstname }}
-                                    <i *ngIf="player.validated" class="bi bi-check-circle-fill text-success ms-1"
-                                        aria-label="Pointé" role="img"></i>
                                 </span>
-                                <button type="button" class="btn btn-sm btn-outline-primary flex-shrink-0"
-                                    [disabled]="pairManagementDisabled || player.validated"
+                                <i *ngIf="player.validated" class="bi bi-check-circle-fill text-success"
+                                    aria-label="Pointé" role="img"></i>
+                                <button type="button" class="btn btn-sm btn-outline-primary fee-pair-action"
+                                    [disabled]="pairManagementDisabled"
                                     [attr.aria-label]="'Remplacer ' + player.firstname + ' ' + player.lastname"
-                                    (click)="beginReplacePlayer(player)">Remplacer</button>
+                                    [title]="'Remplacer ' + player.firstname + ' ' + player.lastname"
+                                    (click)="beginReplacePlayer(player)">
+                                    <i class="bi bi-arrow-left-right" aria-hidden="true"></i>
+                                </button>
                             </div>
-                            <span *ngIf="pair.players.length === 1" class="small text-muted">Paire importée incomplète</span>
+                            <span *ngIf="pair.players.length === 1" class="fee-pair-player-name small text-muted"
+                                title="Paire importée incomplète">Paire importée incomplète</span>
+                            <button type="button" class="btn btn-sm btn-outline-danger fee-pair-action"
+                                [disabled]="pairManagementDisabled"
+                                [attr.aria-label]="'Supprimer la paire ' + (i + 1)"
+                                [title]="'Supprimer la paire ' + (i + 1)"
+                                (click)="beginRemovePair(pair)">
+                                <i class="bi bi-trash" aria-hidden="true"></i>
+                            </button>
                         </div>
                         <p *ngIf="!pairs.length" class="text-muted">Aucune paire dans la liste.</p>
                     </ng-container>
@@ -646,6 +652,12 @@
                         <p>Supprimer cette paire de la liste de pointage ?</p>
                         <ul class="mb-0">
                             <li *ngFor="let player of removedPair.players">{{ player.firstname }} {{ player.lastname }}</li>
+                        </ul>
+                    </div>
+                    <div *ngIf="cashRefundPlayers.length" class="alert alert-warning" role="alert">
+                        Si la modification est enregistrée, remboursez les espèces reçues après vérification du montant :
+                        <ul class="mb-0">
+                            <li *ngFor="let player of cashRefundPlayers">{{ player.firstname }} {{ player.lastname }}</li>
                         </ul>
                     </div>
                 </div>

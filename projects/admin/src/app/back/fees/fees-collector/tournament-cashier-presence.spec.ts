@@ -100,7 +100,7 @@ describe('Tournament cashier presence', () => {
     expect(state).toBe('inactive');
   }));
 
-  it('displays the persistent conflict and connection warnings for both views', async () => {
+  it('displays presence conflicts without a false warning in the cashier panel', async () => {
     const state = new BehaviorSubject<CashierPresenceState>('unknown');
     const monitor = jasmine.createSpyObj<TournamentCashierPresenceMonitor>('monitor', ['start', 'stop'], { state$: state });
     await TestBed.configureTestingModule({
@@ -121,6 +121,12 @@ describe('Tournament cashier presence', () => {
     fixture.componentRef.setInput('cashierView', true);
     fixture.detectChanges();
     expect(monitor.start).toHaveBeenCalledWith('2026_1', 'boutique');
+    state.next('unknown');
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.alert-warning')).toBeNull();
+    state.next('conflict');
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.alert-danger')?.textContent).toContain('Caisse active sur les deux postes');
     fixture.componentRef.setInput('claimsCashier', false);
     fixture.detectChanges();
     expect(monitor.stop).toHaveBeenCalled();

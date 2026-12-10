@@ -1,14 +1,9 @@
 <div class="shop-and-tournament">
-<div class="container-lg" [class.shop-embedded]="embedded"
-  [class.shop-container-with-opener]="!onlineMode && !embedded && !tournamentPanelVisible">
-  <button *ngIf="!onlineMode && !embedded && !tournamentPanelVisible" type="button"
-    class="shop-tournament-open" aria-label="Ouvrir l'encart paiement tournoi"
-    ngbTooltip="Ouvrir l'encart paiement tournoi" container="body" placement="bottom"
-    (click)="tournamentPanelVisible = true">
-    <i class="bi bi-suit-spade-fill" aria-hidden="true"></i>
-  </button>
+<div [class.container-lg]="onlineMode || embedded" [class.container-fluid]="!onlineMode && !embedded"
+  [class.shop-embedded]="embedded">
   <!-- shop -->
-  <div class="shop-layout">
+  <div class="shop-layout" [class.shop-cashier]="!onlineMode && !embedded"
+    [class.tournament-visible]="tournamentPanelVisible && !onlineMode && !embedded">
 
     <!-- Header bar -->
     <div class="shop-header-bar">
@@ -48,6 +43,36 @@
           [disabled]="isSaving || tpePaymentInProgress">
       </div>
     </div>
+
+    <nav class="shop-mobile-tabs" aria-label="Vue de la boutique">
+      <button type="button" class="shop-catalogue-toggle" (click)="openCatalogue(catalogueDrawer)"
+        [attr.aria-expanded]="catalogueOpen"
+        [attr.aria-label]="'Rubriques : ' + (productTypeDescription(selectedProductType, selectedProducts[0]?.account) || 'Catalogue')">
+        <i class="bi bi-list me-1" aria-hidden="true"></i><span>Rubriques</span>
+      </button>
+      <button type="button" class="shop-mobile-view-toggle" [class.active]="mobileProductsSelected"
+        [attr.aria-pressed]="mobileProductsSelected"
+        (click)="mobileView = 'products'">
+        <i class="bi bi-grid me-1" aria-hidden="true"></i>Produits
+      </button>
+      <button type="button" class="shop-mobile-view-toggle" [class.active]="mobileView === 'cart'"
+        [attr.aria-pressed]="mobileView === 'cart'"
+        [attr.aria-label]="'Panier, ' + cartItemCount + (cartItemCount > 1 ? ' articles' : ' article')"
+        [disabled]="!buyer && !onlineMode" (click)="mobileView = 'cart'">
+        <span class="shop-cart-icon" aria-hidden="true">
+          <i class="bi bi-cart"></i>
+          @if (cartItemCount > 0) {
+          <span class="shop-cart-count">{{ cartItemCount }}</span>
+          }
+        </span> Panier
+      </button>
+      <button *ngIf="!onlineMode && !embedded" type="button"
+        class="shop-mobile-view-toggle shop-tournament-tab" [class.active]="mobileTournamentSelected"
+        [attr.aria-pressed]="mobileTournamentSelected" aria-controls="shop-tournament-panel"
+        (click)="openTournamentPanel()">
+        <i class="bi bi-suit-spade-fill me-1" aria-hidden="true"></i>Tournoi
+      </button>
+    </nav>
 
     @if (accountingCheckoutBlocked) {
     <div class="alert alert-warning my-3" role="alert">
@@ -110,12 +135,17 @@
     }
 
     <!-- Main content: 2-panel layout -->
-    <div class="shop-panels" [class.cart-hidden]="!buyer && !onlineMode && !tournamentPanelVisible">
+    <div class="shop-panels" [class.cart-hidden]="!buyer && !onlineMode"
+      [class.shop-column-layout]="!embedded"
+      [class.shop-cashier]="!onlineMode && !embedded"
+      [class.tournament-visible]="tournamentPanelVisible && !onlineMode && !embedded"
+      [class.tournament-selected]="mobileTournamentSelected">
 
       <!-- Panel: Product types -->
       <aside class="shop-panel-types" aria-label="Types de produits">
         <div class="shop-step-heading types-heading">
-          <span class="catalogue-icon"><i class="bi bi-grid-fill"></i></span>
+          <span class="catalogue-icon"><i class="bi" [class.bi-list]="!embedded"
+            [class.bi-grid-fill]="embedded"></i></span>
           <span>Catalogue</span>
           <span class="shop-type-count">{{ productTypes.length }}</span>
         </div>
@@ -124,15 +154,16 @@
 
       <!-- Panel: Products (scrollable) -->
       <section class="shop-panel-products" [class.buyer-required]="!onlineMode && !buyer"
-        [class.mobile-hidden]="mobileView !== 'products'"
-        [class.pe-none]="!buyerBalanceReady || buyerBalanceLoading || isSaving || tpePaymentInProgress || accountingCheckoutBlocked || (onlineMode && !onlinePaymentActive)"
-        [class.opacity-50]="!buyerBalanceReady || buyerBalanceLoading || isSaving || tpePaymentInProgress || accountingCheckoutBlocked || (onlineMode && !onlinePaymentActive)">
+        [class.mobile-hidden]="!mobileProductsSelected">
         <div class="shop-step-heading products-heading" [class.completed]="buyer"
           [class.online-products-heading]="onlineMode">
-          <span>{{ productTypeDescription(selectedProductType, selectedProducts[0]?.account) || 'Produits' }}</span>
+          <span class="shop-products-column-label"><i class="bi bi-grid me-1" aria-hidden="true"></i>Produits</span>
+          <span [class.shop-products-default]="!selectedProductType">{{ productTypeDescription(selectedProductType, selectedProducts[0]?.account) || 'Produits' }}</span>
         </div>
         <div class="shop-products-content" [attr.inert]="!onlineMode && !buyer ? '' : null"
-          [attr.aria-disabled]="!onlineMode && !buyer">
+          [attr.aria-disabled]="!onlineMode && !buyer"
+          [class.pe-none]="!buyerBalanceReady || buyerBalanceLoading || isSaving || tpePaymentInProgress || accountingCheckoutBlocked || (onlineMode && !onlinePaymentActive)"
+          [class.opacity-50]="!buyerBalanceReady || buyerBalanceLoading || isSaving || tpePaymentInProgress || accountingCheckoutBlocked || (onlineMode && !onlinePaymentActive)">
           <div class="shop-product-grid">
             @for (product of selectedProducts; track product.id) {
               <button type="button" class="shop-product-card"
@@ -178,11 +209,10 @@
 
       <!-- Panel: Buyer + Cart (fixed panel — never scrolls away) -->
       <div class="shop-panel-cart" [class.mobile-hidden]="mobileView !== 'cart'">
-        <app-fees-collector *ngIf="!onlineMode && !embedded && tournamentPanelVisible" [cashierView]="true"
-          (cashierPanelClosed)="tournamentPanelVisible = false"
-          class="shop-tournament"></app-fees-collector>
+        <div class="shop-step-heading shop-column-heading"><i class="bi bi-cart" aria-hidden="true"></i>Panier</div>
         <div *ngIf="buyer || onlineMode">
           <app-cart [message]="message" [onlineMode]="onlineMode" [canEditPrice]="canEditPrice" [members]="members"
+            [class.shop-cart-with-column-heading]="!embedded"
             [onlinePaymentActive]="onlinePaymentActive" [tpePaymentActive]="tpePaymentActive"
             [readerConnected]="tpeReaderConnected && tpeSharedAvailable" [tpePaymentInProgress]="tpePaymentInProgress"
             [checkoutInProgress]="isSaving"
@@ -202,34 +232,27 @@
 
       </div>
 
+      <section *ngIf="!onlineMode && !embedded" id="shop-tournament-panel"
+        class="shop-panel-tournament" [class.mobile-hidden]="!mobileTournamentSelected"
+        aria-label="Encaissement tournoi">
+        <div class="shop-step-heading shop-column-heading">
+          <span *ngIf="tournamentPanelVisible"><i class="bi bi-suit-spade-fill me-1" aria-hidden="true"></i>Tournoi</span>
+          <button *ngIf="!tournamentPanelVisible" type="button"
+            class="shop-tournament-open" aria-label="Ouvrir l'encart paiement tournoi"
+            ngbTooltip="Ouvrir l'encart paiement tournoi" container="body" placement="bottom"
+            (click)="openTournamentPanel()">
+            <i class="bi bi-suit-spade-fill me-1" aria-hidden="true"></i>Tournoi <i class="bi bi-plus-circle" aria-hidden="true"></i>
+          </button>
+        </div>
+        <app-fees-collector *ngIf="tournamentPanelVisible" [cashierView]="true"
+          (cashierPanelClosed)="closeTournamentPanel()"></app-fees-collector>
+      </section>
+
     </div>
 
     @if (addedToCart) {
     <div class="shop-add-feedback" role="status">Ajouté au panier</div>
     }
-    <nav class="shop-mobile-tabs" aria-label="Vue de la boutique">
-      <button type="button" class="shop-catalogue-toggle" (click)="openCatalogue(catalogueDrawer)"
-        [attr.aria-expanded]="catalogueOpen"
-        [attr.aria-label]="'Rubriques : ' + (productTypeDescription(selectedProductType, selectedProducts[0]?.account) || 'Catalogue')">
-        <i class="bi bi-list me-1" aria-hidden="true"></i><span>Rubriques</span>
-      </button>
-      <button type="button" class="shop-mobile-view-toggle" [class.active]="mobileView === 'products'"
-        [attr.aria-pressed]="mobileView === 'products'"
-        (click)="mobileView = 'products'">
-        <i class="bi bi-grid me-1" aria-hidden="true"></i>Produits
-      </button>
-      <button type="button" class="shop-mobile-view-toggle" [class.active]="mobileView === 'cart'"
-        [attr.aria-pressed]="mobileView === 'cart'"
-        [attr.aria-label]="'Panier, ' + cartItemCount + (cartItemCount > 1 ? ' articles' : ' article')"
-        [disabled]="!buyer && !onlineMode" (click)="mobileView = 'cart'">
-        <span class="shop-cart-icon" aria-hidden="true">
-          <i class="bi bi-cart"></i>
-          @if (cartItemCount > 0) {
-          <span class="shop-cart-count">{{ cartItemCount }}</span>
-          }
-        </span> Panier
-      </button>
-    </nav>
   </div>
 </div>
 </div>

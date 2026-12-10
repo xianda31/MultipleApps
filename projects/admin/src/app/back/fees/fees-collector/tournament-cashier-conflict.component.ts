@@ -17,7 +17,7 @@ import { TournamentCashierPresenceMonitor } from './tournament-cashier-presence.
       <strong>⚠ Caisse active sur les deux postes</strong><br>
       Choisissez un seul poste pour encaisser le tournoi.
     </div>
-    <div *ngIf="(presence.state$ | async) === 'unknown'" class="alert alert-warning m-2" role="status">
+    <div *ngIf="!cashierView && (presence.state$ | async) === 'unknown'" class="alert alert-warning m-2" role="status">
       Impossible de vérifier la caisse sur les autres postes. Vérifiez la connexion et coordonnez-vous avant d’encaisser.
     </div>
   `,

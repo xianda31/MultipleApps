@@ -923,6 +923,10 @@ export class FeesCollectorComponent implements OnDestroy, AfterViewInit, AfterVi
     return gamerPairs(this.game?.gamers ?? []);
   }
 
+  trackPair(_index: number, pair: GamerPair): string {
+    return pair.id;
+  }
+
   get pairManagementDisabled(): boolean {
     return this.changingOperationalMode || this.pairChangePending || this.settlementInProgress || this.feesCollectorService.playersLoading
       || this.selected_tournament?.status === Game_status.COMPLETED
@@ -960,19 +964,22 @@ export class FeesCollectorComponent implements OnDestroy, AfterViewInit, AfterVi
   beginReplacePlayer(player: Gamer): void {
     this.showPairList();
     this.editingRoster = rosterSignature(this.game.gamers);
-    this.replacedPlayer = player;
+    this.replacedPlayer = { ...player };
     this.pairEditMode = 'replace';
   }
 
   beginRemovePair(pair: GamerPair): void {
     this.showPairList();
     this.editingRoster = rosterSignature(this.game.gamers);
-    this.removedPair = pair;
+    this.removedPair = { ...pair, players: pair.players.map(player => ({ ...player })) };
     this.pairEditMode = 'remove';
   }
 
-  pairHasCheckedInPlayers(pair: GamerPair): boolean {
-    return pair.players.some(player => player.validated);
+  get cashRefundPlayers(): Gamer[] {
+    const players = this.pairEditMode === 'replace' && this.replacedPlayer
+      ? [this.replacedPlayer]
+      : this.pairEditMode === 'remove' ? this.removedPair?.players ?? [] : [];
+    return players.filter(player => player.validated && player.enabled && player.in_euro);
   }
 
   async confirmPairChange(): Promise<void> {
@@ -987,6 +994,7 @@ export class FeesCollectorComponent implements OnDestroy, AfterViewInit, AfterVi
     }
     if (this.pairEditMode === 'list' || (this.pairEditMode === 'remove' && !this.removedPair)) return;
     const tournamentId = this.selected_tournament?.id;
+    const refunds = this.cashRefundPlayers.map(player => `${player.firstname} ${player.lastname}`);
     this.pairChangePending = true;
     this.modalErrorMessage = '';
     let saved = false;
@@ -994,14 +1002,18 @@ export class FeesCollectorComponent implements OnDestroy, AfterViewInit, AfterVi
       if (this.pairEditMode === 'add' && this.new_pair_player1 && this.new_pair_player2) {
         saved = await this.feesCollectorService.addPair(this.new_pair_player1, this.new_pair_player2, this.editingRoster);
       } else if (this.pairEditMode === 'replace' && this.replacedPlayer && this.replacementPlayer) {
-        saved = await this.feesCollectorService.replacePlayer(this.replacedPlayer.license, this.replacementPlayer, this.editingRoster);
+        saved = await this.feesCollectorService.replacePlayer(this.replacedPlayer, this.replacementPlayer, this.editingRoster);
       } else if (this.pairEditMode === 'remove' && this.removedPair) {
-        saved = await this.feesCollectorService.removePair(this.removedPair.id, this.editingRoster);
+        saved = await this.feesCollectorService.removePair(this.removedPair, this.editingRoster);
       }
     } finally {
       this.pairChangePending = false;
     }
     if (saved) {
+      if (refunds.length) {
+        this.toastService.showWarning('Espèces à restituer',
+          `Vérifiez le montant reçu et remboursez : ${refunds.join(', ')}.`, true);
+      }
       if (this.selected_tournament?.id === tournamentId) {
         this.next_tournaments.forEach(tournament => {
           if (tournament.id === tournamentId && tournament.status === Game_status.INITIAL) {

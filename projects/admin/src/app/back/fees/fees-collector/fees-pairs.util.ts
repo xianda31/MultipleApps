@@ -1,4 +1,4 @@
-import type { Gamer, GamePlayersAction } from '../fees.interface';
+import type { ExpectedPlayerCheckIn, Gamer, GamePlayersAction } from '../fees.interface';
 
 export interface GamerPair {
   id: string;
@@ -58,6 +58,14 @@ export function rosterSignature(gamers: Gamer[]): string {
   return JSON.stringify(gamerPairs(gamers).map(pair => [pair.id, ...pair.players.map(player => player.license)]));
 }
 
+export function expectedPlayerCheckIn(player: Gamer): ExpectedPlayerCheckIn {
+  return {
+    license: player.license,
+    mode: !player.validated ? 'unpointed' : !player.enabled ? 'none' : player.in_euro ? 'euro' : 'card',
+    updatedAt: player.check_in_updated_at ?? null,
+  };
+}
+
 export function changePairPlayers(
   gamers: Gamer[],
   action: Exclude<GamePlayersAction, { type: 'check-in' }>,
@@ -92,12 +100,10 @@ export function changePairPlayers(
   if (action.type === 'remove') {
     const pair = pairs.find(candidate => candidate.id === action.pairId);
     if (!pair) throw new Error('Cette paire n’existe plus. Actualisez la liste.');
-    if (pair.players.some(player => player.validated)) throw new Error('Dépointez les deux joueurs avant de supprimer la paire.');
     return current.filter(player => player.pair_id !== pair.id);
   }
   const replaced = current.find(player => player.license === action.license);
   if (!replaced) throw new Error('Ce joueur n’est plus inscrit. Actualisez la liste.');
-  if (replaced.validated) throw new Error('Dépointez le joueur avant de le remplacer.');
   verifyNewPlayer(action.player);
   return current.map(player => player.license === action.license
     ? freshPlayer(action.player, player.index, player.pair_id!)

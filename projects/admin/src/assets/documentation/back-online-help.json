@@ -279,7 +279,7 @@
             "Pointage : l’opérateur peut pointer manuellement et, lorsqu’il gère la caisse, vendre rapidement une carte. En priorité carte, si le NFC est autorisé et le lecteur disponible, les joueurs peuvent aussi se pointer par badge.",
             "Par défaut, le poste de pointage n’a pas la caisse : les ventes rapides et les règlements en euros y sont désactivés. Utiliser l’icône caisse pour prendre ou rendre la caisse.",
             "Le caissier utilise « Vente en présentiel » et peut ouvrir un encart pour le tournoi du jour, même si le poste de pointage n’est pas encore ouvert.",
-            "La caisse et le TPE sont utilisés sur un seul poste à la fois. Si la caisse est active sur les deux postes pour le même tournoi, un bandeau rouge apparaît sur chacun ; choisissez un seul poste pour encaisser. Un bandeau orange signale une vérification impossible. Ces alertes ne bloquent pas les encaissements. Les pointages confirmés sont enregistrés et partagés entre les postes ; la vente présentielle ne prend pas le lecteur NFC."
+            "La caisse et le TPE sont utilisés sur un seul poste à la fois. Si la caisse est active sur les deux postes pour le même tournoi, un bandeau rouge apparaît sur chacun ; choisissez un seul poste pour encaisser. Une vérification impossible peut être signalée sur le poste de pointage, sans masquer la caisse en vente présentielle. Ces alertes ne bloquent pas les encaissements. Les pointages confirmés sont enregistrés et partagés entre les postes ; la vente présentielle ne prend pas le lecteur NFC."
           ]
         },
         {
@@ -313,14 +313,15 @@
           "type": "procedure",
           "title": "Ventes et encaissement du tournoi",
           "steps": [
-            "Dans « Vente en présentiel », cliquer sur l’icône pique pour ouvrir l’encart tournoi, sélectionner le tournoi du jour et confirmer son ouverture. « Autres tournois » permet d’étendre la recherche.",
+            "Dans « Vente en présentiel », ouvrir l’encart avec le bouton « Tournoi » en tête de colonne ou avec l’onglet Tournoi sur petit écran, sélectionner le tournoi du jour et confirmer son ouverture. « Autres tournois » permet d’étendre la recherche.",
             "En priorité carte, l’encart affiche les joueurs non pointés sans crédit suffisant et les extérieurs. En priorité euros, il affiche tous les joueurs non pointés ; pour un adhérent suffisamment crédité, le menu « ⋯ » permet exceptionnellement de pointer sur carte.",
             "En priorité euros, les encaissements et pointages sur carte proposés dans l’encart permettent de gérer le tournoi sans ouvrir le poste Pointage. Pour choisir « Offert » ou modifier la tarification, utiliser le poste Pointage.",
             "En priorité carte, après achat d’une carte de jeu auprès du caissier, le joueur présente à nouveau son badge sur le poste de pointage ; un opérateur peut aussi enregistrer son pointage manuellement. En priorité euros, utiliser si nécessaire l’option « Pointer sur carte » dans l’encart.",
             "Pour régler le tournoi en espèces, adhérent ou extérieur : sur la carte du joueur dans l’encart tournoi, cliquer sur le bouton affichant le montant à encaisser, puis confirmer la réception des espèces. Aucun crédit de carte n’est débité et aucun nouveau passage NFC n’est nécessaire.",
             "En cas de conflit ou d’échec, vérifier le pointage et les espèces reçues avant de recommencer.",
             "Les boutons « Paires » et « FFBclubnet » permettent de gérer les paires et d’exporter les fichiers CSV. L’icône d’impression à côté de la recette prévue télécharge la feuille de pointage en PDF ; elle est aussi disponible sur le poste Pointage.",
-            "La croix en haut à droite replie l’encart : elle ne clôture pas le tournoi et ne ferme pas la vente. Les pointages confirmés restent enregistrés. Pour rouvrir l’encart et choisir un tournoi, cliquer sur l’icône pique à gauche de la vente. Terminer d’abord toute opération en cours ; l’encart se replie aussi après une clôture réussie."
+            "Avant la clôture, un joueur pointé peut être remplacé ou sa paire supprimée. Le pointage du partenaire conservé reste inchangé. Si un joueur retiré avait payé en espèces, vérifier le montant reçu et le lui restituer après l’enregistrement.",
+            "La croix en haut à droite replie l’encart : elle ne clôture pas le tournoi et ne ferme pas la vente. Les pointages confirmés restent enregistrés. Pour rouvrir l’encart et choisir un tournoi, utiliser le bouton « Tournoi » en tête de colonne ou l’onglet Tournoi sur petit écran. Terminer d’abord toute opération en cours ; l’encart se replie aussi après une clôture réussie."
           ]
         },
         {
@@ -492,7 +493,7 @@
               "paragraphs": [
                 "La vente en présentiel est nominative : le vendeur sélectionne un adhérent, prépare un panier et enregistre le règlement. Les produits proposés dépendent du catalogue du club.",
                 "La vente alimente le suivi des achats et la comptabilité du club.",
-                "L’encart tournoi permet aussi d’encaisser les droits de table ; sa croix le replie sans clôturer le tournoi ni interrompre la vente. L’icône pique à gauche de la vente permet de le rouvrir. Consulter la rubrique « Tournois » pour le parcours détaillé."
+                "L’encart tournoi permet aussi d’encaisser les droits de table ; sa croix le replie sans clôturer le tournoi ni interrompre la vente. Le bouton « Tournoi » en tête de colonne ou l’onglet Tournoi sur petit écran permet de le rouvrir. Consulter la rubrique « Tournois » pour le parcours détaillé."
               ]
             },
             {

@@ -155,6 +155,7 @@ describe('ShopComponent buyer list', () => {
     expect(cartService.clearCart).not.toHaveBeenCalled();
     expect(fixture.nativeElement.querySelector('app-cart')).toBe(cartElement);
     const opener = fixture.nativeElement.querySelector('.shop-tournament-open') as HTMLButtonElement;
+    expect(fixture.nativeElement.querySelector('.shop-header-bar').nextElementSibling.classList.contains('shop-mobile-tabs')).toBeTrue();
     expect(opener.getAttribute('aria-label')).toBe("Ouvrir l'encart paiement tournoi");
     const tooltip = fixture.debugElement.query(By.css('.shop-tournament-open')).injector.get(NgbTooltip);
     expect(tooltip.placement).toBe('bottom');
@@ -164,11 +165,23 @@ describe('ShopComponent buyer list', () => {
     expect(document.body.querySelector('.tooltip-inner')?.textContent).toContain("Ouvrir l'encart paiement tournoi");
     opener.dispatchEvent(new Event('mouseleave'));
     fixture.detectChanges();
-    expect(opener.querySelector('.bi-suit-spade-fill')).not.toBeNull();
-    expect(opener.nextElementSibling?.classList.contains('shop-layout')).toBeTrue();
+    expect(opener.querySelector('.bi-plus-circle')).not.toBeNull();
+    expect(opener.closest('.shop-panel-tournament')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('.shop-header-bar .shop-tournament-open')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.shop-panel-cart .shop-column-heading').textContent.trim()).toBe('Panier');
     opener.click();
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('app-fees-collector')).not.toBeNull();
+    expect(component.mobileView).toBe('tournament');
+    const tournamentElement = fixture.nativeElement.querySelector('.shop-panel-tournament') as HTMLElement;
+    expect(tournamentElement.parentElement).toBe(fixture.nativeElement.querySelector('.shop-panels'));
+    expect(tournamentElement.previousElementSibling?.classList.contains('shop-panel-cart')).toBeTrue();
+    fixture.nativeElement.querySelector('.shop-mobile-view-toggle').click();
+    fixture.detectChanges();
+    expect(tournamentElement.classList.contains('mobile-hidden')).toBeTrue();
+    fixture.nativeElement.querySelector('.shop-tournament-tab').click();
+    fixture.detectChanges();
+    expect(tournamentElement.classList.contains('mobile-hidden')).toBeFalse();
     expect(fixture.nativeElement.querySelector('.shop-tournament-open')).toBeNull();
     expect(component.buyer).toBe(buyer);
     expect(cartService.clearCart).not.toHaveBeenCalled();
@@ -178,7 +191,8 @@ describe('ShopComponent buyer list', () => {
     panel.cashierPanelClosed.emit();
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('app-fees-collector')).toBeNull();
-    fixture.nativeElement.querySelector('.shop-tournament-open').click();
+    expect(component.mobileView).toBe('products');
+    fixture.nativeElement.querySelector('.shop-tournament-tab').click();
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('app-fees-collector')).not.toBeNull();
     expect(component.buyer).toBe(buyer);
@@ -190,6 +204,9 @@ describe('ShopComponent buyer list', () => {
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('.shop-tournament-open')).toBeNull();
     expect(fixture.nativeElement.querySelector('app-fees-collector')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.shop-panel-products').classList.contains('mobile-hidden')).toBeFalse();
+    expect(fixture.nativeElement.querySelector('.shop-panels').classList.contains('shop-column-layout')).toBeTrue();
+    expect(fixture.nativeElement.querySelector('app-cart').classList.contains('shop-cart-with-column-heading')).toBeTrue();
     component.tournamentPanelVisible = false;
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('.shop-tournament-open')).toBeNull();
@@ -198,6 +215,7 @@ describe('ShopComponent buyer list', () => {
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('.shop-tournament-open')).toBeNull();
     expect(fixture.nativeElement.querySelector('app-fees-collector')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.shop-panels').classList.contains('shop-column-layout')).toBeFalse();
     component.tournamentPanelVisible = true;
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('app-fees-collector')).toBeNull();
@@ -212,6 +230,19 @@ describe('ShopComponent buyer list', () => {
     expect(cartService.clearCart).not.toHaveBeenCalled();
     tournament.canLeave.and.returnValue(true);
     expect(component.canLeave()).toBeTrue();
+  });
+
+  it('keeps the products disabled during checkout without dimming the column heading', async () => {
+    const { dependencies } = createComponent();
+    shopDependencies = dependencies;
+    await TestBed.configureTestingModule({ imports: [ShopTemplateHarness] }).compileComponents();
+    const fixture = TestBed.createComponent(ShopTemplateHarness);
+    fixture.componentInstance.buyerBalanceReady = true;
+    fixture.componentInstance.isSaving = true;
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('.shop-products-content').classList.contains('pe-none')).toBeTrue();
+    expect(fixture.nativeElement.querySelector('.shop-panel-products').classList.contains('opacity-50')).toBeFalse();
   });
 
   it('opens only one catalogue and cleans it up on dismissal or destruction', () => {

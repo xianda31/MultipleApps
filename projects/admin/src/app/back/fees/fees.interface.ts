@@ -63,10 +63,16 @@ export type GameCheckInMode = 'card' | 'euro' | 'none';
 export type GameCheckInStoredMode = GameCheckInMode | 'unpointed';
 export type GameCheckInSource = 'manual' | 'nfc';
 
+export interface ExpectedPlayerCheckIn {
+    license: string;
+    mode: GameCheckInStoredMode;
+    updatedAt: string | null;
+}
+
 export type GamePlayersAction =
     | { type: 'add'; players: Gamer[] }
-    | { type: 'remove'; pairId: string }
-    | { type: 'replace'; license: string; player: Gamer }
+    | { type: 'remove'; pairId: string; expectedCheckIns?: ExpectedPlayerCheckIn[] }
+    | { type: 'replace'; license: string; player: Gamer; expectedCheckIns?: ExpectedPlayerCheckIn[] }
     | { type: 'check-in'; license: string; mode: GameCheckInStoredMode; source: GameCheckInSource; expectedVersion: string | null; lockToken?: string };
 
 export interface GameCheckIn {

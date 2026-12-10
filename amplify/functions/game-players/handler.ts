@@ -3,7 +3,7 @@ import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { DynamoDBDocumentClient, GetCommand, TransactWriteCommand } from '@aws-sdk/lib-dynamodb';
 import type { Schema } from '../../data/resource';
 import type { Gamer, GameCheckIn, GamePlayersAction } from '../../../projects/admin/src/app/back/fees/fees.interface';
-import { changePairPlayers, decodeGamePlayers, gamerPairs, rosterSignature, isStoredGamer } from '../../../projects/admin/src/app/back/fees/fees-collector/fees-pairs.util';
+import { changePairPlayers, decodeGamePlayers, expectedPlayerCheckIn, gamerPairs, rosterSignature, isStoredGamer } from '../../../projects/admin/src/app/back/fees/fees-collector/fees-pairs.util';
 import { lockCondition } from '../nfc-lock/handler';
 import { z } from 'zod';
 
@@ -19,6 +19,13 @@ function isPlayer(value: unknown): value is Gamer {
   return isStoredGamer(value);
 }
 
+function validExpectedCheckIns(value: unknown): boolean {
+  return value === undefined || (Array.isArray(value) && value.every(item =>
+    isRecord(item) && typeof item['license'] === 'string'
+    && ['card', 'euro', 'none', 'unpointed'].includes(String(item['mode']))
+    && (item['updatedAt'] === null || typeof item['updatedAt'] === 'string')));
+}
+
 function isGame(value: Record<string, unknown>): value is Schema['Game']['type'] {
   return ['gameId', 'season', 'fee_rate', 'createdAt', 'updatedAt'].every(key => typeof value[key] === 'string')
     && typeof value['member_trn_price'] === 'number' && typeof value['non_member_trn_price'] === 'number'
@@ -30,8 +37,9 @@ function isAction(value: unknown): value is GamePlayersAction {
   if (!isRecord(value)) return false;
   switch (value['type']) {
     case 'add': return Array.isArray(value['players']) && value['players'].every(isPlayer);
-    case 'remove': return typeof value['pairId'] === 'string';
-    case 'replace': return typeof value['license'] === 'string' && isPlayer(value['player']);
+    case 'remove': return typeof value['pairId'] === 'string' && validExpectedCheckIns(value['expectedCheckIns']);
+    case 'replace': return typeof value['license'] === 'string' && isPlayer(value['player'])
+      && validExpectedCheckIns(value['expectedCheckIns']);
     case 'check-in': return typeof value['license'] === 'string'
       && ['card', 'euro', 'none', 'unpointed'].includes(String(value['mode']))
       && ['manual', 'nfc'].includes(String(value['source']))
@@ -95,7 +103,7 @@ export async function mutatePlayers(
       checkIns.set(license, checkIn);
       if (checkIn) players = players.map(player => player.license === license
         ? { ...player, validated: checkIn.mode !== 'unpointed', enabled: checkIn.mode !== 'none',
-          in_euro: checkIn.mode === 'euro' } : player);
+          in_euro: checkIn.mode === 'euro', check_in_updated_at: checkIn.updatedAt } : player);
     }
     const now = new Date(Math.max(Date.now(),
       ...[...checkIns.values()].map(item => item?.updatedAt ? Date.parse(item.updatedAt) + 1 : 0))).toISOString();
@@ -116,10 +124,29 @@ export async function mutatePlayers(
         check_in_updated_by: user, check_in_updated_at: now,
       } : candidate);
     } else {
-      for (const license of affected) {
-        if (checkIns.get(license) && checkIns.get(license)!.mode !== 'unpointed') {
-          throw new Error('Un joueur concerné est déjà pointé. Dépointez-le avant de modifier la paire.');
+      const departing = action.type === 'remove'
+        ? gamerPairs(players).find(pair => pair.id === action.pairId)?.players ?? []
+        : action.type === 'replace' ? players.filter(player => player.license === action.license) : [];
+      if (action.type !== 'add') {
+        const expected = action.expectedCheckIns;
+        if (expected) {
+          if (expected.length !== departing.length || departing.some(player => {
+            const snapshot = expected.find(item => item.license === player.license);
+            const current = expectedPlayerCheckIn(player);
+            current.updatedAt = checkIns.get(player.license)?.updatedAt ?? null;
+            return !snapshot || snapshot.mode !== current.mode || snapshot.updatedAt !== current.updatedAt;
+          })) throw new Error('Le pointage a changé sur un autre poste. Vérifiez-le puis réessayez.');
+        } else if (departing.some(player => player.validated)) {
+          throw new Error('Le pointage a changé ou cette application doit être actualisée.');
         }
+      }
+      const incoming = action.type === 'add' ? action.players.map(player => player.license)
+        : action.type === 'replace' ? [action.player.license] : [];
+      if (incoming.some(license => {
+        const previous = checkIns.get(license);
+        return previous && previous.mode !== 'unpointed';
+      })) {
+        throw new Error('Un nouveau joueur possède déjà un pointage. Vérifiez la liste avant de continuer.');
       }
       players = changePairPlayers(players, action, randomUUID());
       players = players.map(player => {
@@ -153,6 +180,15 @@ export async function mutatePlayers(
       if (checkIn && license === checkIn.license) {
         items.push({ Put: {
           TableName: checkInTable, Item: { ...checkIn, createdAt: checkInCreationDates.get(license) ?? now, __typename: 'GameCheckIn' },
+          ConditionExpression: condition, ExpressionAttributeValues: values,
+        } });
+      } else if (action.type !== 'check-in' && action.type !== 'add'
+        && (action.type === 'replace' ? license === action.license : !players.some(player => player.license === license))
+        && previous && previous.mode !== 'unpointed') {
+        items.push({ Put: {
+          TableName: checkInTable,
+          Item: { gameId, license, mode: 'unpointed', source: 'manual', updatedBy: user, updatedAt: now,
+            createdAt: checkInCreationDates.get(license) ?? now, __typename: 'GameCheckIn' },
           ConditionExpression: condition, ExpressionAttributeValues: values,
         } });
       } else {

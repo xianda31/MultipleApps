@@ -15,7 +15,7 @@
             <span class="cart-title-count">{{ cart.items.length }}</span>
             }
         </span>
-        Panier
+        <span class="cart-title-label">Panier</span>
         <span class="visually-hidden">{{ cart.items.length }} {{ cart.items.length > 1 ? 'articles' : 'article' }}</span>
         <ng-content select="[cart-title-end]"></ng-content>
     </h3>

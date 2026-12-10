@@ -98,7 +98,7 @@ export class ShopComponent implements OnInit, OnDestroy, AfterViewInit {
   products_array: Map<string, Product[]> = new Map();
   productTypes: ProductType[] = [];
   selectedProductType = '';
-  mobileView: 'products' | 'cart' = 'products';
+  mobileView: 'products' | 'cart' | 'tournament' = 'products';
   catalogueOpen = false;
   private catalogueRef?: NgbOffcanvasRef;
   private productTypeDescriptions = new Map<string, string>();
@@ -133,12 +133,30 @@ export class ShopComponent implements OnInit, OnDestroy, AfterViewInit {
     return this.cartItemsSnapshot.length;
   }
 
+  get mobileTournamentSelected(): boolean {
+    return !this.onlineMode && !this.embedded && this.tournamentPanelVisible && this.mobileView === 'tournament';
+  }
+
+  get mobileProductsSelected(): boolean {
+    return this.mobileView === 'products' || (this.mobileView === 'tournament' && !this.mobileTournamentSelected);
+  }
+
   get hasPendingSale(): boolean {
     return this.isSaving || this.tpePaymentInProgress || this.showPairedModal || this.cartItemsSnapshot.length > 0;
   }
 
   canLeave(): boolean | Promise<boolean> {
     return this.tournamentCollector?.canLeave() ?? true;
+  }
+
+  openTournamentPanel(): void {
+    this.tournamentPanelVisible = true;
+    this.mobileView = 'tournament';
+  }
+
+  closeTournamentPanel(): void {
+    this.tournamentPanelVisible = false;
+    if (this.mobileView === 'tournament') this.mobileView = 'products';
   }
   private traceModeEnabled = false;
   membershipCheckoutBlocked = false;
