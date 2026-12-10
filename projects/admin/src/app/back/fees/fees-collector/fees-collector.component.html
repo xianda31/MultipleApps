@@ -552,7 +552,7 @@
                         || (quickSaleNeedsPayment()
                             && (!form.mode || (form.mode === paymentModes.CHEQUE && (!form.bank || !form.chequeNo.trim()))))
                         || (quickSaleNeedsPayment() && form.mode === paymentModes.CARD && !quickSaleTpeAvailable)
-                        || (form.cartePartagee && (!form.coTitulaire?.id || !form.coTitulaire.license_number
+                        || (form.cartePartagee && (!form.coTitulaire || !form.coTitulaire.id || !form.coTitulaire.license_number
                             || form.coTitulaire.id === form.titulaire.id))">
                     {{ quickSaleSaving ? 'Enregistrement…' : 'Valider la vente' }}
                 </button>
