@@ -166,42 +166,12 @@
           [class.opacity-50]="!buyerBalanceReady || buyerBalanceLoading || isSaving || tpePaymentInProgress || accountingCheckoutBlocked || (onlineMode && !onlinePaymentActive)">
           <div class="shop-product-grid">
             @for (product of selectedProducts; track product.id) {
-              <button type="button" class="shop-product-card"
+              <button type="button" class="shop-product-card" shopProductCard
+                [product]="product" [glyph]="getProductGlyph(product)"
+                [typeDescription]="productTypeDescription(selectedProductType, product.account)"
                 (click)="on_product_click(product)"
                 [attr.aria-label]="'Ajouter ' + product.name + ' au panier pour ' + product.price.toFixed(2) + ' euros'"
-                [title]="product.description && product.description !== product.name ? product.description : ''">
-
-                <div class="shop-product-header">
-                  <div class="shop-product-glyph">
-                    @if ((getProductGlyph(product))?.startsWith('bi-')) {
-                    <i [class]="'bi ' + getProductGlyph(product)"></i>
-                    } @else {
-                    {{getProductGlyph(product)}}
-                    }
-                  </div>
-                  <div class="shop-product-badges">
-                    @if (product.productCode) {
-                    <span class="shop-product-code">{{ productTypeDescription(selectedProductType, product.account) }}</span>
-                    }
-                    <span class="shop-product-formula">
-                      <i class="bi" [class.bi-people-fill]="product.paired" [class.bi-person-fill]="!product.paired"></i>
-                      {{ product.paired ? 'Couple' : 'Individuel' }}
-                    </span>
-                  </div>
-                </div>
-
-                <div class="shop-product-name">{{product.name}}</div>
-                <p class="shop-product-description">{{ product.description }}</p>
-
-                <div class="shop-product-price-row">
-                  <div class="shop-product-price">
-                    <span class="price">{{product.price.toFixed(2)}}€</span>
-                  </div>
-                  <span class="shop-product-add">
-                    <i class="bi bi-plus-lg"></i> Ajouter
-                  </span>
-                </div>
-              </button>
+                [title]="product.description && product.description !== product.name ? product.description : ''"></button>
             }
           </div>
         </div>

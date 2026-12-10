@@ -8,6 +8,7 @@ import { NgbTooltip, NgbTooltipModule } from '@ng-bootstrap/ng-bootstrap';
 import { Member } from '../../common/interfaces/member.interface';
 import { Product } from '../products/product.interface';
 import { ShopComponent } from './shop.component';
+import { ShopProductCardComponent } from './shop-product-card.component';
 import { SystemDataService } from '../../common/services/system-data.service';
 import { SystemConfiguration } from '../../common/interfaces/system-conf.interface';
 import { FeesCollectorComponent } from '../fees/fees-collector/fees-collector.component';
@@ -39,7 +40,7 @@ let shopDependencies: ConstructorParameters<typeof ShopComponent>;
 @Component({
   standalone: true,
   templateUrl: './shop.component.html',
-  imports: [CommonModule, FormsModule, ReactiveFormsModule, NgbTooltipModule, TournamentPanelStub, MemberInputStub, CartStub],
+  imports: [CommonModule, FormsModule, ReactiveFormsModule, NgbTooltipModule, TournamentPanelStub, MemberInputStub, CartStub, ShopProductCardComponent],
   schemas: [NO_ERRORS_SCHEMA],
 })
 class ShopTemplateHarness extends ShopComponent {
@@ -243,6 +244,32 @@ describe('ShopComponent buyer list', () => {
 
     expect(fixture.nativeElement.querySelector('.shop-products-content').classList.contains('pe-none')).toBeTrue();
     expect(fixture.nativeElement.querySelector('.shop-panel-products').classList.contains('opacity-50')).toBeFalse();
+  });
+
+  it('renders a product card and passes its click to the shop', async () => {
+    const { dependencies } = createComponent();
+    shopDependencies = dependencies;
+    await TestBed.configureTestingModule({ imports: [ShopTemplateHarness] }).compileComponents();
+    const fixture = TestBed.createComponent(ShopTemplateHarness);
+    const component = fixture.componentInstance;
+    const product = { id: 'item', name: 'Adhésion', description: 'Adhésion annuelle', price: 35,
+      productCode: 'ADH', paired: true } as Product;
+    component.onlineMode = true;
+    component.buyerBalanceReady = true;
+    component.productTypes = [{ code: 'ADH', products: [product], glyph: 'bi-star' }];
+    component.selectedProductType = 'ADH';
+    spyOn(component, 'getProductGlyph').and.returnValue('bi-star');
+    const onClick = spyOn(component, 'on_product_click');
+    fixture.detectChanges();
+
+    const card = fixture.nativeElement.querySelector('.shop-product-card') as HTMLButtonElement;
+    expect(card.getAttribute('aria-label')).toBe('Ajouter Adhésion au panier pour 35.00 euros');
+    expect(card.title).toBe('Adhésion annuelle');
+    expect(card.querySelector('.shop-product-glyph i')?.classList.contains('bi-star')).toBeTrue();
+    expect(card.querySelector('.shop-product-formula')?.textContent).toContain('Couple');
+    expect(card.querySelector('.price')?.textContent).toContain('35.00€');
+    card.click();
+    expect(onClick).toHaveBeenCalledOnceWith(product);
   });
 
   it('opens only one catalogue and cleans it up on dismissal or destruction', () => {

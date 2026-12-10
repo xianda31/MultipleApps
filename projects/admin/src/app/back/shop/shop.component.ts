@@ -28,6 +28,7 @@ import { BookService, FulfillmentError } from '../services/book.service';
 import { EventTicketGuardService, SETTLE_TICKETING_RESERVATION } from '../collecte/event-ticket-guard.service';
 import { Subscription } from 'rxjs';
 import { FeesCollectorComponent } from '../fees/fees-collector/fees-collector.component';
+import { ShopProductCardComponent } from './shop-product-card.component';
 
 interface ProductType {
   code: string;
@@ -69,7 +70,7 @@ interface ProductType {
 @Component({
   selector: 'app-shop',
   standalone: true,
-  imports: [ReactiveFormsModule, CommonModule, FormsModule, NgbTooltipModule, InputMemberComponent, CartComponent, SharedTpeStatusComponent, TpeReaderIndicatorComponent, FeesCollectorComponent],
+  imports: [ReactiveFormsModule, CommonModule, FormsModule, NgbTooltipModule, InputMemberComponent, CartComponent, SharedTpeStatusComponent, TpeReaderIndicatorComponent, FeesCollectorComponent, ShopProductCardComponent],
   templateUrl: './shop.component.html',
   styleUrl: './shop.component.scss'
 })

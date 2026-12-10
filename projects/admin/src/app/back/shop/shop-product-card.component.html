@@ -1,0 +1,30 @@
+<div class="shop-product-header">
+  <div class="shop-product-glyph">
+    @if (glyph.startsWith('bi-')) {
+      <i [class]="'bi ' + glyph"></i>
+    } @else {
+      {{ glyph }}
+    }
+  </div>
+  <div class="shop-product-badges">
+    @if (product.productCode) {
+      <span class="shop-product-code">{{ typeDescription }}</span>
+    }
+    <span class="shop-product-formula">
+      <i class="bi" [class.bi-people-fill]="product.paired" [class.bi-person-fill]="!product.paired"></i>
+      {{ product.paired ? 'Couple' : 'Individuel' }}
+    </span>
+  </div>
+</div>
+
+<div class="shop-product-name">{{ product.name }}</div>
+<p class="shop-product-description">{{ product.description }}</p>
+
+<div class="shop-product-price-row">
+  <div class="shop-product-price">
+    <span class="price">{{ product.price.toFixed(2) }}€</span>
+  </div>
+  <span class="shop-product-add">
+    <i class="bi bi-plus-lg"></i> Ajouter
+  </span>
+</div>
