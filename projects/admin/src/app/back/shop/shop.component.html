@@ -70,7 +70,7 @@
         class="shop-mobile-view-toggle shop-tournament-tab" [class.active]="mobileTournamentSelected"
         [attr.aria-pressed]="mobileTournamentSelected" aria-controls="shop-tournament-panel"
         (click)="openTournamentPanel()">
-        <i class="bi bi-suit-spade-fill me-1" aria-hidden="true"></i>Tournoi
+        <i class="bi bi-cash-coin me-1" aria-hidden="true"></i>Caisse tournoi
       </button>
     </nav>
 
@@ -206,7 +206,7 @@
         class="shop-panel-tournament" [class.mobile-hidden]="!mobileTournamentSelected"
         aria-label="Encaissement tournoi">
         <div class="shop-step-heading shop-column-heading">
-          <span *ngIf="tournamentPanelVisible"><i class="bi bi-suit-spade-fill me-1" aria-hidden="true"></i>Tournoi</span>
+          <span *ngIf="tournamentPanelVisible"><i class="bi bi-cash-coin me-1" aria-hidden="true"></i>Caisse tournoi</span>
           <button *ngIf="!tournamentPanelVisible" type="button"
             class="shop-tournament-open" aria-label="Ouvrir l'encart paiement tournoi"
             ngbTooltip="Ouvrir l'encart paiement tournoi" container="body" placement="bottom"

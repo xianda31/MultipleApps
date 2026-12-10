@@ -150,7 +150,7 @@
 
     </div>
 
-    <app-tournament-cashier-conflict *ngIf="selected_tournament && game?.tournament && selected_tournament.status !== GAME_STATUS.COMPLETED"
+    <app-tournament-cashier-conflict *ngIf="selected_tournament && game && game.tournament && selected_tournament.status !== GAME_STATUS.COMPLETED"
         [game]="game" [cashierView]="cashierView" [claimsCashier]="cashierView || !remoteCashier"></app-tournament-cashier-conflict>
 
     <ng-template #display_controls>
@@ -552,8 +552,8 @@
                         || (quickSaleNeedsPayment()
                             && (!form.mode || (form.mode === paymentModes.CHEQUE && (!form.bank || !form.chequeNo.trim()))))
                         || (quickSaleNeedsPayment() && form.mode === paymentModes.CARD && !quickSaleTpeAvailable)
-                        || (form.cartePartagee && (!form.coTitulaire?.id || !form.coTitulaire?.license_number
-                            || form.coTitulaire?.id === form.titulaire.id))">
+                        || (form.cartePartagee && (!form.coTitulaire?.id || !form.coTitulaire.license_number
+                            || form.coTitulaire.id === form.titulaire.id))">
                     {{ quickSaleSaving ? 'Enregistrement…' : 'Valider la vente' }}
                 </button>
             </div>
