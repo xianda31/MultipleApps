@@ -14,6 +14,17 @@ function flattenMenus(menus: NavbarMenu[]): NavbarMenu[] {
 }
 
 describe('back route access policy', () => {
+  it('no longer exposes Breaking News through route policies, menus or help', () => {
+    const retiredRoute = 'communication/breaking-news';
+    expect(getBackRouteAccess(retiredRoute)).toBeUndefined();
+    expect(flattenMenus(STATIC_MENUS).some(menu => menu.route === retiredRoute)).toBeFalse();
+    expect(flattenHelpTopics(HELP_TOPICS).some(topic => topic.id === 'communication-breaking-news')).toBeFalse();
+    for (const route of [BACK_ROUTE_PATHS.Assistance, BACK_ROUTE_PATHS.Mailing, BACK_ROUTE_PATHS.SondageList]) {
+      expect(getBackRouteAccess(route)).toBeDefined();
+      expect(flattenMenus(STATIC_MENUS).some(menu => menu.route === route)).toBeTrue();
+    }
+  });
+
   it('defines an access policy for every back-office route', () => {
     for (const [key, path] of Object.entries(BACK_ROUTE_PATHS)) {
       expect(getBackRouteAccess(path))

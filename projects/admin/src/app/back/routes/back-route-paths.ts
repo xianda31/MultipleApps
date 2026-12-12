@@ -50,7 +50,6 @@ export const BACK_ROUTE_PATHS = {
   ChangeLogEditor: 'devtools/change-log',
   Assistance: 'communication/assistance',
   Mailing: 'communication/mailing',
-  BreakingNews: 'communication/breaking-news',
   SondageList: 'communication/sondage',
   SondageEditor: 'communication/sondage/editor/:id',
   SondageResultats: 'communication/sondage/:id/resultats',

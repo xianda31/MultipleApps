@@ -16,7 +16,6 @@ import { GetConfirmationComponent } from '../../../common/modals/get-confirmatio
 import { ToastService } from '../../../common/services/toast.service';
 import { MembersService } from '../../../common/services/members.service';
 import { ProductService } from '../../../common/services/product.service';
-import { BreakingNewsService } from '../../breaking-news/breaking-news.service';
 import { Member } from '../../../common/interfaces/member.interface';
 import { SystemDataService } from '../../../common/services/system-data.service';
 import { canSelectGameCard, feeModeFromConfiguration, membershipPaymentWarningActive, membershipPaymentWarningLevel, requiredGameCredits, TournamentFeeMode } from './fees-check-in.util';
@@ -192,7 +191,6 @@ export class FeesCollectorComponent implements OnDestroy, AfterViewInit, AfterVi
     private membersService: MembersService,
     private productService: ProductService,
     private toastService: ToastService,
-    private breakingNewsService: BreakingNewsService,
     private systemDataService: SystemDataService,
     private quickSaleCart: CartService,
     private buyerContext: BuyerContextService,
@@ -209,7 +207,6 @@ export class FeesCollectorComponent implements OnDestroy, AfterViewInit, AfterVi
   ngOnInit() {
     this.operationalMode = this.cashierView ? 'cashier' : 'classic';
     this.stationRoleReady = true;
-    if (!this.cashierView) this.breakingNewsService.activate();
 
     this.tpeSubscriptions.add(this.systemDataService.get_configuration().subscribe(conf => {
       this.banks = conf.banks || [];
@@ -343,7 +340,6 @@ export class FeesCollectorComponent implements OnDestroy, AfterViewInit, AfterVi
     if (this.autoSettlementTimer) clearTimeout(this.autoSettlementTimer);
     this.clearManualConfirmation();
     if (this.selected_tournament) this.feesCollectorService.clear_tournament();
-    if (!this.cashierView) this.breakingNewsService.deactivate();
   }
 
   private async syncSettlementStatus(): Promise<void> {

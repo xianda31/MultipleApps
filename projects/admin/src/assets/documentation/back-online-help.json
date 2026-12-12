@@ -2260,7 +2260,7 @@
     {
       "id": "communication",
       "title": "Communication",
-      "summary": "Tickets, mailing, breaking news et sondages.",
+      "summary": "Tickets, mailing et sondages.",
       "routeKey": "Assistance",
       "nav": {
         "menuTitle": "Communication",
@@ -2272,7 +2272,7 @@
           "id": "introduction",
           "type": "text",
           "paragraphs": [
-            "Tickets, mailing, breaking news et sondages."
+            "Tickets, mailing et sondages."
           ]
         },
         {
@@ -2281,7 +2281,7 @@
           "title": "Fonctionnalités couvertes",
           "items": [
             "Traitement des demandes d’assistance front.",
-            "Diffusion d’informations via mailing et breaking news.",
+            "Diffusion d’informations via mailing.",
             "Création et suivi de sondages."
           ]
         },
@@ -2380,45 +2380,6 @@
               "type": "attention",
               "messages": [
                 "Ajouter un invité sans fiche membre comme destinataire externe. Les personnes en copie ne reçoivent pas de lien de sondage."
-              ]
-            }
-          ]
-        },
-        {
-          "id": "communication-breaking-news",
-          "title": "Breaking News",
-          "summary": "Publication d informations urgentes.",
-          "routeKey": "BreakingNews",
-          "nav": {
-            "menuTitle": "Communication",
-            "subMenuTitle": "Breaking News",
-            "icon": "bi-envelope-paper",
-            "groupLevel": "Editeur"
-          },
-          "blocks": [
-            {
-              "id": "introduction",
-              "type": "text",
-              "paragraphs": [
-                "Publication d informations urgentes."
-              ]
-            },
-            {
-              "id": "fonctionnalites",
-              "type": "list",
-              "title": "Fonctionnalités couvertes",
-              "items": [
-                "Creation et activation de messages urgents.",
-                "Pilotage de visibilite des annonces."
-              ]
-            },
-            {
-              "id": "parcours-conseille",
-              "type": "procedure",
-              "title": "Parcours conseillé",
-              "steps": [
-                "Renseigner le message et sa priorite.",
-                "Activer puis verifier l affichage."
               ]
             }
           ]

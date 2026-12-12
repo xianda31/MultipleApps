@@ -13,7 +13,6 @@ import { PdfService } from '../../../common/services/pdf.service';
 import { SystemDataService } from '../../../common/services/system-data.service';
 import { ToastService } from '../../../common/services/toast.service';
 import { ProductService } from '../../../common/services/product.service';
-import { BreakingNewsService } from '../../breaking-news/breaking-news.service';
 import { FEE_RATE, Game, Gamer, Game_status } from '../fees.interface';
 import { FeesCollectorComponent, computePlayerGridLayout } from './fees-collector.component';
 import { FeesCollectorService } from './fees-collector.service';
@@ -455,7 +454,6 @@ describe('FeesCollectorComponent player cards', () => {
         { provide: MemberNfcCardService, useValue: bridge },
         { provide: SystemDataService, useValue: { get_configuration: () => configuration$ } },
         { provide: ProductService, useValue: { listProducts: () => of([{ account: 'CAR', paired: false, price: 10 }]) } },
-        { provide: BreakingNewsService, useValue: { activate: () => {}, deactivate: () => {} } },
         { provide: PdfService, useValue: {} },
         { provide: NgbModal, useValue: modal },
         { provide: ToastService, useValue: jasmine.createSpyObj('ToastService', ['showSuccess', 'showWarning']) },

@@ -50,7 +50,6 @@ export const BACK_ROUTE_ACCESS = {
   ChangeLogEditor: { minimumGroup: Group_names.System, helpTopicId: undefined },
   Assistance: { minimumGroup: Group_names.Editor, helpTopicId: 'communication-assistance' },
   Mailing: { minimumGroup: Group_names.Editor, helpTopicId: 'communication-mailing' },
-  BreakingNews: { minimumGroup: Group_names.Editor, helpTopicId: 'communication-breaking-news' },
   SondageList: { minimumGroup: Group_names.Editor, helpTopicId: 'communication-sondage' },
   SondageEditor: { minimumGroup: Group_names.Editor, helpTopicId: 'communication-sondage' },
   SondageResultats: { minimumGroup: Group_names.Editor, helpTopicId: 'communication-sondage' },
