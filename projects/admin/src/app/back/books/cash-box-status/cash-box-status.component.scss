@@ -29,6 +29,26 @@
   background: #fff;
 }
 
+.cash-workflow--withdrawal {
+  border-left: 4px solid #0d6efd;
+}
+
+.cash-workflow--correction {
+  border-left: 4px solid #b58105;
+  background: #fffbf0;
+}
+
+.cash-correction-title {
+  cursor: pointer;
+  font-size: 1.05rem;
+  font-weight: 600;
+}
+
+.cash-correction-description {
+  margin: 0.75rem 0;
+  color: #544628;
+}
+
 .cash-workflow__header {
   display: flex;
   align-items: center;
@@ -53,7 +73,10 @@
   justify-content: space-between;
   gap: 1rem;
   max-width: 32rem;
-  margin-bottom: 0.9rem;
+  margin-top: 1rem;
+  padding: 0.75rem 1rem;
+  border-radius: 0.5rem;
+  background: #eef4fa;
 }
 
 .cash-summary strong,
@@ -89,6 +112,11 @@
   margin-top: 0.3rem;
   color: #b02a37;
   font-size: 0.8rem;
+}
+
+.cash-feedback {
+  margin: 0.5rem 0 0;
+  font-size: 0.9rem;
 }
 
 .cash-reconciliation {

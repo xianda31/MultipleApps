@@ -1188,7 +1188,7 @@
               "id": "introduction",
               "type": "text",
               "paragraphs": [
-                "Dans la page Espèces et chèques, l’onglet Espèces présente le montant théorique des espèces, permet de déclarer le montant constaté et d’enregistrer les retraits destinés à la banque. Les chèques sont gérés dans l’onglet Chèques."
+                "Dans la page Espèces et chèques, l’onglet Espèces présente le solde théorique, permet d’enregistrer les retraits destinés à la banque et de corriger un écart après comptage. Les chèques sont gérés dans l’onglet Chèques."
               ]
             },
             {
@@ -1197,7 +1197,7 @@
               "title": "Contrôler la caisse",
               "steps": [
                 "Compter les espèces présentes et les comparer au montant théorique affiché.",
-                "En cas d’écart de caisse, rechercher son origine avant d’utiliser l’action d’alignement."
+                "En cas d’écart, rechercher son origine, puis ouvrir « Corriger un écart de caisse ». Saisir le total compté après tout retrait, vérifier l’écart affiché et confirmer la correction comptable. Ce n’est pas un retrait pour dépôt bancaire."
               ]
             },
             {
@@ -1205,7 +1205,7 @@
               "type": "procedure",
               "title": "Préparer les dépôts en banque",
               "steps": [
-                "Saisir le montant d’espèces à retirer de la caisse pour le dépôt.",
+                "Dans « Retirer pour dépôt bancaire », saisir le montant retiré de la caisse, vérifier le solde théorique restant et enregistrer le retrait.",
                 "Ouvrir le rapprochement bancaire lorsque les dépôts apparaissent comme restant à rapprocher."
               ]
             },

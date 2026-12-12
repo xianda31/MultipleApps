@@ -11,6 +11,8 @@ import { FinancialReportService } from '../../services/financial_report.service'
 import { ToastService } from '../../../common/services/toast.service';
 import { BACK_ROUTE_PATHS } from '../../routes/back-route-paths';
 import { Balance_sheet } from '../../../common/interfaces/balance.interface';
+import { ModalDismissReasons, NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { GetConfirmationComponent } from '../../../common/modals/get-confirmation.component';
 
 @Component({
   selector: 'app-cash-box-status',
@@ -31,6 +33,7 @@ export class CashBoxStatusComponent {
   prev_balance_sheet!: Balance_sheet
 
   cashForm!: FormGroup;
+  cashActionPending = false;
 
   constructor(
     private bookService: BookService,
@@ -38,6 +41,7 @@ export class CashBoxStatusComponent {
     private financialService: FinancialReportService,
     private toastService: ToastService,
     private fb: FormBuilder,
+    private modalService: NgbModal,
   ) { }
 
 
@@ -70,7 +74,24 @@ export class CashBoxStatusComponent {
         this.cash_for_deposit_amount = this.cash_for_deposit.reduce((acc, book_entry) => {
           return acc + (book_entry.amounts['cashbox_out'] ?? 0);
         }, 0);
+        this.cash_out_amount.updateValueAndValidity({ emitEvent: false });
       });
+  }
+
+  get availableCash(): number {
+    return this.current_cash_amount - this.cash_for_deposit_amount;
+  }
+
+  get remainingCash(): number | null {
+    const amount = this.cash_out_amount.value;
+    if (this.cash_out_amount.invalid || typeof amount !== 'number' || amount <= 0) return null;
+    return Math.round((this.availableCash - amount) * 100) / 100;
+  }
+
+  get cashDifference(): number | null {
+    const amount = this.cash_real_amount.value;
+    if (this.cash_real_amount.invalid || typeof amount !== 'number' || !Number.isFinite(amount)) return null;
+    return Math.round((amount - this.availableCash) * 100) / 100;
   }
 
   get cash_out_amount(): FormControl {
@@ -84,7 +105,7 @@ export class CashBoxStatusComponent {
   // gestion des espèces en caisse
   //   choix du montant à retirer et création d'un mouvement de dépot
 
-  create_cash_out_entry(amount: number) {
+  create_cash_out_entry(amount: number): Promise<BookEntry> {
     if (amount <= 0 || isNaN(amount)) {
       throw new Error('create_cash_out_entry: amount must be greater than 0');
     }
@@ -101,42 +122,72 @@ export class CashBoxStatusComponent {
       deposit_ref: 'retrait caisse du ' + new Date().toISOString().split('T')[0],
       id: ''
     }
-    this.bookService.create_book_entry(cash_out).then(() => {
-      this.toastService.showSuccess('Retrait de caisse consigné', `Montant : ${amount.toFixed(2)} €`);
-    });
+    return this.bookService.create_book_entry(cash_out);
   }
 
-  // calls HTML
+  async cash_align(): Promise<void> {
+    const correction = this.cashDifference;
+    if (this.cashActionPending || correction === null || correction === 0) return;
 
-  cash_align() {
-    if (this.cashForm.get('cash_real_amount')?.value !== null) {
-      let correction = this.cashForm.get('cash_real_amount')?.value - (this.current_cash_amount - this.cash_for_deposit_amount);
-      correction = Math.round(correction * 100) / 100;
-      if (correction !== 0) {
-        this.bookService.cashbox_alignment(correction).then(() => {
-          this.toastService.showSuccess('Alignement caisse consigné', `Montant : ${correction.toFixed(2)} €`);
-        })
-          .catch((err) => {
-            this.toastService.showError('Erreur lors de l\'alignement de la caisse', `Erreur : ${err.message}`);
-          })
-          .finally(() => {
-            this.cashForm.get('cash_real_amount')?.reset();
-          });
+    const amount = this.cash_real_amount.value;
+    if (typeof amount !== 'number') return;
+    const balance = this.availableCash;
+    this.cashActionPending = true;
+    try {
+      const modal = this.modalService.open(GetConfirmationComponent, { centered: true });
+      const format = (value: number) => value.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      modal.componentInstance.title = 'Confirmer la correction de caisse';
+      modal.componentInstance.subtitle = `Montant théorique : ${format(balance)} € · Total compté : ${format(amount)} €.`;
+      modal.componentInstance.message = `Un écart de ${format(correction)} € sera enregistré en comptabilité. Ce n'est pas un retrait pour dépôt bancaire.`;
+      modal.componentInstance.confirmLabel = 'Enregistrer la correction';
+      modal.componentInstance.cancelLabel = 'Annuler';
+      modal.componentInstance.cancelButtonClass = 'btn-secondary';
+      modal.componentInstance.confirmFirst = false;
+      const confirmed = await modal.result.then(
+        (result: unknown) => result === true,
+        (reason: unknown) => {
+          if (reason === ModalDismissReasons.ESC || reason === ModalDismissReasons.BACKDROP_CLICK) return false;
+          throw reason;
+        },
+      );
+      if (!confirmed) return;
+      if (this.availableCash !== balance || this.cash_real_amount.value !== amount || this.cashDifference !== correction) {
+        this.toastService.showWarning('Correction de caisse', 'Le montant a changé. Vérifiez le nouvel écart avant de confirmer.');
+        return;
       }
+      await this.bookService.cashbox_alignment(correction);
+      this.toastService.showSuccess('Correction de caisse consignée', `Montant : ${correction.toFixed(2)} €`);
+      this.cash_real_amount.reset();
+    } catch (error) {
+      console.error('[CashBoxStatus] Cash correction failed', error);
+      this.toastService.showError('Erreur lors de la correction de caisse', error instanceof Error ? error.message : String(error));
+    } finally {
+      this.cashActionPending = false;
     }
   }
 
-  cash_out() {
-    if (this.cash_out_amount.value !== 0) {
-      this.create_cash_out_entry(this.cash_out_amount.value);
-      this.cashForm.get('cash_out_amount')?.reset();
+  async cash_out(): Promise<void> {
+    this.cash_out_amount.updateValueAndValidity({ emitEvent: false });
+    const amount = this.cash_out_amount.value;
+    if (this.cashActionPending || this.cash_out_amount.invalid || typeof amount !== 'number' || amount <= 0) return;
+    this.cashActionPending = true;
+    try {
+      await this.create_cash_out_entry(amount);
+      this.toastService.showSuccess('Retrait de caisse consigné', `Montant : ${amount.toFixed(2)} €`);
+      this.cash_out_amount.reset();
+    } catch (error) {
+      console.error('[CashBoxStatus] Cash withdrawal failed', error);
+      this.toastService.showError('Erreur lors du retrait de caisse', error instanceof Error ? error.message : String(error));
+    } finally {
+      this.cashActionPending = false;
     }
   }
 
   cash_out_validator = (control: AbstractControl): { [key: string]: boolean } | null => {
-    if (!control.value) { return null };
+    if (control.value === null || control.value === '') { return null; }
     const cash_out_amount = control.value;
-    if (cash_out_amount > this.current_cash_amount || cash_out_amount < 0) {
+    if (typeof cash_out_amount !== 'number' || !Number.isFinite(cash_out_amount)
+      || cash_out_amount > this.availableCash || cash_out_amount < 0) {
       return { out_of_bounds: true };
     }
     return null;

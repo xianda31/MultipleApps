@@ -6,49 +6,69 @@
     </div>
   </header>
 
-  <section class="cash-workflow" aria-labelledby="current-cash-title">
+  <div class="cash-summary" aria-label="Solde théorique des espèces">
+    <span>Solde théorique en caisse</span>
+    <strong>{{availableCash | number:truncature:'fr'}} €</strong>
+  </div>
+
+  <section class="cash-workflow cash-workflow--withdrawal" aria-labelledby="bank-deposit-title">
     <header class="cash-workflow__header">
       <div>
-        <h2 id="current-cash-title">Actuellement en caisse</h2>
-        <p>Comparez le montant théorique aux espèces effectivement constatées.</p>
+        <h2 id="bank-deposit-title"><i class="bi bi-bank" aria-hidden="true"></i> Retirer pour dépôt bancaire</h2>
+        <p>Enregistrez uniquement les espèces retirées pour être déposées en banque.</p>
       </div>
     </header>
-    <div class="cash-summary">
-      <span>Montant théorique</span>
-      <strong>{{((current_cash_amount - cash_for_deposit_amount) | number:truncature:'fr')}} €</strong>
-    </div>
     <div class="cash-control">
-      <label for="cash-real-amount">Montant effectivement constaté</label>
+      <label for="cash-out-amount">Montant retiré de la caisse</label>
       <div class="cash-control__action">
-        <input id="cash-real-amount" type="number" inputmode="decimal" class="form-control text-end"
-          formControlName="cash_real_amount">
-        <button type="button" class="btn btn-primary" (click)="cash_align()"
-          [disabled]="cash_real_amount.invalid">Valider le montant constaté</button>
+        <input id="cash-out-amount" type="number" inputmode="decimal"
+          min="0" step="0.01" [max]="availableCash"
+          [placeholder]="(availableCash | number:truncature:'fr') + ' € max'"
+          class="form-control text-end" formControlName="cash_out_amount" [readOnly]="cashActionPending"
+          aria-describedby="cash-out-help">
+        <button type="button" class="btn btn-primary" (click)="cash_out()"
+          [disabled]="cashActionPending || cash_out_amount.invalid || cash_out_amount.value === null || cash_out_amount.value <= 0">
+          Enregistrer le retrait
+        </button>
       </div>
+      <p id="cash-out-help" class="cash-feedback">
+        <ng-container *ngIf="remainingCash !== null; else availableCashHelp">
+          Solde théorique après retrait : <strong>{{remainingCash | number:truncature:'fr'}} €</strong>
+        </ng-container>
+        <ng-template #availableCashHelp>Disponible pour un retrait : {{availableCash | number:truncature:'fr'}} €.</ng-template>
+      </p>
+      <p *ngIf="cash_out_amount.errors" class="cash-error" role="alert">
+        Saisissez un montant entre 0 et {{availableCash | number:truncature:'fr'}} €.
+      </p>
     </div>
   </section>
 
-  <section class="cash-workflow" aria-labelledby="bank-deposit-title">
-    <header class="cash-workflow__header">
-      <div>
-        <h2 id="bank-deposit-title">Prélèvements pour dépôt en banque</h2>
-        <p>Enregistrez le montant des espèces retirées de la caisse pour dépôt.</p>
-      </div>
-    </header>
+  <details class="cash-workflow cash-workflow--correction">
+    <summary class="cash-correction-title">
+      <i class="bi bi-calculator" aria-hidden="true"></i> Corriger un écart de caisse
+    </summary>
+    <p class="cash-correction-description">
+      Après comptage, utilisez cette correction uniquement si le total présent diffère du solde théorique.
+      Elle enregistre un manque ou un excédent en comptabilité ; ce n'est pas un retrait pour dépôt.
+    </p>
     <div class="cash-control">
-      <label for="cash-out-amount">Retrait de caisse</label>
+      <label for="cash-real-amount">Total compté dans la caisse, après tout retrait</label>
       <div class="cash-control__action">
-        <input id="cash-out-amount" type="number" inputmode="decimal"
-          [placeholder]="((current_cash_amount - cash_for_deposit_amount) | number:truncature:'fr') + ' € max'"
-          class="form-control text-end" formControlName="cash_out_amount">
-        <button type="button" class="btn btn-primary" (click)="cash_out()"
-          [disabled]="cash_out_amount.invalid || cash_out_amount.value === null || cash_out_amount.value <= 0">
-          Valider le retrait
+        <input id="cash-real-amount" type="number" inputmode="decimal" min="0" step="0.01"
+          class="form-control text-end" formControlName="cash_real_amount" [readOnly]="cashActionPending">
+        <button type="button" class="btn btn-outline-secondary" (click)="cash_align()"
+          [disabled]="cashActionPending || cashDifference === null || cashDifference === 0">
+          Enregistrer la correction
         </button>
       </div>
-      <div *ngIf="cash_out_amount.errors" class="cash-error">Valeur incorrecte</div>
+      <p *ngIf="cashDifference !== null" class="cash-feedback" aria-live="polite">
+        <ng-container *ngIf="cashDifference === 0; else cashDifferenceValue">Aucun écart à corriger.</ng-container>
+        <ng-template #cashDifferenceValue>
+          Écart (total compté − solde théorique) : <strong>{{cashDifference | number:truncature:'fr'}} €</strong>
+        </ng-template>
+      </p>
     </div>
-  </section>
+  </details>
 
   <section *ngIf="cash_for_deposit.length > 0" class="cash-workflow" aria-labelledby="reconciliation-title">
     <header class="cash-workflow__header">
