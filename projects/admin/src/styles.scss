@@ -1,3 +1,5 @@
+@use "../public/scss/custom.scss";
+
 // PDF Viewer modal — largeur proportionnelle à 2 pages A4 (ratio 1.414)
 .pdf-modal {
   .modal-dialog {
@@ -143,9 +145,6 @@ table.fit-cols td {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-
-/* You can add global styles to this file, et aussi importer d'autres fichiers de styles */
-@import "../public/scss/custom.scss";
 
 .news-image-popover {
   --bs-popover-max-width: min(640px, 90vw);
