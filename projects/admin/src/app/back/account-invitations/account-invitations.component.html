@@ -1,0 +1,47 @@
+<main class="container-fluid container-md p-4">
+  <h1>Aide à la création de compte</h1>
+  <p>Envoyez un lien personnel à un adhérent actif pour qu’il choisisse son mot de passe. Le lien expire après 7 jours.</p>
+  <p>Vous pouvez également supprimer un compte ayant exclusivement le droit Membre. La fiche adhérent et ses données sont conservées.</p>
+  @if (error) { <div class="alert alert-danger" role="alert">{{ error }}</div> }
+  @if (notice) { <div class="alert alert-success" role="status">{{ notice }}</div> }
+  <div class="d-flex gap-2 mb-3">
+    <label class="visually-hidden" for="account-search">Rechercher un adhérent</label>
+    <input id="account-search" class="form-control" style="max-width: 28rem" [(ngModel)]="filter"
+      placeholder="Rechercher un nom ou une adresse e-mail">
+    <button class="btn btn-outline-secondary" type="button" (click)="reload()" [disabled]="loading || !!busyId">Actualiser</button>
+  </div>
+  @if (loading) {
+    <p role="status">Chargement des adhérents et des comptes…</p>
+  } @else {
+    <div class="table-responsive">
+      <table class="table table-striped align-middle">
+        <thead><tr><th>Adhérent</th><th>Adresse e-mail</th><th>Compte ou invitation</th><th>Action</th></tr></thead>
+        <tbody>
+          @for (row of filteredRows; track row.member.id) {
+            <tr>
+              <td>{{ row.member.lastname }} {{ row.member.firstname }}</td>
+              <td>{{ row.member.email || 'Adresse absente' }}</td>
+              <td>
+                {{ statusLabel(row) }}
+                @if (row.invitation?.status === 'pending' && row.invitation?.expiresAt) {
+                  <small class="d-block text-secondary">Expire le {{ row.invitation!.expiresAt! * 1000 | date:'dd/MM/yyyy à HH:mm' }}</small>
+                }
+              </td>
+              <td>
+                @if (!row.account) {
+                  <button type="button" class="btn btn-primary btn-sm" [disabled]="!!busyId || !canInvite(row)" (click)="send(row)">
+                    {{ row.invitation?.status === 'pending' ? 'Renvoyer le lien' : 'Envoyer une invitation' }}
+                  </button>
+                } @else if (row.memberAccount) {
+                  <button type="button" class="btn btn-outline-danger btn-sm" [disabled]="!!busyId" (click)="delete(row)">Supprimer le compte</button>
+                }
+              </td>
+            </tr>
+          } @empty {
+            <tr><td colspan="4">Aucun adhérent correspondant.</td></tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+</main>

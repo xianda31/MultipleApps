@@ -1,0 +1,58 @@
+<main class="container py-4" style="max-width: 46rem">
+  <h1 class="mb-4">Bridge Club Saint-Orens</h1>
+  @if (state === 'loading') {
+    <p role="status">Vérification de votre invitation…</p>
+  } @else if (state === 'error') {
+    <div class="alert alert-warning" role="alert">{{ message }}</div>
+    <a routerLink="/front" class="btn btn-outline-primary">Aller au site</a>
+  } @else if (state === 'form') {
+    <h2>Bienvenue {{ name }}</h2>
+    <p>Choisissez votre mot de passe pour créer votre compte.</p>
+    <p>Votre adresse e-mail : <strong>{{ email }}</strong></p>
+    <p>La création de votre compte active les mails du club. Vous pourrez modifier ce choix dans vos informations personnelles.</p>
+    @if (otherSession) {
+      <div class="alert alert-warning">
+        Un compte est déjà connecté sur cet appareil. Déconnectez-le avant de créer votre compte.
+        Cette déconnexion concerne également ses autres appareils.
+        <button type="button" class="btn btn-outline-dark ms-2" (click)="disconnect()">Déconnecter ce compte</button>
+      </div>
+    }
+    <form (ngSubmit)="submit()" #form="ngForm">
+      <div class="mb-3">
+        <label for="invitation-password" class="form-label">Choisissez votre mot de passe</label>
+        <input id="invitation-password" name="password" class="form-control form-control-lg"
+          [type]="showPassword ? 'text' : 'password'" [(ngModel)]="password" required
+          minlength="8" maxlength="256" autocomplete="new-password" aria-describedby="password-help">
+        <div id="password-help" class="form-text">Au moins 8 caractères, avec une majuscule, une minuscule, un chiffre et un caractère spécial (par exemple !).</div>
+      </div>
+      <div class="mb-3">
+        <label for="invitation-confirmation" class="form-label">Ressaisissez votre mot de passe</label>
+        <input id="invitation-confirmation" name="confirmation" class="form-control form-control-lg"
+          [type]="showPassword ? 'text' : 'password'" [(ngModel)]="confirmation" required autocomplete="new-password">
+      </div>
+      <div class="form-check mb-3">
+        <input id="show-password" name="showPassword" type="checkbox" class="form-check-input" [(ngModel)]="showPassword">
+        <label for="show-password" class="form-check-label">Afficher les mots de passe</label>
+      </div>
+      <div class="form-check mb-3">
+        <input id="remember-session" name="remember" type="checkbox" class="form-check-input" [(ngModel)]="remember">
+        <label for="remember-session" class="form-check-label">Rester connecté sur cet appareil</label>
+      </div>
+      @if (message) { <div class="alert alert-danger" role="alert">{{ message }}</div> }
+      <button type="submit" class="btn btn-primary btn-lg" [disabled]="saving || form.invalid || otherSession">
+        {{ saving ? 'Création en cours…' : 'Créer mon compte' }}
+      </button>
+    </form>
+  } @else {
+    <h2>Votre compte est créé</h2>
+    @if (connected) {
+      <p>Vous êtes connecté. Vous pouvez maintenant accéder au site.</p>
+    } @else {
+      <div class="alert alert-warning" role="alert">{{ message }}</div>
+    }
+    <app-install-app variant="card"></app-install-app>
+    <a [routerLink]="connected ? '/front' : '/front/authentication'" class="btn btn-primary btn-lg mt-4">
+      {{ connected ? 'Aller au site' : 'Me connecter' }}
+    </a>
+  }
+</main>

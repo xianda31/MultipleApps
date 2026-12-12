@@ -31,6 +31,7 @@ export const BACK_ROUTE_ACCESS = {
   SysConf: { minimumGroup: Group_names.System, helpTopicId: 'outils-configuration' },
   ImportExcel: { minimumGroup: Group_names.System, helpTopicId: 'devtools-import-excel' },
   GroupsList: { minimumGroup: Group_names.System, helpTopicId: 'outils-droits-acces' },
+  AccountInvitations: { minimumGroup: Group_names.Admin, helpTopicId: 'outils-aide-creation-compte' },
   CloneDB: { minimumGroup: Group_names.System, helpTopicId: 'devtools-clone-db' },
   CloneS3: { minimumGroup: Group_names.System, helpTopicId: 'devtools-clone-s3' },
   BookBackup: { minimumGroup: Group_names.System, helpTopicId: 'outils-backup' },

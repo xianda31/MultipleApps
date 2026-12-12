@@ -35,6 +35,9 @@ import { gamePlayers } from "./functions/game-players/resource";
 import { gameCardAdvance } from "./functions/game-card-advance/resource";
 import { ticketingClose } from "./functions/ticketing-close/resource";
 import { memberUsage } from "./functions/member-usage/resource";
+import { accountInvitationAdmin, accountInvitationPublic, accountMailingPreference } from "./functions/account-invitation/resource";
+import { accountInvitationBaseUrl } from "./functions/account-invitation/deployment-config";
+import { postConfirmation } from "./auth/post-confirmation/resource";
 import { auth } from "./auth/resource";
 import { data } from "./data/resource";
 import { configureGamePlayersSubscription } from "./data/game-players-subscription";
@@ -62,6 +65,10 @@ const backend = defineBackend({
   gameCardAdvance,
   ticketingClose,
   memberUsage,
+  accountInvitationAdmin,
+  accountInvitationPublic,
+  accountMailingPreference,
+  postConfirmation,
 });
 
 configureGamePlayersSubscription(backend.data, ['onNfcCollectorPublished', 'onNfcVerdictPublished']);
@@ -292,6 +299,12 @@ const surveyRespondIntegration = new HttpLambdaIntegration(
   backend.surveyRespond.resources.lambda
 );
 
+const accountInvitationAdminIntegration = new HttpLambdaIntegration(
+  "AccountInvitationAdminIntegration", backend.accountInvitationAdmin.resources.lambda,
+);
+const accountInvitationPublicIntegration = new HttpLambdaIntegration(
+  "AccountInvitationPublicIntegration", backend.accountInvitationPublic.resources.lambda,
+);
 
 // create a User Pool authorizer
 const userPoolAuthorizer = new HttpUserPoolAuthorizer(
@@ -345,6 +358,19 @@ httpApi.addRoutes({
   methods: [HttpMethod.GET, HttpMethod.POST, HttpMethod.PATCH],
   integration: surveyRespondIntegration,
 });
+
+for (const action of ["send", "status", "delete"]) {
+  httpApi.addRoutes({
+    path: `/api/account-invitation/${action}`, methods: [HttpMethod.POST],
+    integration: accountInvitationAdminIntegration, authorizer: userPoolAuthorizer,
+  });
+}
+for (const action of ["inspect", "complete"]) {
+  httpApi.addRoutes({
+    path: `/api/account-invitation/${action}`, methods: [HttpMethod.POST],
+    integration: accountInvitationPublicIntegration,
+  });
+}
 
 // 🔒 Stripe Checkout - Autorisation optionnelle (visiteur peut acheter sans compte)
 httpApi.addRoutes({
@@ -621,6 +647,54 @@ for (const model of ['NfcReaderSession', 'NfcScan'] as const) {
 const memberTable = backend.data.resources.tables['Member'];
 memberTable.grantReadWriteData(backend.emailUnsubscribe.resources.lambda);
 memberTable.grantReadData(backend.sesMailing.resources.lambda);
+
+const accountInvitationTable = new Table(Stack.of(backend.accountInvitationAdmin.resources.lambda), 'AccountInvitation', {
+  partitionKey: { name: 'pk', type: AttributeType.STRING },
+  billingMode: BillingMode.PAY_PER_REQUEST,
+  timeToLiveAttribute: 'ttl',
+  removalPolicy: RemovalPolicy.RETAIN,
+});
+for (const fn of [backend.accountInvitationAdmin, backend.accountInvitationPublic]) {
+  accountInvitationTable.grantReadWriteData(fn.resources.lambda);
+  memberTable.grantReadData(fn.resources.lambda);
+  fn.addEnvironment('INVITATION_TABLE', accountInvitationTable.tableName);
+  fn.addEnvironment('MEMBER_TABLE', memberTable.tableName);
+  fn.addEnvironment('USER_POOL_ID', backend.auth.resources.userPool.userPoolId);
+}
+memberTable.grantWriteData(backend.accountInvitationPublic.resources.lambda);
+memberTable.grantReadWriteData(backend.accountMailingPreference.resources.lambda);
+backend.accountMailingPreference.addEnvironment('MEMBER_TABLE', memberTable.tableName);
+const mailingFunctionName = `account-mailing-${backend.auth.resources.userPool.userPoolId}`;
+const mailingFunction = backend.accountMailingPreference.resources.lambda.node.defaultChild as CfnFunction;
+mailingFunction.functionName = mailingFunctionName;
+backend.postConfirmation.resources.lambda.addToRolePolicy(new PolicyStatement({
+  actions: ['lambda:InvokeFunction'],
+  resources: [Stack.of(backend.postConfirmation.resources.lambda).formatArn({
+    service: 'lambda', resource: 'function', resourceName: 'account-mailing-*',
+    arnFormat: ArnFormat.COLON_RESOURCE_NAME,
+  })],
+}));
+backend.accountInvitationAdmin.addEnvironment(
+  'PUBLIC_BASE_URL',
+  accountInvitationBaseUrl(
+    backend.stack.node.tryGetContext('amplify-backend-type'),
+    process.env.ACCOUNT_INVITATION_PUBLIC_BASE_URL,
+  ),
+);
+backend.accountInvitationAdmin.resources.lambda.addToRolePolicy(new PolicyStatement({
+  actions: ['cognito-idp:ListUsers', 'cognito-idp:AdminListGroupsForUser', 'cognito-idp:AdminDeleteUser'],
+  resources: [backend.auth.resources.userPool.userPoolArn],
+}));
+backend.accountInvitationPublic.resources.lambda.addToRolePolicy(new PolicyStatement({
+  actions: ['cognito-idp:ListUsers', 'cognito-idp:AdminCreateUser', 'cognito-idp:AdminSetUserPassword', 'cognito-idp:AdminAddUserToGroup'],
+  resources: [backend.auth.resources.userPool.userPoolArn],
+}));
+backend.accountInvitationPublic.resources.lambda.addToRolePolicy(new PolicyStatement({
+  actions: ['dynamodb:ConditionCheckItem'], resources: [memberTable.tableArn],
+}));
+backend.accountInvitationAdmin.resources.lambda.addToRolePolicy(new PolicyStatement({
+  actions: ['ses:SendEmail'], resources: ['*'],
+}));
 
 // Grant sesMailing access to SurveyToken table (mode survey)
 const surveyTokenTable = backend.data.resources.tables['SurveyToken'];

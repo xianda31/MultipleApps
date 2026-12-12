@@ -26,6 +26,7 @@ export const BACK_ROUTE_PATHS = {
   SysConf: 'outils/sysconf',
   ImportExcel: 'outils/excel_import',
   GroupsList: 'outils/groups',
+  AccountInvitations: 'outils/aide-creation-compte',
   CloneDB: 'outils/cloneDB',
   CloneS3: 'outils/cloneS3',
   BookBackup: 'outils/book-backup',

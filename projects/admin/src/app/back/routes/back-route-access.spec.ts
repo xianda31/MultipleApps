@@ -98,7 +98,7 @@ describe('back route access policy', () => {
     const adminLevel = Group_priorities[Group_names.Admin];
     expect(tools.minLevel).toBe(adminLevel);
     expect(tools.subMenus!.filter(menu => menu.minLevel! <= adminLevel).map(menu => menu.route))
-      .toEqual([BACK_ROUTE_PATHS.StripeRefunds]);
+      .toEqual([BACK_ROUTE_PATHS.StripeRefunds, BACK_ROUTE_PATHS.AccountInvitations]);
     expect(getBackRouteMinimumLevel(BACK_ROUTE_PATHS.BooksList)).toBe(adminLevel);
     expect(getBackRouteMinimumLevel(BACK_ROUTE_PATHS.BooksList)).toBeGreaterThan(Group_priorities[Group_names.Editor]);
     expect(flattenMenus(STATIC_MENUS).some(menu => menu.route === BACK_ROUTE_PATHS.BooksOverview)).toBeFalse();

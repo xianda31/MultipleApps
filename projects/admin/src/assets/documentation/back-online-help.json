@@ -1630,7 +1630,7 @@
           "type": "list",
           "title": "Fonctionnalités couvertes",
           "items": [
-            "Remboursements Stripe, accessibles aux Administrateurs.",
+            "Remboursements Stripe et aide à la création de compte, accessibles aux Administrateurs.",
             "Reglages systeme.",
             "Gestion des droits d acces.",
             "Sauvegarde comptable et maintenance."
@@ -1657,6 +1657,47 @@
         }
       ],
       "children": [
+        {
+          "id": "outils-aide-creation-compte",
+          "title": "aide à la création de compte",
+          "summary": "Inviter un adhérent à choisir son mot de passe ou supprimer son compte Membre.",
+          "routeKey": "AccountInvitations",
+          "nav": {
+            "menuTitle": "Outils",
+            "subMenuTitle": "aide à la création de compte",
+            "icon": "bi-person-plus",
+            "groupLevel": "Administrateur"
+          },
+          "blocks": [
+            {
+              "id": "invitation",
+              "type": "procedure",
+              "title": "Inviter un adhérent",
+              "steps": [
+                "Rechercher l'adhérent actif et vérifier son adresse e-mail personnelle.",
+                "Cliquer sur Envoyer une invitation et confirmer. Le lien individuel est valable 7 jours ; un nouvel envoi remplace le précédent.",
+                "L'adhérent ouvre le lien, choisit son mot de passe et peut ensuite installer l'application si son navigateur le propose.",
+                "La création ou recréation du compte active les mails du club ; l'adhérent peut ensuite modifier ce choix dans ses informations personnelles."
+              ]
+            },
+            {
+              "id": "suppression",
+              "type": "attention",
+              "title": "Supprimer un compte",
+              "messages": [
+                "La suppression est réservée aux comptes dont le seul droit est Membre. Elle est définitive, mais la fiche adhérent et ses données sont conservées.",
+                "Vérifier l'identité, confirmer la suppression puis saisir l'adresse e-mail. Une nouvelle invitation peut ensuite être envoyée."
+              ]
+            },
+            {
+              "id": "erreurs",
+              "type": "text",
+              "paragraphs": [
+                "Si la création échoue, vérifier d'abord si un compte existe avant de renvoyer une invitation. Un compte non confirmé ou sans groupe peut nécessiter l'intervention du Système dans Droits d'accès."
+              ]
+            }
+          ]
+        },
         {
           "id": "stripe-remboursement",
           "title": "remboursements Stripe",

@@ -1,6 +1,6 @@
 import { Injectable, signal } from '@angular/core';
 
-type InstallPlatform = 'android' | 'windows' | 'macos' | 'other';
+type InstallPlatform = 'android' | 'ios' | 'windows' | 'macos' | 'other';
 type InstallMode = 'hidden' | 'prompt' | 'manual';
 
 interface BeforeInstallPromptEvent extends Event {
@@ -82,9 +82,20 @@ export class AppInstallService {
     this.stateSignal.update((state) => ({ ...state, mode: 'hidden' }));
   }
 
+  async showForOnboarding(): Promise<void> {
+    this.clearDismissal();
+    const platform = this.detectPlatform();
+    if (this.isInstalled() || this.isNativeApp() || await this.hasInstalledRelatedApp()) {
+      this.stateSignal.set({ mode: 'hidden', platform });
+      return;
+    }
+    this.stateSignal.set({ mode: this.deferredPrompt ? 'prompt' : 'manual', platform });
+  }
+
   private detectPlatform(): InstallPlatform {
     const userAgent = navigator.userAgent;
     if (/Android/i.test(userAgent)) return 'android';
+    if (/iPhone|iPad|iPod/i.test(userAgent) || (/Macintosh/i.test(userAgent) && navigator.maxTouchPoints > 1)) return 'ios';
     if (/Windows/i.test(userAgent)) return 'windows';
     if (/Macintosh|Mac OS X/i.test(userAgent)) return 'macos';
     return 'other';

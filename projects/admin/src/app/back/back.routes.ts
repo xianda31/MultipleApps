@@ -112,6 +112,7 @@ export const routes: Routes = [
       { path: BACK_ROUTE_PATHS.SysConf, component: SysConfComponent, canActivate: [AuthGuard] },
       { path: BACK_ROUTE_PATHS.ImportExcel, component: ImportExcelComponent, canActivate: [AuthGuard] },
       { path: BACK_ROUTE_PATHS.GroupsList, component: GroupsListComponent, canActivate: [AuthGuard] },
+      { path: BACK_ROUTE_PATHS.AccountInvitations, loadComponent: () => import('./account-invitations/account-invitations.component').then(module => module.AccountInvitationsComponent) },
       { path: BACK_ROUTE_PATHS.RootVolume, component: RootVolumeComponent, canActivate: [AuthGuard] },
       { path: BACK_ROUTE_PATHS.FilemgrWindows, component: FilemgrWindowsComponent, canActivate: [AuthGuard] },
       { path: BACK_ROUTE_PATHS.CloneDB, component: CloneDBComponent, canActivate: [AuthGuard] },

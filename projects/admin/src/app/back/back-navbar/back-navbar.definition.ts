@@ -58,6 +58,7 @@ const MENU_DEFINITIONS: NavbarMenu[] = [
         icon: 'bi-database-fill-gear',
         subMenus: [
             { label: 'remboursements Stripe', route: BACK_ROUTE_PATHS.StripeRefunds },
+            { label: 'aide à la création de compte', route: BACK_ROUTE_PATHS.AccountInvitations },
             { label: 'droits d\'accès', route: BACK_ROUTE_PATHS.GroupsList },
             { label: 'configuration', route: BACK_ROUTE_PATHS.SysConf },
             { label: 'backup comptable', route: BACK_ROUTE_PATHS.BookBackup },

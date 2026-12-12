@@ -167,6 +167,11 @@
             </ng-template>
 
             <ng-template #sign_up>
+                <div class="row mt-2 justify-content-center">
+                    <div class="col-12 col-sm-12 col-lg-8 auth-helper-note">
+                        La création de votre compte active les mails du club. Vous pourrez modifier ce choix dans vos informations personnelles.
+                    </div>
+                </div>
                 <div class="row mt-1 justify-content-center">
                     <div class="col-12 col-sm-12 col-lg-8">
                         <span class="d-block text-danger auth-feedback-message">{{ signup_msg }}</span>
@@ -233,6 +238,11 @@
 
 
             <ng-template #confirm_sign_up>
+                <div class="row mt-2 justify-content-center">
+                    <div class="col-12 col-sm-12 col-lg-8 auth-helper-note">
+                        La création de votre compte active les mails du club. Vous pourrez modifier ce choix dans vos informations personnelles.
+                    </div>
+                </div>
                 <div class="row mt-2 justify-content-center" *ngIf="verification_msg">
                     <div class="col-12 col-sm-12 col-lg-8">
                         <div class="auth-helper-note">

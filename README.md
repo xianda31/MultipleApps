@@ -12,6 +12,18 @@ The local [Admin development environment](projects/admin/src/environments/enviro
 
 CloneDB uses temporary credentials from the logged-in Amplify/Cognito session, not the local AWS CLI profile. Its session must allow DynamoDB listing and descriptions in the configured region. Loading failures and unmatched target identifiers are displayed explicitly; listing tables does not clone or delete data.
 
+### Account invitation deployment
+
+Deploy the backend before the frontend. Invitations default to
+`http://localhost:4200` for an Amplify sandbox and to
+`https://admin.bridgeclubsaintorens.fr` for deployed branches. Set
+`ACCOUNT_INVITATION_PUBLIC_BASE_URL` during backend synthesis/deployment to use
+a different origin (HTTPS, without a path or trailing slash). For local sandbox
+testing, open the email on the same computer and use test recipients only.
+Invitation requests from a different origin are rejected, so a sandbox cannot
+silently send links to the production application. SES must be configured to send from
+`noreply@bridgeclubsaintorens.fr` in the deployed region.
+
 ## Code scaffolding
 
 Run `ng generate component component-name` to generate a new component. You can also use `ng generate directive|pipe|service|class|guard|interface|enum|module`.

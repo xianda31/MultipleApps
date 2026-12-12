@@ -34,6 +34,14 @@ describe('AppInstallService', () => {
     expect(Number(localStorage.getItem(dismissedUntilKey))).toBeGreaterThan(Date.now());
   });
 
+  it('offers installation again during onboarding after a previous dismissal', async () => {
+    const service = new AppInstallService();
+    service.dismiss();
+    await service.showForOnboarding();
+    expect(localStorage.getItem(dismissedUntilKey)).toBeNull();
+    expect(service.state().mode).not.toBe('hidden');
+  });
+
   it('stays hidden when the related PWA is already installed', async () => {
     const navigatorWithInstalledApps = navigator as Navigator & {
       getInstalledRelatedApps?: () => Promise<Array<{ platform: string }>>;
