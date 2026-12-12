@@ -172,4 +172,54 @@ describe('MembersService', () => {
     expect(service.isLicenseAtClub(legacy)).toBeFalse();
     expect(console.warn).toHaveBeenCalled();
   });
+
+  describe('upcoming birthdays', () => {
+    function birthdayMember(id: string, birthdate: string, lifecycleStatus: Member['lifecycleStatus'] = 'ACTIVE'): Member {
+      return {
+        id, birthdate, lifecycleStatus, lastname: id, firstname: 'Test', gender: 'U',
+        license_number: '', license_status: 'unregistered', license_taken_at: '',
+        membership_date: '', accept_mailing: false, city: '', email: '', phone_one: '',
+      };
+    }
+
+    beforeEach(() => {
+      jasmine.clock().install();
+      jasmine.clock().mockDate(new Date(2026, 11, 12, 12));
+    });
+
+    afterEach(() => jasmine.clock().uninstall());
+
+    it('keeps only active members within the upcoming birthday window', async () => {
+      const memberLoad$ = new Subject<Member[]>();
+      const { service } = createService(memberLoad$);
+      const today = birthdayMember('active-today', '1960-12-12');
+      const nextWeek = birthdayMember('active-next-week', '1960-12-19');
+      const birthdays = firstValueFrom(service.get_birthdays_this_next_days(7));
+      memberLoad$.next([
+        today,
+        nextWeek,
+        birthdayMember('archived-same-day', '1960-12-12', 'ARCHIVED'),
+        birthdayMember('banned-only-day', '1960-12-15', 'BANNED'),
+        birthdayMember('outside-window', '1960-12-20'),
+        birthdayMember('no-birthdate', ''),
+      ]);
+      memberLoad$.complete();
+
+      await expectAsync(birthdays).toBeResolvedTo({ '12-12': [today], '12-19': [nextWeek] });
+    });
+
+    it('removes the birthday group when its only active member becomes archived', () => {
+      const memberLoad$ = new Subject<Member[]>();
+      const { service } = createService(memberLoad$);
+      const member = birthdayMember('active', '1960-12-12');
+      let birthdays: { [key: string]: Member[] } = {};
+      const subscription = service.get_birthdays_this_next_days(7).subscribe(result => birthdays = result);
+      memberLoad$.next([member]);
+      expect(birthdays).toEqual({ '12-12': [member] });
+      memberLoad$.next([{ ...member, lifecycleStatus: 'ARCHIVED' }]);
+      expect(birthdays).toEqual({});
+      subscription.unsubscribe();
+      memberLoad$.complete();
+    });
+  });
 });

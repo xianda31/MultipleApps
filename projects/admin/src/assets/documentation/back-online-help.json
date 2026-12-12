@@ -2231,6 +2231,7 @@
               "title": "Fonctionnalités couvertes",
               "items": [
                 "Ouverture du site front en navigation directe.",
+                "Les prochains anniversaires de la page d’accueil concernent uniquement les membres actifs ; les membres archivés ou bannis sont exclus. L’avatar remplace le cadeau et s’agrandit légèrement au survol ; sans photo, une silhouette est affichée.",
                 "Verification du rendu public apres modifications back."
               ]
             },

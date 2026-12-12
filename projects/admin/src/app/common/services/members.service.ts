@@ -235,6 +235,7 @@ get_birthdays_this_month(): Observable<Member[]> {
     
     return this.listMembers().pipe(
       map(members => members.filter(m => {
+        if (!this.isActive(m)) return false;
         if (m.birthdate) {
           // Extract only YYYY-MM-DD to avoid timezone conversion issues
           const dateOnly = m.birthdate.split('T')[0]; // "1958-12-02"

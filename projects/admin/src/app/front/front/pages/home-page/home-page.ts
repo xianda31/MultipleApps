@@ -14,6 +14,7 @@ import { FileService } from '../../../../common/services/files.service';
 import { ALaUneRenderComponent } from '../generic-page/renderers/a-la-une-render/a-la-une-render.component';
 import { HomeHighlightsService } from '../../../../common/services/home-highlights.service';
 import { VisualIdentityService } from '../../../../common/services/visual-identity.service';
+import { MemberSettingsService } from '../../../../common/services/member-settings.service';
 
 @Component({
   selector: 'app-home-page',
@@ -42,6 +43,8 @@ export class HomePage {
   private rotationSub?: Subscription;
   private countersSub?: Subscription;
   private identitySub?: Subscription;
+  private birthdaysSub?: Subscription;
+  birthdayAvatars$: Record<string, Observable<string>> = {};
   transitioning = false; // legacy flag (unused in sequential fade)
   opacity = 1;           // controls sequential fade opacity
   news_row_cols: BreakpointsSettings = { SM: 1, MD: 2, LG: 3, XL: 2 };
@@ -63,6 +66,7 @@ export class HomePage {
     private fileService: FileService,
     private homeHighlightsService: HomeHighlightsService,
     private visualIdentityService: VisualIdentityService,
+    private memberSettingsService: MemberSettingsService,
   ) {
     this.breakpointObserver.observe([Breakpoints.Medium, Breakpoints.Large, Breakpoints.XLarge])
       .subscribe(result => {
@@ -183,12 +187,16 @@ export class HomePage {
     this.rotationSub?.unsubscribe();
     this.countersSub?.unsubscribe();
     this.identitySub?.unsubscribe();
+    this.birthdaysSub?.unsubscribe();
   }
 
   next_birthdays: { day: string; members: Member[]; }[] = [];
   getNextBirthdays() {
-    this.membersService.get_birthdays_this_next_days(7)
+    this.birthdaysSub = this.membersService.get_birthdays_this_next_days(7)
       .subscribe((result: { [day: string]: Member[]; }) => {
+        this.birthdayAvatars$ = Object.fromEntries(
+          Object.values(result ?? {}).flat().map(member => [member.id, this.memberSettingsService.getAvatarUrl(member)])
+        );
         const currentYear = new Date().getFullYear();
         this.next_birthdays = result ? Object.keys(result).sort().map(mmdd => {
           // Convert MM-DD to full date for display

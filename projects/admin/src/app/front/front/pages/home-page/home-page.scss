@@ -66,6 +66,45 @@
 	width: min(38rem, 100%);
 }
 
+.birthday-member {
+	display: flex;
+	align-items: center;
+	gap: 0.4rem;
+	margin-top: 0.25rem;
+}
+
+.birthday-avatar {
+	flex: 0 0 2rem;
+	width: 2rem;
+	height: 2rem;
+	border-radius: 50%;
+	object-fit: cover;
+	position: relative;
+	transition: transform 160ms ease, box-shadow 160ms ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+	.birthday-avatar:hover {
+		transform: scale(1.25);
+		z-index: 1;
+		box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.birthday-avatar {
+		transition: none;
+	}
+}
+
+.birthday-avatar--empty {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	background: var(--bs-secondary-bg, #e9ecef);
+	color: var(--bs-secondary-color, #6c757d);
+}
+
 .welcome-panel {
 	min-width: 0;
 	min-height: 11rem;
