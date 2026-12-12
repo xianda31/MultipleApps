@@ -11,6 +11,10 @@
     <p *ngIf="usage.recordingFailed" class="text-warning" role="alert">
       La mesure de votre activité a échoué ; les chiffres peuvent être incomplets.
     </p>
+    <p *ngIf="!usage.reclassificationAvailable" class="text-warning" role="alert">
+      La correction du comptage anonyme nécessite le déploiement du backend et la mise à jour des outputs Amplify.
+      Les consultations avant connexion peuvent encore être comptées dans les deux catégories.
+    </p>
     <ng-container *ngIf="stats as data">
       <div class="row g-3">
         <div class="col-12 col-md-4">
@@ -24,9 +28,10 @@
         <div class="col-12 col-md-4">
           <strong>Ce mois-ci</strong>
           <div>{{data.month.members}} {{data.month.members === 1 ? 'utilisateur connecté distinct' : 'utilisateurs connectés distincts'}}</div>
-          <div>{{data.month.consultations}} {{data.month.consultations === 1 ? 'consultation' : 'consultations'}}</div>
-          <div class="small text-muted" *ngIf="data.month.members">
-            {{(data.month.consultations! / data.month.members) | number:'1.0-1'}} par utilisateur
+          <div>{{(data.month.averageDailyMembers | number:'1.0-1') ?? '—'}} utilisateurs distincts / jour en moyenne</div>
+          <div>{{(data.month.averageDailySessionsPerMember | number:'1.0-1') ?? '—'}} sessions / utilisateur / jour de présence</div>
+          <div class="small text-muted" *ngIf="data.month.observedDays">
+            Sur {{data.month.observedDays}} jours observés, aujourd'hui inclus.
           </div>
         </div>
         <div class="col-12 col-md-4">
@@ -39,18 +44,23 @@
         <div class="col-12 col-lg-6">
           <h6>Par jour — 30 derniers jours</h6>
           <div class="usage-chart">
-            <canvas baseChart [data]="dailyChartData" [options]="chartOptions" [type]="'bar'"
+            <canvas baseChart [data]="dailyChartData" [options]="chartOptions" [type]="'line'"
               role="img" aria-label="Utilisateurs connectés distincts, consultations connectées et anonymes par jour"></canvas>
           </div>
         </div>
         <div class="col-12 col-lg-6">
           <h6>Par mois — 12 derniers mois (mois courant en cours)</h6>
           <div class="usage-chart">
-            <canvas baseChart [data]="monthlyChartData" [options]="chartOptions" [type]="'bar'"
-              role="img" aria-label="Utilisateurs connectés distincts, consultations connectées et anonymes par mois"></canvas>
+            <canvas baseChart [data]="monthlyChartData" [options]="monthlyChartOptions" [type]="'line'"
+              role="img" aria-label="Utilisateurs connectés distincts par mois, moyenne des utilisateurs distincts par jour et moyenne des sessions par utilisateur et jour de présence"></canvas>
           </div>
         </div>
       </div>
+      <p class="small text-muted mt-3 mb-0">
+        Les moyennes mensuelles incluent les jours sans visite depuis le début des données disponibles.
+        Les sessions par utilisateur sont calculées en divisant les consultations connectées par la somme
+        des utilisateurs distincts de chaque jour. Une nouvelle session commence après 30 minutes d'inactivité.
+      </p>
     </ng-container>
   </div>
 </section>

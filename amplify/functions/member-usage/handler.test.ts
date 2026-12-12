@@ -14,6 +14,8 @@ function database(context: TestContext) {
   let conflicts = 0;
   let member = { email: 'member@example.test', lifecycleStatus: 'ACTIVE' };
   const days = new Map<string, number>();
+  const anonymousDays = new Map<string, number>();
+  const memberDays = new Map<string, number>();
   const transactions: TransactWriteCommand[] = [];
   context.mock.method(client, 'send', async (command: unknown) => {
     if (command instanceof GetCommand) {
@@ -22,22 +24,43 @@ function database(context: TestContext) {
       return { Item: command.input.TableName === 'Member' ? { ...member } : state && { ...state } };
     }
     if (command instanceof TransactWriteCommand) {
-      const put = command.input.TransactItems?.[0].Put;
-      const update = command.input.TransactItems?.[1].Update;
-      assert.ok(put?.Item && update?.Key && update.ExpressionAttributeValues);
-      const actorId = String(put.Item['memberId']);
-      const state = states.get(actorId);
-      const expected = put.ExpressionAttributeValues?.[':previous'];
-      if (state ? expected !== state['version'] : expected !== undefined) {
+      const items = command.input.TransactItems;
+      assert.ok(items);
+      const conflict = items.some(({ Put: put, Update: update }) => {
+        if (put) {
+          assert.ok(put.Item);
+          const state = states.get(String(put.Item['memberId']));
+          if (put.ExpressionAttributeValues?.[':actor']) {
+            return !!state && state['anonymousActorId'] !== put.ExpressionAttributeValues[':actor'];
+          }
+          const expected = put.ExpressionAttributeValues?.[':previous'];
+          return state ? expected !== state['version'] : expected !== undefined;
+        }
+        assert.ok(update?.Key && update.ExpressionAttributeValues);
+        return !!update.ConditionExpression
+          && (anonymousDays.get(String(update.Key['date'])) ?? 0) < Number(update.ExpressionAttributeValues[':one']);
+      });
+      if (conflict) {
         conflicts++;
         throw Object.assign(new Error('Concurrent activity'), {
           name: 'TransactionCanceledException',
-          CancellationReasons: [{ Code: 'ConditionalCheckFailed' }, { Code: 'None' }],
+          CancellationReasons: items.map(() => ({ Code: 'ConditionalCheckFailed' })),
         });
       }
-      states.set(actorId, { ...put.Item });
-      const day = String(update.Key['date']);
-      days.set(day, (days.get(day) ?? 0) + Number(update.ExpressionAttributeValues[':increment']));
+      for (const { Put: put, Update: update } of items) {
+        if (put) {
+          assert.ok(put.Item);
+          states.set(String(put.Item['memberId']), { ...put.Item });
+        } else {
+          assert.ok(update?.Key && update.ExpressionAttributeValues);
+          const day = String(update.Key['date']);
+          const increment = Number(update.ExpressionAttributeValues[':increment']);
+          const target = update.TableName === 'AnonymousDaily' ? anonymousDays : memberDays;
+          const key = update.TableName === 'AnonymousDaily' ? day : `${update.Key['memberId']}:${day}`;
+          target.set(key, (target.get(key) ?? 0) + increment);
+          days.set(day, (days.get(day) ?? 0) + increment);
+        }
+      }
       transactions.push(command);
       writes++;
       return {};
@@ -45,7 +68,7 @@ function database(context: TestContext) {
     throw new Error('Unexpected database command');
   });
   return {
-    days, transactions,
+    days, anonymousDays, memberDays, transactions,
     get writes() { return writes; },
     get conflicts() { return conflicts; },
     setMember(value: typeof member) { member = value; },
@@ -65,6 +88,92 @@ test('one consultation until exactly 30 minutes after last activity, then a seco
   for (const forbidden of ['example.test', 'entryPage', 'url', 'ipAddress', 'firstname']) {
     assert.equal(serialized.includes(forbidden), false);
   }
+});
+
+test('a completed anonymous consultation is reclassified on login exactly once, even on replay', async context => {
+  const db = database(context);
+  const token = 'a'.repeat(64);
+  await recordAnonymousActivity({
+    cognitoIdentityId: 'browser-one', cognitoIdentityAuthType: 'unauthenticated',
+  }, new Date('2026-12-04T10:00:00Z'), token);
+  assert.equal(db.anonymousDays.get('2026-12-04'), 1);
+  await recordMemberActivity('member', 'member@example.test', new Date('2026-12-04T10:01:00Z'), token);
+  await recordMemberActivity('member', 'member@example.test', new Date('2026-12-04T10:02:00Z'), token);
+  assert.equal(db.anonymousDays.get('2026-12-04'), 0);
+  assert.equal(db.memberDays.get('member:2026-12-04'), 1);
+  assert.equal(JSON.stringify(db.transactions).includes(token), false);
+});
+
+test('concurrent logins from tabs reclassify their shared anonymous consultation only once', async context => {
+  const db = database(context);
+  const identity = { cognitoIdentityId: 'browser-one', cognitoIdentityAuthType: 'unauthenticated' };
+  await recordAnonymousActivity(identity, new Date('2026-12-04T10:00:00Z'), 'a'.repeat(64));
+  await recordAnonymousActivity(identity, new Date('2026-12-04T10:00:30Z'), 'b'.repeat(64));
+  await Promise.all(['a', 'b'].map(letter =>
+    recordMemberActivity('member', 'member@example.test', new Date('2026-12-04T10:01:00Z'), letter.repeat(64))));
+  assert.equal(db.anonymousDays.get('2026-12-04'), 0);
+  assert.equal(db.memberDays.get('member:2026-12-04'), 1);
+  assert.ok(db.conflicts > 0);
+});
+
+test('reclassification merges with an active member consultation and preserves unrelated anonymous visits', async context => {
+  const db = database(context);
+  const token = 'a'.repeat(64);
+  const identity = { cognitoIdentityId: 'browser-one', cognitoIdentityAuthType: 'unauthenticated' };
+  await recordMemberActivity('member', 'member@example.test', new Date('2026-12-04T10:00:00Z'));
+  await recordAnonymousActivity(identity, new Date('2026-12-04T10:01:00Z'), token);
+  await recordAnonymousActivity({ ...identity, cognitoIdentityId: 'browser-two' }, new Date('2026-12-04T10:01:00Z'));
+  await recordMemberActivity('member', 'member@example.test', new Date('2026-12-04T10:02:00Z'), token);
+  assert.equal(db.anonymousDays.get('2026-12-04'), 1);
+  assert.equal(db.memberDays.get('member:2026-12-04'), 1);
+});
+
+test('login across Paris midnight reclassifies the original month and records presence on the new day', async context => {
+  const db = database(context);
+  const token = 'a'.repeat(64);
+  await recordAnonymousActivity({
+    cognitoIdentityId: 'browser-one', cognitoIdentityAuthType: 'unauthenticated',
+  }, new Date('2026-01-31T22:50:00Z'), token);
+  await recordMemberActivity('member', 'member@example.test', new Date('2026-01-31T23:05:00Z'), token);
+  assert.equal(db.anonymousDays.get('2026-01-31'), 0);
+  assert.equal(db.memberDays.get('member:2026-01-31'), 1);
+  assert.equal(db.memberDays.get('member:2026-02-01'), 0);
+});
+
+test('expired consultations and unknown tokens do not remove anonymous consultations', async context => {
+  const db = database(context);
+  const token = 'a'.repeat(64);
+  await recordAnonymousActivity({
+    cognitoIdentityId: 'browser-one', cognitoIdentityAuthType: 'unauthenticated',
+  }, new Date('2026-12-04T10:00:00Z'), token);
+  await recordMemberActivity('member', 'member@example.test', new Date('2026-12-04T10:30:00Z'), token);
+  await recordMemberActivity('member', 'member@example.test', new Date('2026-12-04T10:31:00Z'), 'b'.repeat(64));
+  assert.equal(db.anonymousDays.get('2026-12-04'), 1);
+  assert.equal(db.memberDays.get('member:2026-12-04'), 1);
+});
+
+test('an anonymous phase already claimed stays connected until inactivity starts another consultation', async context => {
+  const db = database(context);
+  const identity = { cognitoIdentityId: 'browser-one', cognitoIdentityAuthType: 'unauthenticated' };
+  const token = 'a'.repeat(64);
+  await recordAnonymousActivity(identity, new Date('2026-12-04T10:00:00Z'), token);
+  await recordMemberActivity('member', 'member@example.test', new Date('2026-12-04T10:01:00Z'), token);
+  await recordAnonymousActivity(identity, new Date('2026-12-04T10:02:00Z'), 'b'.repeat(64));
+  assert.equal(db.anonymousDays.get('2026-12-04'), 0);
+  await recordAnonymousActivity(identity, new Date('2026-12-04T10:32:00Z'), 'b'.repeat(64));
+  assert.equal(db.anonymousDays.get('2026-12-04'), 1);
+});
+
+test('a token cannot be reassigned to another browser and malformed tokens are rejected', async context => {
+  const db = database(context);
+  const identity = { cognitoIdentityId: 'browser-one', cognitoIdentityAuthType: 'unauthenticated' };
+  const token = 'a'.repeat(64);
+  await recordAnonymousActivity(identity, new Date('2026-12-04T10:00:00Z'), token);
+  await assert.rejects(recordAnonymousActivity({
+    ...identity, cognitoIdentityId: 'browser-two',
+  }, new Date('2026-12-04T10:01:00Z'), token), /Concurrent activity/);
+  await assert.rejects(recordMemberActivity('member', 'member@example.test', new Date(), 'invalid'), /Jeton/);
+  assert.equal(db.anonymousDays.get('2026-12-04'), 1);
 });
 
 test('simultaneous activity from tabs or devices commits only one consultation', async context => {
@@ -157,6 +266,7 @@ test('Lambda accepts the actual Amplify payload without info and checks identity
   assert.equal(await handler({ arguments: { memberId: 'member' }, identity: connected }), true);
   context.mock.method(console, 'error', () => undefined);
   await assert.rejects(handler({ arguments: { memberId: 'member' }, identity }), /adresse vérifiée/);
+  await assert.rejects(handler({ arguments: { memberId: '' }, identity: connected }), /référence de membre valide/);
   assert.equal(db.writes, 4);
 });
 

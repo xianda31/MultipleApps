@@ -30,12 +30,13 @@ enum Group_names {
 
 export const schema = a.schema({
   recordMemberActivity: a.mutation()
-    .arguments({ memberId: a.id().required() })
+    .arguments({ memberId: a.id().required(), anonymousSessionToken: a.string() })
     .returns(a.boolean())
     .authorization(allow => [allow.authenticated()])
     .handler(a.handler.function(memberUsage)),
 
   recordAnonymousActivity: a.mutation()
+    .arguments({ anonymousSessionToken: a.string() })
     .returns(a.boolean())
     .authorization(allow => [allow.guest()])
     .handler(a.handler.function(memberUsage)),
