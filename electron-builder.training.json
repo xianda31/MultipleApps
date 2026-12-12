@@ -1,0 +1,33 @@
+{
+  "appId": "fr.bridgeclubsaintorens.bcsto.training",
+  "productName": "BCSTO Formation",
+  "asar": true,
+  "directories": {
+    "output": "dist/bcsto-formation"
+  },
+  "files": [
+    "package.json",
+    "electron/training-main.cjs",
+    "electron/training-server.cjs",
+    "!node_modules/**/*"
+  ],
+  "extraResources": [
+    {
+      "from": "dist/admin/browser",
+      "to": "web"
+    }
+  ],
+  "extraFiles": [
+    {
+      "from": "docs/BCSTO-FORMATION.md",
+      "to": "README-FORMATION.md"
+    }
+  ],
+  "extraMetadata": {
+    "main": "electron/training-main.cjs"
+  },
+  "win": {
+    "target": "dir",
+    "icon": "projects/admin/public/favicon.ico"
+  }
+}

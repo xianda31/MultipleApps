@@ -97,6 +97,34 @@
                   "with": "projects/admin/src/environments/environment.development.ts"
                 }
               ]
+            },
+            "training": {
+              "budgets": [
+                {
+                  "type": "initial",
+                  "maximumError": "4MB"
+                },
+                {
+                  "type": "anyComponentStyle",
+                  "maximumWarning": "10kB",
+                  "maximumError": "24kB"
+                }
+              ],
+              "outputHashing": "all",
+              "optimization": {
+                "scripts": true,
+                "styles": {
+                  "minify": true,
+                  "inlineCritical": false
+                },
+                "fonts": true
+              },
+              "fileReplacements": [
+                {
+                  "replace": "projects/admin/src/environments/environment.ts",
+                  "with": "projects/admin/src/environments/environment.training.ts"
+                }
+              ]
             }
           },
           "defaultConfiguration": "production"

@@ -70,7 +70,7 @@ async function startApplication(): Promise<void> {
 startApplication().catch((err) => console.error(err));
 
 async function clearStaleDevelopmentServiceWorker(): Promise<void> {
-  if (environment.production || !('serviceWorker' in navigator)) {
+  if ((environment.production && !environment.portable_training) || !('serviceWorker' in navigator)) {
     return;
   }
 

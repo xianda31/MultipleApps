@@ -4,6 +4,7 @@ import { maintenanceTargets } from './maintenance-targets';
 
 export const environment = {
     production: false,
+    portable_training: false,
     buildInfo: buildInfo as BuildInfo,
     tpe_simulated: false,
     tpe_isTest: true,
