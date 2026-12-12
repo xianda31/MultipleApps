@@ -26,6 +26,7 @@ export class BankReconciliationComponent {
   current_season!: string;
   former_balance_sheet !: Balance_sheet;
   bank_book_entries: BookEntry[] = [];
+  selectedAccount: 'bank' | 'savings' = 'bank';
   pending_transfer_entries: BookEntry[] = [];
   transfer_receipt_dates: Record<string, string> = {};
   transfer_reports: Record<string, string> = {};
@@ -45,8 +46,23 @@ export class BankReconciliationComponent {
   db_loaded: boolean = false;
 
   get unreconciledCount(): number {
-    return this.pending_transfer_entries.length
-      + this.bank_book_entries.filter((entry) => entry.bank_report === null).length;
+    return (this.selectedAccount === 'bank' ? this.pending_transfer_entries.length : 0)
+      + this.visibleBookEntries.filter((entry) => entry.bank_report === null).length;
+  }
+
+  get visibleBookEntries(): BookEntry[] {
+    const accounts = this.selectedAccount === 'bank'
+      ? [FINANCIAL_ACCOUNT.BANK_debit, FINANCIAL_ACCOUNT.BANK_credit]
+      : [FINANCIAL_ACCOUNT.SAVING_debit, FINANCIAL_ACCOUNT.SAVING_credit];
+    return this.bank_book_entries.filter(entry => accounts.some(account => entry.amounts[account] !== undefined));
+  }
+
+  entry_in(entry: BookEntry): number {
+    return entry.amounts[this.selectedAccount === 'bank' ? FINANCIAL_ACCOUNT.BANK_debit : FINANCIAL_ACCOUNT.SAVING_debit] ?? 0;
+  }
+
+  entry_out(entry: BookEntry): number {
+    return entry.amounts[this.selectedAccount === 'bank' ? FINANCIAL_ACCOUNT.BANK_credit : FINANCIAL_ACCOUNT.SAVING_credit] ?? 0;
   }
 
   get initialBankReport(): string {
@@ -135,9 +151,9 @@ highlight(book_entry: BookEntry) {
       return book_entry.deposit_ref!;
     } else {
       if(transaction.nominative) {
-        return (book_entry.operations ? book_entry.operations[0].member ?? '' : '');
+        return book_entry.operations[0]?.member ?? '';
       }
-      return (book_entry.operations ? book_entry.operations[0].label : '');
+      return book_entry.operations[0]?.label ?? '';
     }
   }
   show_book_entry(book_entry_id: string) {

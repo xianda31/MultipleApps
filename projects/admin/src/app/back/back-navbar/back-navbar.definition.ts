@@ -32,26 +32,24 @@ const MENU_DEFINITIONS: NavbarMenu[] = [
         ]
     },
     {
+        label: 'Trésorerie',
+        key: 'tresorerie',
+        icon: 'bi-bank',
+        subMenus: [
+            { label: 'espèces et chèques', route: BACK_ROUTE_PATHS.CashBoxStatus },
+            { label: 'rapprochement bancaire', route: BACK_ROUTE_PATHS.BankReconciliation },
+            { label: 'rapprochement Stripe', route: BACK_ROUTE_PATHS.StripeReconciliation },
+        ]
+    },
+    {
         label: 'Comptabilité',
         key: 'comptabilite',
         icon: 'bi-calculator',
         subMenus: [
-            { label: 'espèces et chèques', route: BACK_ROUTE_PATHS.CashBoxStatus },
-            { label: 'rapprochement bancaire', route: BACK_ROUTE_PATHS.BankReconciliation },
-            { label: 'écriture', route: BACK_ROUTE_PATHS.BooksEditor },
-            { label: 'résultats', route: BACK_ROUTE_PATHS.ExpenseAndRevenue },
+            { label: 'journal des écritures', route: BACK_ROUTE_PATHS.BooksList },
+            { label: 'saisir une écriture', route: BACK_ROUTE_PATHS.BooksEditor },
+            { label: 'compte de résultat', route: BACK_ROUTE_PATHS.ExpenseAndRevenue },
             { label: 'bilan', route: BACK_ROUTE_PATHS.Balance },
-            { label: 'synthèse', route: BACK_ROUTE_PATHS.BooksOverview }
-            // { label: 'factures', route: BACK_ROUTE_PATHS.Invoices },
-        ]
-    },
-    {
-        label: 'Stripe',
-        key: 'stripe',
-        icon: 'bi-credit-card',
-        subMenus: [
-            { label: 'rapprochement', route: BACK_ROUTE_PATHS.StripeReconciliation },
-            { label: 'remboursement', route: BACK_ROUTE_PATHS.StripeRefunds }
         ]
     },
     {
@@ -59,7 +57,7 @@ const MENU_DEFINITIONS: NavbarMenu[] = [
         key: 'outils',
         icon: 'bi-database-fill-gear',
         subMenus: [
-            { label: 'base de données', route: BACK_ROUTE_PATHS.BooksList },
+            { label: 'remboursements Stripe', route: BACK_ROUTE_PATHS.StripeRefunds },
             { label: 'droits d\'accès', route: BACK_ROUTE_PATHS.GroupsList },
             { label: 'configuration', route: BACK_ROUTE_PATHS.SysConf },
             { label: 'backup comptable', route: BACK_ROUTE_PATHS.BookBackup },

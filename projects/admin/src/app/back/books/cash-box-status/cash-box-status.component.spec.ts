@@ -33,12 +33,13 @@ describe('CashBoxStatusComponent', () => {
     registerLocaleData(localeFr);
     entries = new BehaviorSubject<BookEntry[]>([pendingDeposit]);
     bookService = jasmine.createSpyObj('BookService', [
-      'list_book_entries', 'get_cash_movements_amount', 'cashbox_alignment', 'create_book_entry',
+      'list_book_entries', 'get_cash_movements', 'get_cash_movements_amount', 'cashbox_alignment', 'create_book_entry',
     ]);
     toastService = jasmine.createSpyObj('ToastService', ['showSuccess', 'showError', 'showWarning']);
     modalService = jasmine.createSpyObj('NgbModal', ['open']);
     bookService.list_book_entries.and.returnValue(entries.asObservable());
     bookService.get_cash_movements_amount.and.returnValue(0);
+    bookService.get_cash_movements.and.returnValue([]);
     bookService.cashbox_alignment.and.resolveTo(pendingDeposit);
     bookService.create_book_entry.and.resolveTo(pendingDeposit);
 
@@ -156,5 +157,43 @@ describe('CashBoxStatusComponent', () => {
     expect(component.cash_out_amount.value).toBe(50);
     expect(toastService.showError).toHaveBeenCalled();
     expect(component.cashActionPending).toBeFalse();
+  });
+
+  it('keeps chronological running balances when showing only the last 15 movements and refreshes them', () => {
+    const movements: BookEntry[] = Array.from({ length: 16 }, (_, index) => ({
+      ...pendingDeposit,
+      id: `sale-${index}`,
+      date: `2026-09-${String(index + 1).padStart(2, '0')}`,
+      transaction_id: TRANSACTION_ID.achat_adhérent_en_espèces,
+      deposit_ref: undefined,
+      amounts: { [FINANCIAL_ACCOUNT.CASHBOX_debit]: 0.1 },
+      operations: [{ label: `Vente ${index + 1}`, values: { ADH: 0.1 } }],
+    }));
+    bookService.get_cash_movements.and.returnValue([...movements].reverse());
+    bookService.get_cash_movements_amount.and.returnValue(1.6);
+    entries.next([...movements, pendingDeposit]);
+    fixture.detectChanges();
+
+    expect(component.cashHistory.length).toBe(17);
+    expect(component.cashHistory[0].balance).toBe(120.1);
+    expect(component.cashHistory[16].balance).toBe(component.availableCash);
+    const page: HTMLElement = fixture.nativeElement;
+    const rows = page.querySelectorAll('.cash-history tbody tr');
+    expect(rows.length).toBe(15);
+    expect(rows[0].textContent).toContain('120,30');
+    expect(rows[14].textContent).toContain('101,60');
+    expect(rows[0].querySelector('a')!.getAttribute('href')).toContain('sale-2');
+
+    const toggle = page.querySelector<HTMLInputElement>('#cash-history-title')!.closest('section')!.querySelector<HTMLInputElement>('input')!;
+    toggle.click();
+    fixture.detectChanges();
+    expect(page.querySelectorAll('.cash-history tbody tr').length).toBe(17);
+
+    bookService.get_cash_movements.and.returnValue([...movements, { ...pendingDeposit, bank_report: '26-10' }]);
+    bookService.get_cash_movements_amount.and.returnValue(-18.4);
+    entries.next([...movements, { ...pendingDeposit, bank_report: '26-10' }]);
+    expect(component.cashHistory.length).toBe(17);
+    expect(component.cashHistory[16].balance).toBe(101.6);
+    expect(component.cashHistory[16].balance).toBe(component.availableCash);
   });
 });

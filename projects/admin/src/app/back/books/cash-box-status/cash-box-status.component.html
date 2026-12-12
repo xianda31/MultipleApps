@@ -84,4 +84,44 @@
       </li>
     </ul>
   </section>
+
+  <section *ngIf="prev_balance_sheet" class="cash-workflow" aria-labelledby="cash-history-title">
+    <header class="cash-workflow__header">
+      <div>
+        <h2 id="cash-history-title">Historique des espèces</h2>
+        <p>Solde après chaque mouvement, y compris les retraits non encore rapprochés en banque.</p>
+      </div>
+      <label class="form-check form-switch">
+        <input type="checkbox" class="form-check-input" [(ngModel)]="showAllCashHistory" [ngModelOptions]="{standalone: true}">
+        Toutes les opérations
+      </label>
+    </header>
+    <p>Solde initial : {{prev_balance_sheet.cash | number:truncature:'fr'}} €</p>
+    <div class="table-responsive">
+      <table class="table table-sm align-middle cash-history">
+        <thead>
+          <tr>
+            <th>Date</th>
+            <th>Opération</th>
+            <th class="text-end">Mouvement</th>
+            <th class="text-end">Solde après mouvement</th>
+            <th><span class="visually-hidden">Écriture</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr *ngFor="let movement of cashHistory | slice : (showAllCashHistory ? 0 : -15)">
+            <td>{{movement.entry.date | date:'dd/MM/yyyy'}}</td>
+            <td>{{movement.entry.operations[0]?.label || movement.entry.transaction_id}}
+              <span *ngIf="movement.entry.deposit_ref" class="text-muted"> · {{movement.entry.deposit_ref}}</span>
+            </td>
+            <td class="text-end">{{movement.amount | number:truncature:'fr'}} €</td>
+            <td class="text-end">{{movement.balance | number:truncature:'fr'}} €</td>
+            <td><a [routerLink]="booksEditorPath(movement.entry.id)" aria-label="Voir l'écriture"><i class="bi bi-eye" aria-hidden="true"></i></a></td>
+          </tr>
+          <tr *ngIf="!cashHistory.length"><td colspan="5">Aucun mouvement d'espèces sur cette saison.</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p *ngIf="!showAllCashHistory && cashHistory.length > 15" class="text-muted">15 dernières opérations affichées.</p>
+  </section>
 </form>

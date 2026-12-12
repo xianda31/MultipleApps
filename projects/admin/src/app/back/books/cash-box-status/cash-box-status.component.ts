@@ -9,7 +9,7 @@ import { SystemDataService } from '../../../common/services/system-data.service'
 import { map, switchMap, tap } from 'rxjs';
 import { FinancialReportService } from '../../services/financial_report.service';
 import { ToastService } from '../../../common/services/toast.service';
-import { BACK_ROUTE_PATHS } from '../../routes/back-route-paths';
+import { BACK_ROUTE_NAV, BACK_ROUTE_PATHS } from '../../routes/back-route-paths';
 import { Balance_sheet } from '../../../common/interfaces/balance.interface';
 import { ModalDismissReasons, NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { GetConfirmationComponent } from '../../../common/modals/get-confirmation.component';
@@ -34,6 +34,9 @@ export class CashBoxStatusComponent {
 
   cashForm!: FormGroup;
   cashActionPending = false;
+  cashHistory: { entry: BookEntry; amount: number; balance: number }[] = [];
+  showAllCashHistory = false;
+  readonly booksEditorPath = BACK_ROUTE_NAV.booksEditorFull;
 
   constructor(
     private bookService: BookService,
@@ -74,6 +77,18 @@ export class CashBoxStatusComponent {
         this.cash_for_deposit_amount = this.cash_for_deposit.reduce((acc, book_entry) => {
           return acc + (book_entry.amounts['cashbox_out'] ?? 0);
         }, 0);
+        // Pending withdrawals already leave the cashbox, before bank reconciliation.
+        const movements = [...this.bookService.get_cash_movements(), ...this.cash_for_deposit]
+          .sort((a, b) => a.date.localeCompare(b.date)
+            || (a.updatedAt ?? '').localeCompare(b.updatedAt ?? '')
+            || a.id.localeCompare(b.id));
+        let balanceCents = Math.round(this.prev_balance_sheet.cash * 100);
+        this.cashHistory = movements.map(entry => {
+          const amountCents = Math.round((entry.amounts[FINANCIAL_ACCOUNT.CASHBOX_debit] ?? 0) * 100)
+            - Math.round((entry.amounts[FINANCIAL_ACCOUNT.CASHBOX_credit] ?? 0) * 100);
+          balanceCents += amountCents;
+          return { entry, amount: amountCents / 100, balance: balanceCents / 100 };
+        });
         this.cash_out_amount.updateValueAndValidity({ emitEvent: false });
       });
   }

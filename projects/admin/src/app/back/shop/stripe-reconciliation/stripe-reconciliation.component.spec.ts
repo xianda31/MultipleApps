@@ -1,6 +1,15 @@
 import { canReconcilePayoutStatus, paymentCartSummary, refundsForCharge, StripeReconciliationComponent, StripeRefundItem } from './stripe-reconciliation.component';
 import { BookEntry, TRANSACTION_ID } from '../../../common/interfaces/accounting.interface';
 import { of, Subject } from 'rxjs';
+import { TestBed } from '@angular/core/testing';
+import { environment } from '../../../../environments/environment';
+import { DBhandler } from '../../../common/services/graphQL.service';
+import { BookService } from '../../services/book.service';
+import { MembersService } from '../../../common/services/members.service';
+import { ToastService } from '../../../common/services/toast.service';
+import { SystemDataService } from '../../../common/services/system-data.service';
+import { StripeService } from '../../../front/services/stripe.service';
+import { StripeReconciliationHealthService } from '../services/stripe-reconciliation-health.service';
 
 describe('Stripe payment cart summary', () => {
   it('summarizes a shared product without exposing technical operation labels', () => {
@@ -104,6 +113,7 @@ describe('Stripe payout reconciliation refresh', () => {
       status: 'ok',
       events: [],
     });
+
     stripeService.listPayouts.and.resolveTo([]);
     const systemDataService = jasmine.createSpyObj('SystemDataService', ['get_configuration']);
     systemDataService.get_configuration.and.returnValue(of({ CB_fees_account: 'FRAIS_CB' }));
@@ -127,4 +137,63 @@ describe('Stripe payout reconciliation refresh', () => {
     bookEntries$.next([]);
     expect(loadLines).toHaveBeenCalledTimes(1);
   });
+});
+
+describe('Stripe reconciliation environment', () => {
+  const originalTraining = environment.portable_training;
+  const originalProduction = environment.production;
+  let stripeService: jasmine.SpyObj<StripeService>;
+
+  beforeEach(async () => {
+    stripeService = jasmine.createSpyObj('StripeService', ['getWebhookHealth', 'listPayouts']);
+    stripeService.getWebhookHealth.and.resolveTo({
+      windowDays: 7, totalEvents: 0, pendingEvents: 0, deliveredEvents: 0, status: 'ok', events: [],
+    });
+    stripeService.listPayouts.and.resolveTo([]);
+    await TestBed.configureTestingModule({
+      imports: [StripeReconciliationComponent],
+      providers: [
+        { provide: DBhandler, useValue: {} },
+        { provide: BookService, useValue: { list_book_entries: () => of([]) } },
+        { provide: MembersService, useValue: { listMembers: () => of([]) } },
+        { provide: ToastService, useValue: jasmine.createSpyObj('ToastService', ['showError']) },
+        { provide: SystemDataService, useValue: { get_configuration: () => of({ CB_fees_account: 'FRAIS_CB' }) } },
+        { provide: StripeService, useValue: stripeService },
+        { provide: StripeReconciliationHealthService, useValue: {} },
+      ],
+    }).compileComponents();
+  });
+
+  afterEach(() => {
+    environment.portable_training = originalTraining;
+    environment.production = originalProduction;
+  });
+
+  for (const scenario of [
+    { training: true, production: true, expected: 'test', readOnly: false },
+    { training: true, production: false, expected: 'test', readOnly: false },
+    { training: false, production: true, expected: 'live', readOnly: false },
+    { training: false, production: false, expected: 'live', readOnly: true },
+  ] as const) {
+    it(`uses ${scenario.expected} with training=${scenario.training}, production=${scenario.production} even when live is selected`, async () => {
+      environment.portable_training = scenario.training;
+      environment.production = scenario.production;
+      const fixture = TestBed.createComponent(StripeReconciliationComponent);
+      const component = fixture.componentInstance;
+      spyOn(component, 'loadLines').and.resolveTo();
+      fixture.detectChanges();
+      await fixture.whenStable();
+      component.stripeSource = 'live';
+      await component.onStripeSourceChange();
+      fixture.detectChanges();
+
+      expect(component.effectiveStripeSource).toBe(scenario.expected);
+      expect(stripeService.listPayouts.calls.mostRecent().args).toEqual([scenario.expected]);
+      expect(stripeService.getWebhookHealth.calls.mostRecent().args).toEqual([scenario.expected]);
+      expect(component.isProductionReadOnlyMode).toBe(scenario.readOnly);
+      const page: HTMLElement = fixture.nativeElement;
+      expect(page.querySelector('#stripeSourceLive') !== null).toBe(!scenario.training && !scenario.production);
+      if (scenario.training) expect(page.querySelector('[role="status"]')!.textContent).toContain('mode Test');
+    });
+  }
 });

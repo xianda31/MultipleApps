@@ -1122,13 +1122,13 @@
       ]
     },
     {
-      "id": "comptabilite",
-      "title": "Comptabilite",
-      "summary": "Contrôler les encaissements, préparer les dépôts, rapprocher la banque et analyser les écritures.",
-      "routeKey": "BooksOverview",
+      "id": "tresorerie",
+      "title": "Trésorerie",
+      "summary": "Contrôler les espèces, les chèques et les rapprochements bancaire et Stripe.",
+      "routeKey": "CashBoxStatus",
       "nav": {
-        "menuTitle": "Comptabilite",
-        "icon": "bi-calculator",
+        "menuTitle": "Trésorerie",
+        "icon": "bi-bank",
         "groupLevel": "Administrateur"
       },
       "blocks": [
@@ -1178,9 +1178,9 @@
           "summary": "Comparer les espèces en caisse au montant enregistré et préparer les dépôts.",
           "routeKey": "CashBoxStatus",
           "nav": {
-            "menuTitle": "Comptabilite",
+            "menuTitle": "Trésorerie",
             "subMenuTitle": "espèces et chèques",
-            "icon": "bi-calculator",
+            "icon": "bi-bank",
             "groupLevel": "Administrateur"
           },
           "blocks": [
@@ -1217,6 +1217,17 @@
                 "Un alignement de caisse enregistre une correction : il ne remplace pas la recherche de la vente ou de l’écriture à l’origine de l’écart.",
                 "Ne valider un retrait qu’à partir du montant réellement préparé."
               ]
+            },
+            {
+              "id": "historique-especes",
+              "type": "procedure",
+              "title": "Consulter les mouvements d’espèces",
+              "steps": [
+                "Dans Trésorerie > espèces et chèques, ouvrir l’onglet Espèces et consulter « Historique des espèces ».",
+                "Contrôler les entrées, les sorties et le solde après chaque mouvement. Les retraits pour dépôt diminuent ce solde même avant leur rapprochement bancaire.",
+                "Les 15 dernières opérations sont affichées par défaut. Activer « Toutes les opérations » pour consulter la saison entière ; le cumul tient toujours compte des mouvements précédents.",
+                "Utiliser l’icône œil pour ouvrir l’écriture concernée."
+              ]
             }
           ]
         },
@@ -1226,9 +1237,9 @@
           "summary": "Gérer les chèques en caisse et suivre leurs remises et les écarts associés.",
           "routeKey": "Cheques",
           "nav": {
-            "menuTitle": "Comptabilite",
+            "menuTitle": "Trésorerie",
             "subMenuTitle": "espèces et chèques",
-            "icon": "bi-calculator",
+            "icon": "bi-bank",
             "groupLevel": "Administrateur"
           },
           "blocks": [
@@ -1279,9 +1290,9 @@
           "summary": "Associer les dépôts, encaissements et virements annoncés aux mouvements du relevé bancaire.",
           "routeKey": "BankReconciliation",
           "nav": {
-            "menuTitle": "Comptabilite",
+            "menuTitle": "Trésorerie",
             "subMenuTitle": "rapprochement bancaire",
-            "icon": "bi-calculator",
+            "icon": "bi-bank",
             "groupLevel": "Administrateur"
           },
           "blocks": [
@@ -1297,6 +1308,7 @@
               "type": "procedure",
               "title": "Rapprocher un relevé bancaire",
               "steps": [
+                "Choisir « Compte courant » ou « Compte épargne ». Les mouvements, montants et opérations non pointées affichés correspondent au compte sélectionné.",
                 "Sélectionner le relevé bancaire à traiter.",
                 "Examiner les opérations non pointées et leurs références.",
                 "Rattacher les dépôts d’espèces, remises de chèques et autres mouvements à la ligne bancaire correspondante.",
@@ -1312,17 +1324,145 @@
                 "Le rapprochement confirme une correspondance comptable ; il ne corrige pas automatiquement une référence erronée ou une vente mal enregistrée.",
                 "En l’absence de correspondance certaine, laisser l’opération non pointée et vérifier les pièces justificatives."
               ]
+            },
+            {
+              "id": "consulter-epargne",
+              "type": "text",
+              "paragraphs": [
+                "La vue Compte épargne présente les entrées, les sorties et le solde par relevé, ainsi que les informations et commentaires des écritures. Les virements annoncés par les adhérents restent dans la vue Compte courant."
+              ]
+            }
+          ]
+        },
+        {
+          "id": "stripe-rapprochement",
+          "title": "rapprochement Stripe",
+          "summary": "Controle des paiements Stripe et ecarts.",
+          "routeKey": "StripeReconciliation",
+          "nav": {
+            "menuTitle": "Trésorerie",
+            "subMenuTitle": "rapprochement Stripe",
+            "icon": "bi-bank",
+            "groupLevel": "Administrateur"
+          },
+          "blocks": [
+            {
+              "id": "introduction",
+              "type": "text",
+              "paragraphs": [
+                "Controle des paiements Stripe et ecarts."
+              ]
+            },
+            {
+              "id": "fonctionnalites",
+              "type": "list",
+              "title": "Fonctionnalités couvertes",
+              "items": [
+                "Suivi des statuts de transaction.",
+                "Recherche des incoherences avec la comptabilite."
+              ]
+            },
+            {
+              "id": "parcours-conseille",
+              "type": "procedure",
+              "title": "Parcours conseillé",
+              "steps": [
+                "Filtrer la periode.",
+                "Investiguer les statuts incoherents."
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "comptabilite",
+      "title": "Comptabilité",
+      "summary": "Consulter le journal, saisir les écritures et analyser le compte de résultat et le bilan.",
+      "routeKey": "BooksList",
+      "nav": {
+        "menuTitle": "Comptabilité",
+        "icon": "bi-calculator",
+        "groupLevel": "Administrateur"
+      },
+      "blocks": [
+        {
+          "id": "introduction",
+          "type": "text",
+          "paragraphs": [
+            "Consulter le journal, saisir les écritures et analyser le compte de résultat et le bilan."
+          ]
+        },
+        {
+          "id": "fonctionnalites",
+          "type": "list",
+          "title": "Fonctionnalités couvertes",
+          "items": [
+            "Journal des écritures et export Excel.",
+            "Saisie et correction des écritures selon les règles comptables.",
+            "Compte de résultat et bilan de la saison."
+          ]
+        },
+        {
+          "id": "points-vigilance",
+          "type": "attention",
+          "title": "Droits et corrections",
+          "messages": [
+            "Le journal est accessible aux Administrateurs. La suppression des écritures reste réservée au Système.",
+            "La caisse et les rapprochements se trouvent dans le menu Trésorerie."
+          ]
+        }
+      ],
+      "children": [
+        {
+          "id": "outils-base-donnees",
+          "title": "journal des écritures",
+          "summary": "Consultation et export du journal comptable ; suppression réservée au Système.",
+          "routeKey": "BooksList",
+          "nav": {
+            "menuTitle": "Comptabilité",
+            "subMenuTitle": "journal des écritures",
+            "icon": "bi-calculator",
+            "groupLevel": "Administrateur"
+          },
+          "blocks": [
+            {
+              "id": "introduction",
+              "type": "text",
+              "paragraphs": [
+                "Consultation et export du journal comptable ; suppression réservée au Système."
+              ]
+            },
+            {
+              "id": "fonctionnalites",
+              "type": "list",
+              "title": "Fonctionnalités couvertes",
+              "items": [
+                "Consultation des écritures, tri et export Excel.",
+                "Ouverture d’une écriture et consultation des justificatifs.",
+                "Suppression après confirmation, uniquement avec le niveau Système."
+              ]
+            },
+            {
+              "id": "parcours-conseille",
+              "type": "procedure",
+              "title": "Parcours conseillé",
+              "steps": [
+                "Ouvrir Comptabilité > journal des écritures.",
+                "Rechercher l’écriture et utiliser l’icône œil pour la consulter.",
+                "Utiliser l’export Excel si nécessaire."
+              ]
             }
           ]
         },
         {
           "id": "compta-ecriture",
-          "title": "ecriture",
+          "title": "saisir une écriture",
           "summary": "Consulter ou corriger une écriture comptable avec les droits administrateur.",
           "routeKey": "BooksEditor",
           "nav": {
-            "menuTitle": "Comptabilite",
-            "subMenuTitle": "ecriture",
+            "menuTitle": "Comptabilité",
+            "subMenuTitle": "saisir une écriture",
             "icon": "bi-calculator",
             "groupLevel": "Administrateur"
           },
@@ -1351,19 +1491,20 @@
               "title": "Correction sensible",
               "messages": [
                 "Ne pas supprimer une écriture uniquement pour contourner un contrôle de doublon : vérifier d’abord qu’elle est réellement incorrecte.",
-                "Les écritures d’une saison dont les écritures sont verrouillées ne peuvent pas être modifiées."
+                "Les écritures d’une saison dont les écritures sont verrouillées ne peuvent pas être modifiées.",
+                "La suppression depuis le journal est réservée au Système ; un Administrateur ne dispose pas de cette action."
               ]
             }
           ]
         },
         {
           "id": "compta-resultats",
-          "title": "resultats",
+          "title": "compte de résultat",
           "summary": "Analyse revenus/charges par periode.",
           "routeKey": "ExpenseAndRevenue",
           "nav": {
-            "menuTitle": "Comptabilite",
-            "subMenuTitle": "resultats",
+            "menuTitle": "Comptabilité",
+            "subMenuTitle": "compte de résultat",
             "icon": "bi-calculator",
             "groupLevel": "Administrateur"
           },
@@ -1401,7 +1542,7 @@
           "summary": "Vue de synthese comptable globale.",
           "routeKey": "Balance",
           "nav": {
-            "menuTitle": "Comptabilite",
+            "menuTitle": "Comptabilité",
             "subMenuTitle": "bilan",
             "icon": "bi-calculator",
             "groupLevel": "Administrateur"
@@ -1436,12 +1577,11 @@
         },
         {
           "id": "compta-synthese",
-          "title": "synthese",
-          "summary": "Acces a la base comptable de synthese.",
+          "title": "ancienne synthèse (accès historique)",
+          "summary": "Ancienne page conservée pour les liens historiques, retirée du menu principal.",
           "routeKey": "BooksOverview",
           "nav": {
-            "menuTitle": "Comptabilite",
-            "subMenuTitle": "synthese",
+            "menuTitle": "Comptabilité",
             "icon": "bi-calculator",
             "groupLevel": "Administrateur"
           },
@@ -1450,25 +1590,18 @@
               "id": "introduction",
               "type": "text",
               "paragraphs": [
-                "Acces a la base comptable de synthese."
+                "Ancienne page conservée pour les liens historiques, retirée du menu principal."
               ]
             },
             {
-              "id": "fonctionnalites",
+              "id": "remplacements",
               "type": "list",
-              "title": "Fonctionnalités couvertes",
+              "title": "Pages à utiliser",
               "items": [
-                "Vue agregee des ecritures.",
-                "Navigation rapide dans la base comptable."
-              ]
-            },
-            {
-              "id": "parcours-conseille",
-              "type": "procedure",
-              "title": "Parcours conseillé",
-              "steps": [
-                "Selectionner la vue de synthese.",
-                "Explorer les sections pour audit rapide."
+                "Trésorerie > espèces et chèques : état de caisse, historique des espèces et explorateur de chèques.",
+                "Trésorerie > rapprochement bancaire : compte courant et compte épargne.",
+                "Comptabilité > compte de résultat : charges et recettes.",
+                "Comptabilité > bilan : soldes, créances et avoirs adhérents (montants cliquables)."
               ]
             }
           ]
@@ -1476,13 +1609,12 @@
       ]
     },
     {
-      "id": "stripe",
-      "title": "Stripe",
-      "summary": "Pilotage des paiements en ligne et des remboursements.",
-      "routeKey": "StripeReconciliation",
+      "id": "outils",
+      "title": "Outils",
+      "summary": "Remboursements Stripe et opérations système, selon les droits de chaque entrée.",
       "nav": {
-        "menuTitle": "Stripe",
-        "icon": "bi-credit-card",
+        "menuTitle": "Outils",
+        "icon": "bi-database-fill-gear",
         "groupLevel": "Administrateur"
       },
       "blocks": [
@@ -1490,7 +1622,7 @@
           "id": "introduction",
           "type": "text",
           "paragraphs": [
-            "Pilotage des paiements en ligne et des remboursements."
+            "Remboursements Stripe et opérations système, selon les droits de chaque entrée."
           ]
         },
         {
@@ -1498,8 +1630,10 @@
           "type": "list",
           "title": "Fonctionnalités couvertes",
           "items": [
-            "Rapprochement des paiements Stripe.",
-            "Traitement des remboursements."
+            "Remboursements Stripe, accessibles aux Administrateurs.",
+            "Reglages systeme.",
+            "Gestion des droits d acces.",
+            "Sauvegarde comptable et maintenance."
           ]
         },
         {
@@ -1507,60 +1641,31 @@
           "type": "procedure",
           "title": "Parcours conseillé",
           "steps": [
-            "Verifier les paiements a rapprocher.",
-            "Traiter les remboursements puis controler le statut."
+            "Valider le niveau de droit necessaire avant action.",
+            "Appliquer le changement cible.",
+            "Verifier l impact metier apres execution."
+          ]
+        },
+        {
+          "id": "points-vigilance",
+          "type": "attention",
+          "title": "Points de vigilance",
+          "messages": [
+            "Les operations techniques doivent etre precedees d une verification et d une sauvegarde.",
+            "La visibilité du menu Outils ne donne pas accès à tous ses sous-menus : configuration, droits d’accès et sauvegarde comptable restent réservés au Système."
           ]
         }
       ],
       "children": [
         {
-          "id": "stripe-rapprochement",
-          "title": "rapprochement",
-          "summary": "Controle des paiements Stripe et ecarts.",
-          "routeKey": "StripeReconciliation",
-          "nav": {
-            "menuTitle": "Stripe",
-            "subMenuTitle": "rapprochement",
-            "icon": "bi-credit-card",
-            "groupLevel": "Administrateur"
-          },
-          "blocks": [
-            {
-              "id": "introduction",
-              "type": "text",
-              "paragraphs": [
-                "Controle des paiements Stripe et ecarts."
-              ]
-            },
-            {
-              "id": "fonctionnalites",
-              "type": "list",
-              "title": "Fonctionnalités couvertes",
-              "items": [
-                "Suivi des statuts de transaction.",
-                "Recherche des incoherences avec la comptabilite."
-              ]
-            },
-            {
-              "id": "parcours-conseille",
-              "type": "procedure",
-              "title": "Parcours conseillé",
-              "steps": [
-                "Filtrer la periode.",
-                "Investiguer les statuts incoherents."
-              ]
-            }
-          ]
-        },
-        {
           "id": "stripe-remboursement",
-          "title": "remboursement",
+          "title": "remboursements Stripe",
           "summary": "Execution et suivi des remboursements Stripe.",
           "routeKey": "StripeRefunds",
           "nav": {
-            "menuTitle": "Stripe",
-            "subMenuTitle": "remboursement",
-            "icon": "bi-credit-card",
+            "menuTitle": "Outils",
+            "subMenuTitle": "remboursements Stripe",
+            "icon": "bi-database-fill-gear",
             "groupLevel": "Administrateur"
           },
           "blocks": [
@@ -1587,95 +1692,6 @@
               "steps": [
                 "Identifier le paiement cible.",
                 "Lancer le remboursement et verifier le statut final."
-              ]
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "id": "outils",
-      "title": "Outils",
-      "summary": "Configuration, droits et operations administratives sensibles.",
-      "routeKey": "SysConf",
-      "nav": {
-        "menuTitle": "Outils",
-        "icon": "bi-database-fill-gear",
-        "groupLevel": "Systeme"
-      },
-      "blocks": [
-        {
-          "id": "introduction",
-          "type": "text",
-          "paragraphs": [
-            "Configuration, droits et operations administratives sensibles."
-          ]
-        },
-        {
-          "id": "fonctionnalites",
-          "type": "list",
-          "title": "Fonctionnalités couvertes",
-          "items": [
-            "Reglages systeme.",
-            "Gestion des droits d acces.",
-            "Sauvegarde comptable et maintenance."
-          ]
-        },
-        {
-          "id": "parcours-conseille",
-          "type": "procedure",
-          "title": "Parcours conseillé",
-          "steps": [
-            "Valider le niveau de droit necessaire avant action.",
-            "Appliquer le changement cible.",
-            "Verifier l impact metier apres execution."
-          ]
-        },
-        {
-          "id": "points-vigilance",
-          "type": "attention",
-          "title": "Points de vigilance",
-          "messages": [
-            "Les operations techniques doivent etre precedees d une verification et d une sauvegarde."
-          ]
-        }
-      ],
-      "children": [
-        {
-          "id": "outils-base-donnees",
-          "title": "base de donnees",
-          "summary": "Consultation de la base comptable/listes techniques.",
-          "routeKey": "BooksList",
-          "nav": {
-            "menuTitle": "Outils",
-            "subMenuTitle": "base de donnees",
-            "icon": "bi-database-fill-gear",
-            "groupLevel": "Systeme"
-          },
-          "blocks": [
-            {
-              "id": "introduction",
-              "type": "text",
-              "paragraphs": [
-                "Consultation de la base comptable/listes techniques."
-              ]
-            },
-            {
-              "id": "fonctionnalites",
-              "type": "list",
-              "title": "Fonctionnalités couvertes",
-              "items": [
-                "Acces aux listes de donnees back.",
-                "Verification technique des enregistrements."
-              ]
-            },
-            {
-              "id": "parcours-conseille",
-              "type": "procedure",
-              "title": "Parcours conseillé",
-              "steps": [
-                "Ouvrir la base de donnees depuis Outils.",
-                "Rechercher l enregistrement cible."
               ]
             }
           ]

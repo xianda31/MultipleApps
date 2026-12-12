@@ -7,6 +7,7 @@ import { ToastService } from '../../../common/services/toast.service';
 import { SystemDataService } from '../../../common/services/system-data.service';
 import { NgbTooltipModule } from '@ng-bootstrap/ng-bootstrap';
 import { TRANSACTION_ID } from '../../../common/interfaces/accounting.interface';
+import { environment } from '../../../../environments/environment';
 
 interface StripeCharge {
   chargeId: string;
@@ -34,6 +35,8 @@ interface StripeCharge {
   styleUrl: './stripe-refunds.component.scss'
 })
 export class StripeRefundsComponent implements OnInit {
+  readonly portableTraining = environment.portable_training;
+  readonly stripeSource: 'test' | 'live' = this.portableTraining ? 'test' : 'live';
   
   charges: StripeCharge[] = [];
   selectedCharge: StripeCharge | null = null;
@@ -59,9 +62,6 @@ export class StripeRefundsComponent implements OnInit {
   ) {
     this.season = this.systemDataService.get_local_season();
   }
-
-  // page remboursements opère toujours en live (action réelle sur données prod)
-  private readonly stripeSource: 'test' | 'live' = 'live';
 
   ngOnInit() {
     this.loadCharges();

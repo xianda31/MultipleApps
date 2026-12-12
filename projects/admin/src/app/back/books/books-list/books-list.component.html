@@ -2,7 +2,7 @@
 
   <div class="card-header">
     <div class="d-flex justify-content-between align-items-center">
-      <h5>Ecritures comptables
+      <h5>Journal des écritures
       </h5>
 
       <div class="d-flex align-items-center justify-content-between gap-4">
@@ -99,7 +99,7 @@
                 <button class="btn btn-sm btn-outline-primary" (click)="show_book_entry(entry.id)">
                   <i class="bi bi-eye"></i>
                 </button>
-                <button class="btn btn-sm btn-outline-warning" (click)="delete_book_entry(entry)">
+                <button *ngIf="canDeleteEntries" class="btn btn-sm btn-outline-warning" (click)="delete_book_entry(entry)" aria-label="Supprimer l'écriture">
                   <i class="bi bi-trash3"></i>
                 </button>
               </div>

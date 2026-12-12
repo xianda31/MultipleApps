@@ -73,4 +73,24 @@ describe('back route access policy', () => {
     expect(canAccess(BACK_ROUTE_PATHS.CashBoxStatus)).withContext('Admin screen').toBeFalse();
     expect(canAccess(BACK_ROUTE_PATHS.BookBackup)).withContext('System screen').toBeFalse();
   });
+
+  it('separates treasury and accounting without exposing system tools to Administrators', () => {
+    const treasury = STATIC_MENUS.find(menu => menu.key === 'tresorerie')!;
+    const accounting = STATIC_MENUS.find(menu => menu.key === 'comptabilite')!;
+    const tools = STATIC_MENUS.find(menu => menu.key === 'outils')!;
+    expect(treasury.subMenus!.map(menu => menu.route)).toEqual([
+      BACK_ROUTE_PATHS.CashBoxStatus, BACK_ROUTE_PATHS.BankReconciliation, BACK_ROUTE_PATHS.StripeReconciliation,
+    ]);
+    expect(accounting.subMenus!.map(menu => menu.route)).toEqual([
+      BACK_ROUTE_PATHS.BooksList, BACK_ROUTE_PATHS.BooksEditor, BACK_ROUTE_PATHS.ExpenseAndRevenue, BACK_ROUTE_PATHS.Balance,
+    ]);
+    const adminLevel = Group_priorities[Group_names.Admin];
+    expect(tools.minLevel).toBe(adminLevel);
+    expect(tools.subMenus!.filter(menu => menu.minLevel! <= adminLevel).map(menu => menu.route))
+      .toEqual([BACK_ROUTE_PATHS.StripeRefunds]);
+    expect(getBackRouteMinimumLevel(BACK_ROUTE_PATHS.BooksList)).toBe(adminLevel);
+    expect(getBackRouteMinimumLevel(BACK_ROUTE_PATHS.BooksList)).toBeGreaterThan(Group_priorities[Group_names.Editor]);
+    expect(flattenMenus(STATIC_MENUS).some(menu => menu.route === BACK_ROUTE_PATHS.BooksOverview)).toBeFalse();
+    expect(getBackRouteAccess(BACK_ROUTE_PATHS.BooksOverviewReport)).toBe(BACK_ROUTE_ACCESS.BooksOverviewReport);
+  });
 });

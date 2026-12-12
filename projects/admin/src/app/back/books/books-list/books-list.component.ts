@@ -13,6 +13,8 @@ import { GetConfirmationComponent } from '../../../common/modals/get-confirmatio
 import { InvoiceSelectComponent } from '../invoice-select/invoice-select';
 import { InvoiceService } from '../../../common/services/invoice.service';
 import { ToastService } from '../../../common/services/toast.service';
+import { GroupService } from '../../../common/authentification/group.service';
+import { Group_names, Group_priorities } from '../../../common/authentification/group.interface';
 
 @Component({
   selector: 'app-books-list',
@@ -31,6 +33,7 @@ export class BooksListComponent {
   book_entries!: BookEntry[];
   truncature = '1.2-2';  // '1.0-0';// '1.2-2';  //
   isMobilePortrait: boolean = false;
+  canDeleteEntries = false;
   private scrollPositionToRestore: number | null = null;
   constructor(
     private bookService: BookService,
@@ -41,6 +44,7 @@ export class BooksListComponent {
     private modalService: NgbModal,
     private invoiceService: InvoiceService,
     private toastService: ToastService,
+    private groupService: GroupService,
 
   ) {
   }
@@ -55,6 +59,12 @@ export class BooksListComponent {
   }
 
   ngOnInit() {
+    this.groupService.getUserAccreditation().then(
+      accreditation => this.canDeleteEntries = accreditation.level >= Group_priorities[Group_names.System],
+    ).catch(error => {
+      console.error('[BooksList] Unable to load deletion permission', error);
+      this.toastService.showError('Droits comptables', 'Impossible de vérifier le droit de suppression.');
+    });
     this.scrollPositionToRestore = this.backNavigationService.takeBooksListScrollPosition();
     this.slice_start = this.bookService.get_slice_back();
     this.loaded = false;
@@ -185,6 +195,10 @@ export class BooksListComponent {
   }
 
   async delete_book_entry(book_entry: BookEntry) {
+    if (!this.canDeleteEntries) {
+      this.toastService.showWarning('Suppression non autorisée', 'La suppression des écritures est réservée au Système.');
+      return;
+    }
 
     const modalRef = this.modalService.open(GetConfirmationComponent, { centered: true });
     modalRef.componentInstance.title = 'Confirmer la suppression';

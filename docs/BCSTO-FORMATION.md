@@ -64,6 +64,14 @@ mise à jour de l'application ou des outputs Amplify.
 - **Paiement :** régler ppBCSTO sur **Test** et vérifier le mode avant toute
   opération. Le terminal est physique ; un paiement accepté nécessite une
   carte de test. Ne jamais utiliser le mode Production pendant la formation.
+- **Rapprochement et remboursements Stripe :** la version formation demande
+  explicitement le mode **Test** sur ces deux pages, sans sélecteur Live.
+  Les opérations ne sont pas fictives : elles consultent les transactions
+  Stripe de test et peuvent créer des remboursements de test et des écritures
+  dans la sandbox. Le backend sandbox doit être configuré avec une clé Stripe
+  de test. Cela ne neutralise pas les envois de mails.
+  Les anciennes clés USB peuvent encore demander le mode Live sur ces pages :
+  les régénérer avec cette correction avant de les utiliser.
 
 ## Régénération par le responsable technique
 

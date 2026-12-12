@@ -25,7 +25,7 @@ export const BACK_ROUTE_ACCESS = {
   Balance: { minimumGroup: Group_names.Admin, helpTopicId: 'compta-bilan' },
   BooksOverview: { minimumGroup: Group_names.Admin, helpTopicId: 'compta-synthese' },
   BooksOverviewReport: { minimumGroup: Group_names.Admin, helpTopicId: 'compta-synthese' },
-  BooksList: { minimumGroup: Group_names.System, helpTopicId: 'outils-base-donnees' },
+  BooksList: { minimumGroup: Group_names.Admin, helpTopicId: 'outils-base-donnees' },
   BooksEditor: { minimumGroup: Group_names.Admin, helpTopicId: 'compta-ecriture' },
   BooksEditorId: { minimumGroup: Group_names.Admin, helpTopicId: 'compta-ecriture' },
   SysConf: { minimumGroup: Group_names.System, helpTopicId: 'outils-configuration' },
