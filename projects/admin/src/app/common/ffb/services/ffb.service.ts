@@ -517,22 +517,47 @@ export class FFB_proxyService {
   async getTournamentTeams(groupSessionId: string, tournament?: any): Promise<TournamentTeams> {   // VALIDATED
     try {
       await this.ensureConfigReady();
-      const restOperation = get({
-        apiName: this.API_NAME,
-        path: this.buildPath(FFB_ENDPOINTS.tournamentTeam),
-        options: this.withTraceHeaders({
-          queryParams: {
-            groupSessionId: groupSessionId,
-            currentPage: '1',
-            maxPerPage: '80'
-          }
-        })
-      });
-      const { body } = await restOperation.response;
-      const json = await body.json();
+      const allItems: unknown[] = [];
+      let currentPage = 1;
+      let totalPages = 1;
+      let pagination: Record<string, unknown> | undefined;
 
-      // Convert V2 TeamSearchResponse to TournamentTeams with session metadata
-      return toTournamentTeamsFromV2(json, groupSessionId, tournament);
+      while (currentPage <= totalPages) {
+        const restOperation = get({
+          apiName: this.API_NAME,
+          path: this.buildPath(FFB_ENDPOINTS.tournamentTeam),
+          options: this.withTraceHeaders({
+            queryParams: {
+              groupSessionId,
+              currentPage: String(currentPage),
+              maxPerPage: '80',
+            }
+          })
+        });
+        const { body } = await restOperation.response;
+        const json = await body.json() as any;
+        const pageItems = Array.isArray(json?.items) ? json.items : [];
+        allItems.push(...pageItems);
+        pagination = json?.pagination && typeof json.pagination === 'object'
+          ? json.pagination
+          : undefined;
+        const reportedPage = Number(pagination?.['current_page']);
+        const reportedTotal = Number(pagination?.['total_pages']);
+        totalPages = Number.isInteger(reportedTotal) && reportedTotal > 0
+          ? reportedTotal
+          : pagination?.['has_next_page'] === true ? currentPage + 1 : 1;
+        currentPage = (Number.isInteger(reportedPage) && reportedPage > 0 ? reportedPage : currentPage) + 1;
+      }
+
+      return toTournamentTeamsFromV2({
+        items: allItems,
+        pagination: pagination ? {
+          ...pagination,
+          current_page: 1,
+          total_items: Number(pagination['total_items']) || allItems.length,
+          total_pages: totalPages,
+        } : undefined,
+      }, groupSessionId, tournament);
     } catch (error) {
       console.error('[FFB Service] getTournamentTeams failed:', error);
       throw error;

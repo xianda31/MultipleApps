@@ -1067,7 +1067,7 @@ export class FeesCollectorService {
 
   async set_game(tournament: club_tournament_extended): Promise<void> {
     const generation = this.playersSyncGeneration;
-    const playerData = await firstValueFrom(this.tournamentService.getTournamentTeams(tournament.id.toString(), { refresh: false }).pipe(
+    const playerData = await firstValueFrom(this.tournamentService.getTournamentTeams(tournament.id.toString(), { refresh: true }).pipe(
       map((tteams: TournamentTeams) => tteams.items),
       map((items) => items.flatMap((team) => team.players.map((player, idx) => ({ player, teamId: team.id, playerIndex: idx })))),
     ));

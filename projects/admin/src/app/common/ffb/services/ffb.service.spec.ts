@@ -55,6 +55,48 @@ describe('FFB team registration requests', () => {
     expect(fetchSpy).toHaveBeenCalledTimes(1);
   });
 
+  it('loads every page of registered tournament teams', async () => {
+    fetchSpy.and.callFake(async (input: RequestInfo | URL) => {
+      const page = Number(new URL(String(input)).searchParams.get('currentPage'));
+      const team = (id: number) => ({
+        id,
+        iv: 0,
+        currentTeamEntry: { id: 1000 + id },
+        players: [{
+          id: 2000 + id,
+          ffbId: 30000000 + id,
+          firstName: 'Jean',
+          lastName: 'Test',
+          season: { id: 38, ranking: { ic: 0, iv: 0, pe: 0, pec: 0, pp: 0, ppc: 0 } },
+        }, {
+          id: 4000 + id,
+          ffbId: 50000000 + id,
+          firstName: 'Marie',
+          lastName: 'Test',
+          season: { id: 38, ranking: { ic: 0, iv: 0, pe: 0, pec: 0, pp: 0, ppc: 0 } },
+        }],
+      });
+      return new Response(JSON.stringify({
+        items: page === 1 ? Array.from({ length: 37 }, (_, index) => team(index + 1))
+          : [team(38), team(39), team(40), team(41), team(42), team(43), team(44), team(45), team(46), team(47), team(48), team(49), team(50)],
+        pagination: {
+          current_page: page,
+          total_pages: 2,
+          total_items: 50,
+          has_next_page: page < 2,
+        },
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    });
+
+    const result = await service.getTournamentTeams('516676');
+
+    expect(result.items.length).toBe(50);
+    expect(result.items[49].id).toBe(50);
+    expect(result.pagination?.total_items).toBe(50);
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect(String(fetchSpy.calls.all()[1].args[0])).toContain('currentPage=2');
+  });
+
   it('finds the regularity group by label, regardless of other groups', async () => {
     fetchSpy.and.resolveTo(new Response(JSON.stringify({
       items: [{
