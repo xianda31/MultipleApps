@@ -78,7 +78,7 @@ describe('FFB team registration requests', () => {
       });
       return new Response(JSON.stringify({
         items: page === 1 ? Array.from({ length: 37 }, (_, index) => team(index + 1))
-          : [team(38), team(39), team(40), team(41), team(42), team(43), team(44), team(45), team(46), team(47), team(48), team(49), team(50)],
+          : Array.from({ length: 13 }, (_, index) => team(index + 38)),
         pagination: {
           current_page: page,
           total_pages: 2,
@@ -95,6 +95,19 @@ describe('FFB team registration requests', () => {
     expect(result.pagination?.total_items).toBe(50);
     expect(fetchSpy).toHaveBeenCalledTimes(2);
     expect(String(fetchSpy.calls.all()[1].args[0])).toContain('currentPage=2');
+  });
+
+  it('rejects an unavailable subsequent page rather than returning a partial list', async () => {
+    fetchSpy.and.callFake(async (input: RequestInfo | URL) => {
+      const page = Number(new URL(String(input)).searchParams.get('currentPage'));
+      return page === 1 ? new Response(JSON.stringify({
+        items: [], pagination: { current_page: 1, total_pages: 2 },
+      }), { status: 200 }) : new Response('{}', { status: 400 });
+    });
+    spyOn(console, 'error');
+
+    await expectAsync(service.getTournamentTeams('516676')).toBeRejected();
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
   });
 
   it('finds the regularity group by label, regardless of other groups', async () => {

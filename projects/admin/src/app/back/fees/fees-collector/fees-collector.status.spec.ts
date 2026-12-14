@@ -127,11 +127,13 @@ describe('FeesCollectorService tournament status', () => {
     const { service, game } = setup();
     const selected = tournament();
     const teams = new Subject<{ items: never[] }>();
+    const getTournamentTeams = jasmine.createSpy('getTournamentTeams').and.returnValue(teams);
     Object.assign(service, {
       tournament: selected, game, playersSyncGeneration: 1,
-      tournamentService: { getTournamentTeams: () => teams },
+      tournamentService: { getTournamentTeams },
     });
     const loading = service.set_game(selected);
+    expect(getTournamentTeams).toHaveBeenCalledOnceWith('1', { refresh: true });
     Object.assign(service, { playersSyncGeneration: 2, tournament: null });
     teams.next({ items: [] });
     await expectAsync(loading).toBeRejectedWithError('Tournament changed while loading its players');

@@ -535,18 +535,23 @@ export class FFB_proxyService {
           })
         });
         const { body } = await restOperation.response;
-        const json = await body.json() as any;
-        const pageItems = Array.isArray(json?.items) ? json.items : [];
-        allItems.push(...pageItems);
-        pagination = json?.pagination && typeof json.pagination === 'object'
-          ? json.pagination
+        const json: unknown = await body.json();
+        if (typeof json !== 'object' || json === null || !('items' in json) || !Array.isArray(json.items)) {
+          throw new Error('La liste des paires FFB est invalide.');
+        }
+        allItems.push(...json.items);
+        pagination = 'pagination' in json && typeof json.pagination === 'object' && json.pagination !== null
+          ? json.pagination as Record<string, unknown>
           : undefined;
         const reportedPage = Number(pagination?.['current_page']);
+        if (pagination?.['current_page'] !== undefined && reportedPage !== currentPage) {
+          throw new Error('La pagination des paires FFB est incohérente.');
+        }
         const reportedTotal = Number(pagination?.['total_pages']);
         totalPages = Number.isInteger(reportedTotal) && reportedTotal > 0
           ? reportedTotal
           : pagination?.['has_next_page'] === true ? currentPage + 1 : 1;
-        currentPage = (Number.isInteger(reportedPage) && reportedPage > 0 ? reportedPage : currentPage) + 1;
+        currentPage++;
       }
 
       return toTournamentTeamsFromV2({
