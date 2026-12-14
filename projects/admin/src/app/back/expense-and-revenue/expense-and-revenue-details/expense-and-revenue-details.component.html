@@ -1,100 +1,79 @@
-<div class="card mt-2">
+<div class="card mt-2 nice_shadow detail-card">
   <div class="card-header">
-    <h5 class="row ">
-      <div class="col">
-        {{key}} ( {{title}} )
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+      <div>
+        <h5 class="mb-0">{{ key }} · {{ title }}</h5>
+        <small class="text-muted">{{ rows.length }} écriture(s)</small>
       </div>
-      <div class="col-auto mx-auto">
-        {{total_amount | number:truncature:'fr'}} €
+      <div class="text-end">
+        <div class="text-muted small">Total du compte</div>
+        <strong class="fs-5">{{ total_amount | number:truncature:'fr' }} €</strong>
       </div>
-    </h5>
+    </div>
   </div>
 
-  <div *ngIf="type === 'revenue'" class="card-body">
-    <table class="table table-sm">
-      <thead>
-        <tr>
-          <th class="col">Date </th>
-          <th class="col">libellé </th>
-          <th class="col"> bénéficiaire</th>
+  <div class="card-body pb-2">
+    <label class="mobile-select-all form-check mb-2">
+      <input class="form-check-input" type="checkbox" [checked]="allVisibleSelected"
+        [disabled]="rows.length === 0" (change)="toggleVisibleRows()">
+      <span class="form-check-label">Tout sélectionner</span>
+    </label>
 
-          <th class="col text-end" *ngFor="let account of products_accounts ">{{account}}
-          </th>
-        </tr>
-      </thead>
-
-      <tbody>
-        <tr *ngFor="let revenue of revenues">
-          <td> {{revenue.date | date: 'dd/MM/yyyy'}} </td>
-          <td>{{revenue.label === '' ? revenue.tag : revenue.label}}</td>
-          <td>{{revenue.member}}</td>
-
-          <td *ngFor="let account of products_accounts " class="text-end">
-            {{revenue.values[account] | number:truncature:'fr'}}
-          </td>
-          <td>
-            <i (click)="show_book_entry(revenue.book_entry_id)" class="bi bi-eye"></i>
-          </td>
-        </tr>
-      </tbody>
-
-    </table>
+    <div class="table-responsive detail-table">
+      <table class="table table-sm table-hover align-middle mb-0">
+        <thead class="sticky-top table-light">
+          <tr>
+            <th class="selection-column text-center">
+              <input class="form-check-input" type="checkbox" [checked]="allVisibleSelected"
+                [disabled]="rows.length === 0" aria-label="Sélectionner toutes les lignes"
+                (change)="toggleVisibleRows()">
+            </th>
+            <th class="date-column">Date</th>
+            <th>Libellé</th>
+            <th class="comment-column">Commentaire</th>
+            <th class="amount-column text-end">Montant {{ key }}</th>
+            <th class="action-column"><span class="visually-hidden">Actions</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr *ngFor="let row of rows" [class.table-primary]="selectedRowIds.has(row.id)">
+            <td class="selection-cell text-center">
+              <input class="form-check-input" type="checkbox" [checked]="selectedRowIds.has(row.id)"
+                [attr.aria-label]="'Sélectionner ' + row.label" (change)="toggleRow(row.id)">
+            </td>
+            <td class="date-cell text-nowrap">{{ row.date | date:'dd/MM/yyyy' }}</td>
+            <td class="label-cell">
+              <span class="entry-label">{{ row.label || '—' }}</span>
+              <small *ngIf="row.member" class="d-block text-muted">{{ row.member }}</small>
+              <small *ngIf="row.tag" class="mobile-comment d-block text-body-secondary">{{ row.tag }}</small>
+            </td>
+            <td class="comment-column">{{ row.tag || '—' }}</td>
+            <td class="amount-cell text-end text-nowrap fw-semibold">
+              {{ row.amount | number:truncature:'fr' }} €
+            </td>
+            <td class="action-cell text-end">
+              <button class="btn btn-sm btn-outline-primary" type="button" title="Voir l'écriture complète"
+                [attr.aria-label]="'Voir l’écriture du ' + (row.date | date:'dd/MM/yyyy')"
+                (click)="show_book_entry(row.book_entry_id)">
+                <i class="bi bi-eye"></i>
+              </button>
+            </td>
+          </tr>
+          <tr *ngIf="rows.length === 0" class="empty-row">
+            <td colspan="6" class="text-center text-muted py-4">Aucune écriture pour ce compte.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
   </div>
-  <div *ngIf="type === 'expense'" class="card-body">
-    <table class="table table-sm">
-      <thead>
-        <tr>
-          <th class="col">Date </th>
-          <th class="col">libellé </th>
-          <!-- <th class="col"> bénéficiaire</th> -->
-          <th class="col text-end" *ngFor="let account of expenses_accounts ">{{account}}
-          </th>
-          <th></th>
-        </tr>
-      </thead>
 
-      <tbody>
-        <tr *ngFor="let expense of expenses">
-          <td>
-            {{expense.date | date: 'dd/MM/yyyy'}}
-          </td>
-          <td>{{expense.label === '' ? expense.tag : expense.label}}</td>
-          <!-- <td>{{expense.member}}</td> -->
-          <td *ngFor="let account of expenses_accounts " class="text-end">
-            {{expense.values[account] | number:truncature:'fr'}}
-          </td>
-          <td>
-            <i class="bi bi-eye" (click)="show_book_entry(expense.book_entry_id)"></i>
-          </td>
-        </tr>
-      </tbody>
-
-
-    </table>
-  </div>
-  <div class="card-footer">
-    <div class=" text-end">
+  <div class="card-footer detail-card-footer d-flex justify-content-between align-items-center gap-4">
+    <div *ngIf="selectedAmount !== 0" class="selected-total d-flex align-items-center gap-2">
+      <span class="text-muted small">montant total des ligne(s) sélectionnée(s) :</span>
+      <strong>{{ selectedAmount | number:truncature:'fr' }} €</strong>
+    </div>
+    <div class="ms-auto">
       <loc-back></loc-back>
     </div>
-    <!-- <div class=" d-inline-block text-end">
-        retour page précédente :
-          <button (click)="back_to_parent_page()" class="btn btn-primary btn-sm">
-            <i class="h6 bi-box-arrow-left"></i>
-          </button>
-      </div> -->
   </div>
-
-  <!-- <div *ngIf="type === 'expense'" class="card mt-2">
-  <div class="card-header">
-    <h5 class="row ">
-      <div class="col">
-        {{key}} ( {{title}} ) 
-      </div>
-      <div class="col-auto mx-auto">
-        {{total_amount}} €
-      </div>
-    </h5>
-
-  </div>
-
-</div> -->
+</div>

@@ -23,8 +23,8 @@
               <td>{{ row.member.email || 'Adresse absente' }}</td>
               <td>
                 {{ statusLabel(row) }}
-                @if (row.invitation?.status === 'pending' && row.invitation?.expiresAt) {
-                  <small class="d-block text-secondary">Expire le {{ row.invitation!.expiresAt! * 1000 | date:'dd/MM/yyyy à HH:mm' }}</small>
+                @if (row.invitation && row.invitation.status === 'pending' && row.invitation.expiresAt) {
+                  <small class="d-block text-secondary">Expire le {{ row.invitation.expiresAt * 1000 | date:'dd/MM/yyyy à HH:mm' }}</small>
                 }
               </td>
               <td>
