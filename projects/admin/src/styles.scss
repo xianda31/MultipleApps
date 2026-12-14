@@ -1,5 +1,43 @@
 @use "../public/scss/custom.scss";
 
+/* Keep the routed PDF viewer within the space between the title and footer. */
+.laptop-main-shell:has(app-pdf-viewer),
+.mobile-flex-container:has(app-pdf-viewer) {
+  height: 100dvh;
+  min-height: 0 !important;
+}
+
+.laptop-main-shell:has(app-pdf-viewer) {
+  align-self: flex-start;
+}
+
+.laptop-main-shell:has(app-pdf-viewer) > .flex-spacer,
+.mobile-flex-container:has(app-pdf-viewer) > .flex-spacer {
+  display: none;
+}
+
+.laptop-main-shell:has(app-pdf-viewer) > .laptop-topbar,
+.laptop-main-shell:has(app-pdf-viewer) > .footer-banner,
+.mobile-flex-container:has(app-pdf-viewer) > :not(.content-row) {
+  flex-shrink: 0;
+}
+
+.laptop-content-container:has(app-pdf-viewer),
+.content-row:has(app-pdf-viewer),
+.main-content:has(> app-pdf-viewer) {
+  display: flex;
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+.main-content:has(> app-pdf-viewer) {
+  flex-direction: column;
+}
+
+.main-content > app-pdf-viewer {
+  flex: 1 1 0;
+}
+
 // PDF Viewer modal — largeur proportionnelle à 2 pages A4 (ratio 1.414)
 .pdf-modal {
   .modal-dialog {

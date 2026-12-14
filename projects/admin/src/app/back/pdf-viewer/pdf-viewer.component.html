@@ -6,6 +6,11 @@
     </button>
 </div>
 
+<div *ngIf="isLoading && !pdfError" class="pdf-loading" role="status" aria-live="polite">
+    <div class="spinner-border text-primary" aria-hidden="true"></div>
+    <span>Chargement du document…</span>
+</div>
+
 <div *ngIf="pdfError" class="pdf-error">
     <div>
         {{ pdfError.split('\n')[0] }}
@@ -17,15 +22,16 @@
     </div>
 </div>
 
-<div class="row" *ngIf="presignedUrl && pdfDocument">
-    <div class="col-12 col-md-2" *ngIf="!hideRange">
+<div class="pdf-layout" *ngIf="presignedUrl && pdfDocument" [class.pdf-initial-render]="isLoading"
+    [style.--booklet-aspect-ratio]="bookletAspectRatio">
+    <div class="pdf-navigation" *ngIf="!hideRange">
         <div class="d-flex align-items-start w-100">
             <label class=" d-flex align-items-center text-nowrap text-muted small">{{ getCurrentPageLabel() }}</label>
             <input type="range" class="form-range flex-grow-1 ms-1" [min]="0" [max]="pagePairs.length"
                 [value]="displayIndex" (input)="goToPage(+$any($event.target).value)" [disabled]="isFlipping" step="1">
         </div>
     </div>
-    <div [class]="hideRange ? 'col-12' : 'col-12 col-md-10'">
+    <div class="pdf-stage">
         <div class="booklet-wrapper">
             <div class="booklet-book">
                 <!-- Page de gauche -->
@@ -34,7 +40,7 @@
                         <canvas #leftCanvas class="pdf-canvas"></canvas>
                     </div>
                     <!-- Canvas caché pour pré-charger la page de gauche suivante -->
-                    <div class="page-inner" style="position: absolute; opacity: 0; pointer-events: none;">
+                    <div class="page-inner" style="position: absolute; inset: 0; opacity: 0; pointer-events: none;">
                         <canvas #nextLeftCanvas class="pdf-canvas"></canvas>
                     </div>
                 </div>

@@ -16,7 +16,7 @@ import {  HttpUserPoolAuthorizer} from "aws-cdk-lib/aws-apigatewayv2-authorizers
 import { HttpLambdaIntegration } from "aws-cdk-lib/aws-apigatewayv2-integrations";
 import { Policy, PolicyStatement, Effect } from "aws-cdk-lib/aws-iam";
 import { AttributeType, BillingMode, CfnTable, Table } from "aws-cdk-lib/aws-dynamodb";
-import { BlockPublicAccess, Bucket, BucketEncryption, EventType } from "aws-cdk-lib/aws-s3";
+import { BlockPublicAccess, Bucket, BucketEncryption, CfnBucket, EventType } from "aws-cdk-lib/aws-s3";
 import { LambdaDestination } from "aws-cdk-lib/aws-s3-notifications";
 import { ffbProxy } from "./functions/ffb-proxy/resource";
 import { sesMailing } from "./functions/ses-mailing/resource";
@@ -144,6 +144,24 @@ for (const [model, variable] of [
 }
 
 const storageBucket = backend.storage.resources.bucket;
+const cfnStorageBucket = storageBucket.node.defaultChild as CfnBucket;
+cfnStorageBucket.corsConfiguration = {
+  corsRules: [{
+    allowedHeaders: ['*'],
+    allowedMethods: ['GET', 'PUT', 'HEAD', 'POST', 'DELETE'],
+    allowedOrigins: ['*'],
+    exposedHeaders: [
+      'Accept-Ranges',
+      'Content-Range',
+      'Content-Length',
+      'ETag',
+      'x-amz-server-side-encryption',
+      'x-amz-request-id',
+      'x-amz-id-2',
+    ],
+    maxAge: 3000,
+  }],
+};
 const ticketingCloseLambda = backend.ticketingClose.resources.lambda;
 for (const [model, variable] of [
   ['TicketingClosure', 'CLOSURES_TABLE'],
