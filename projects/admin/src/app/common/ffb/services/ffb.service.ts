@@ -39,6 +39,7 @@ const FFB_ENDPOINTS = {
   organizations: '/api/ffb/v2/organizations',
   finalRanking: '/api/ffb/v2/competition-results',
   sessionRanking: '/api/ffb/v2/session-ranking',
+  roundRanking: '/api/ffb/v2/round-ranking',
   groupSessions: '/api/ffb/v2/group-sessions',
   phases: '/api/ffb/v2/competition-phases',
   competitionSearch: '/api/ffb/v2/results/search',
@@ -784,15 +785,44 @@ export class FFB_proxyService {
     }
   }
 
-  async getSessionRankingAsTeams(sessions: { id: number; simultaneousId: number | null }[]): Promise<CompetitionTeam[]> {
+  async getSessionRankingAsTeams(sessions: {
+    id: number;
+    simultaneousId: number | null;
+    rankingKind?: 'session' | 'round';
+  }[]): Promise<CompetitionTeam[]> {
     const allEntries: SessionRankingEntry[] = [];
     for (const s of sessions) {
-      // Do NOT pass simultaneousId: calling without it returns the full combined national ranking
-      const entries = await this.getSessionRanking(s.id);
+      const entries = s.rankingKind === 'round'
+        ? await this.getRoundRanking(s.id)
+        : await this.getSessionRanking(s.id);
       allEntries.push(...entries);
     }
     return sessionRankingToCompetitionTeams(allEntries);
   }
+
+  async getRoundRanking(roundId: number): Promise<SessionRankingEntry[]> {
+    try {
+      await this.ensureConfigReady();
+      const restOperation = get({
+        apiName: this.API_NAME,
+        path: this.buildPath(FFB_ENDPOINTS.roundRanking),
+        options: this.withTraceHeaders({
+          queryParams: { round_id: String(roundId) }
+        })
+      });
+      const { body } = await restOperation.response;
+      const data = await body.json();
+      const count = Array.isArray(data) ? data.length : ((data as any)?.items?.length ?? 0);
+      console.debug(`[FFB] getRoundRanking(${roundId}): ${count} entries`);
+      return toSessionRankingList(data);
+    } catch (error: any) {
+      if ((error?.status || error?.statusCode) !== 404) {
+        console.warn(`[FFB] getRoundRanking(${roundId}) failed:`, error?.message || error);
+      }
+      return [];
+    }
+  }
+
   async getGroupSessions(groupId: number): Promise<any[]> {
     try {
       await this.ensureConfigReady();
@@ -812,14 +842,19 @@ export class FFB_proxyService {
     }
   }
 
-  // Returns the latest session.id (ranking session) from a group's groupSessions
+  // Returns the latest published ranking target from a group's groupSessions
   async getSessionIdFromGroup(groupId: number): Promise<number | null> {
     const r = await this.getSessionWithDateFromGroup(groupId);
     return r?.id ?? null;
   }
 
-  // Returns session id + best available date + simultaneousId for a group
-  async getSessionWithDateFromGroup(groupId: number): Promise<{ id: number; date: string | null; simultaneousId: number | null } | null> {
+  // For multi-round competitions, the last published round exposes the cumulative final ranking.
+  async getSessionWithDateFromGroup(groupId: number): Promise<{
+    id: number;
+    date: string | null;
+    simultaneousId: number | null;
+    rankingKind: 'session' | 'round';
+  } | null> {
     const sessions = await this.getGroupSessions(groupId);
     // Only consider sessions with published ranking — hasResult and resultImportDate are on the nested session object
     const hasRanking = (s: any) =>
@@ -843,7 +878,16 @@ export class FFB_proxyService {
       latest.session?.simultaneousId ??
       latest.simultaneousId ??
       null;
-    return { id: latest.session.id, date, simultaneousId };
+    const lastPublishedRound = Array.isArray(latest.session?.rounds)
+      ? latest.session.rounds
+          .filter((round: any) => round?.hasResult === true && Number.isSafeInteger(round?.id))
+          .reduce((last: any, round: any) =>
+            !last || Number(round.number ?? 0) > Number(last.number ?? 0) ? round : last, null)
+      : null;
+
+    return lastPublishedRound
+      ? { id: lastPublishedRound.id, date, simultaneousId, rankingKind: 'round' }
+      : { id: latest.session.id, date, simultaneousId, rankingKind: 'session' };
   }
 
   async getCompetitionPhases(competition_id: string, organization_id: string): Promise<CompetitionPhases | null> {

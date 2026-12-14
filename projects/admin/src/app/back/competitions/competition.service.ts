@@ -272,7 +272,7 @@ export class CompetitionService {
               .filter(c => c.type.label === 'Fédérale');
             const isCurrentSeason = this.systemService.get_today_season() === season;
             if (isCurrentSeason && !full_regeneration) {
-              current = current.filter(c => c.allGroupsProbated === true);
+              current = current.filter(c => c.allGroupsProbated !== false);
             }
             current = current.filter(c => full_regeneration || !this.is_logged_in_S3(c));
             console.log(`[CompetitionService] Filters: ${payload.competitions.length} → ${current.length} to process`);

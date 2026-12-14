@@ -145,4 +145,54 @@ describe('FFB team registration requests', () => {
     }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
     await expectAsync(service.validateClubIdentity('5500020', '1403')).toBeResolvedTo('Bridge Club de Saint Orens');
   });
+
+  it('uses the last published round for a multi-round competition ranking', async () => {
+    fetchSpy.and.callFake(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/group-sessions?')) {
+        return new Response(JSON.stringify([{
+          date: '2026-10-11T10:00:00+02:00',
+          session: {
+            id: 277597,
+            hasResult: true,
+            resultImportDate: '2026-10-11T18:24:21+02:00',
+            rounds: [
+              { id: 830555, number: 1, hasResult: true },
+              { id: 831732, number: 7, hasResult: true },
+              { id: 831800, number: 8, hasResult: false },
+            ],
+          },
+        }]), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+      if (url.includes('/round-ranking?')) {
+        return new Response(JSON.stringify([{
+          id: 16458473,
+          rank: 1,
+          sessionScore: 7.69,
+          totalScore: 109.82,
+          team: {
+            id: 15464392,
+            label: 'PUJOL',
+            player1: { id: 26081, ffbId: 1066986, firstName: 'Bernard', lastName: 'PUJOL', gender: 'M' },
+            player2: null,
+            player3: null,
+            player4: null,
+            player5: null,
+            player6: null,
+            player7: null,
+            player8: null,
+          },
+        }]), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+      return new Response('{}', { status: 404 });
+    });
+
+    const target = await service.getSessionWithDateFromGroup(21847);
+    expect(target).toEqual(jasmine.objectContaining({ id: 831732, rankingKind: 'round' }));
+
+    const teams = await service.getSessionRankingAsTeams([target!]);
+    expect(teams[0].team_id).toBe(15464392);
+    expect(String(fetchSpy.calls.mostRecent().args[0])).toContain('/round-ranking?');
+    expect(String(fetchSpy.calls.mostRecent().args[0])).toContain('round_id=831732');
+  });
 });

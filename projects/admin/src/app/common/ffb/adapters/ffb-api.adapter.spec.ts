@@ -1,4 +1,4 @@
-import { toClubMemberList } from './ffb-api.adapter';
+import { toClubMemberList, toCompetitionListFromSearchResponseLegacy } from './ffb-api.adapter';
 
 describe('toClubMemberList', () => {
   function payloadWith(flag: Record<string, boolean>) {
@@ -25,5 +25,19 @@ describe('toClubMemberList', () => {
 
   it('accepts the clubLicensee flag returned by detailed FFB payloads', () => {
     expect(toClubMemberList(payloadWith({ clubLicensee: true }))[0].licence).toBeTrue();
+  });
+});
+
+describe('toCompetitionListFromSearchResponseLegacy', () => {
+  it('keeps unknown probation state unset for V2 search results', () => {
+    const competitions = toCompetitionListFromSearchResponseLegacy({
+      items: [{
+        id: 4575,
+        competition: { id: 13, label: 'Open /4' },
+        division: { id: 42, label: 'Performance' },
+      }],
+    });
+
+    expect(competitions[0].allGroupsProbated).toBeUndefined();
   });
 });
