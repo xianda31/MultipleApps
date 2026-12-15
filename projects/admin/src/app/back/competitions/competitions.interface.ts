@@ -175,7 +175,7 @@ export interface Competition {
   };
   festival: any | null;
   archive_date: string | null;
-  allGroupsProbated: boolean;
+  allGroupsProbated?: boolean;
   subscription_type: string | null;
   is_paid: boolean;
   billing_date: string | null;

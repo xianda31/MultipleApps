@@ -100,7 +100,7 @@ export const appConfig: ApplicationConfig = {
       void inject(AppUpdateService).checkAtStartup();
     }),
     provideServiceWorker('ngsw-worker.js', {
-      enabled: environment.production,
+      enabled: environment.production && !environment.portable_training,
       registrationStrategy: 'registerImmediately'
     })
   ]

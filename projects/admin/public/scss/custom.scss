@@ -1,39 +1,26 @@
 // Custom.scss
 // Option B: Include parts of Bootstrap
 
-// 2. Include any default variable overrides here
-@use "./custom-variables" as *;
-
-// 1. Include functions first (so you can manipulate colors, SVGs, calc, etc)
-@import "../../../../node_modules/bootstrap/scss/functions";
-
-// 3. Include remainder of required Bootstrap stylesheets (including any separate color mode stylesheets)
-@import "../../../../node_modules/bootstrap/scss/variables";
-@import "../../../../node_modules/bootstrap/scss/variables-dark";
-
-// 4. Include any default map overrides here
-
-// 5. Include remainder of required parts
-@import "../../../../node_modules/bootstrap/scss/maps";
-@import "../../../../node_modules/bootstrap/scss/mixins";
-@import "../../../../node_modules/bootstrap/scss/root";
-@import "../../../../node_modules/bootstrap/scss/bootstrap";
-
-// 6. Include any other optional stylesheet partials as desired; list below is not inclusive of all available stylesheets
-
-// 7. Optionally include utilities API last to generate classes based on the Sass map in `_utilities.scss`
-@import "../../../../node_modules/bootstrap/scss/utilities/api";
-
-// 8. Add additional custom code here
+@use "./custom-variables" as custom;
+@use "bootstrap/scss/bootstrap" with (
+	$primary: custom.$primary,
+	$secondary: custom.$secondary,
+	$success: custom.$success,
+	$danger: custom.$danger,
+	$warning: custom.$warning,
+	$info: custom.$info,
+	$light: custom.$light,
+	$dark: custom.$dark
+);
 
 /* Tooltips: white text on info background */
 .tooltip .tooltip-inner {
-	background-color: $info !important;
+	background-color: custom.$info !important;
 	color: #fff !important;
 	border-radius: .25rem;
 }
 
-.bs-tooltip-top .tooltip-arrow::before { border-top-color: $info !important; }
-.bs-tooltip-bottom .tooltip-arrow::before { border-bottom-color: $info !important; }
-.bs-tooltip-start .tooltip-arrow::before { border-left-color: $info !important; }
-.bs-tooltip-end .tooltip-arrow::before { border-right-color: $info !important; }
+.bs-tooltip-top .tooltip-arrow::before { border-top-color: custom.$info !important; }
+.bs-tooltip-bottom .tooltip-arrow::before { border-bottom-color: custom.$info !important; }
+.bs-tooltip-start .tooltip-arrow::before { border-left-color: custom.$info !important; }
+.bs-tooltip-end .tooltip-arrow::before { border-right-color: custom.$info !important; }

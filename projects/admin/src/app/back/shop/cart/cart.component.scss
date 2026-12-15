@@ -73,7 +73,7 @@
     min-width: 1rem;
     padding: 0 0.2rem;
     border-radius: 1rem;
-    background: #c4343e;
+    background: var(--bs-primary);
     color: #fff;
     font-size: 0.65rem;
     line-height: 1rem;
@@ -96,6 +96,21 @@
     }
 
     p { margin: 0; font-size: 1rem; }
+  }
+}
+
+@media (min-width: 901px) and (orientation: landscape),
+       (min-width: 1025px) and (orientation: portrait) {
+  :host(.shop-cart-with-column-heading) .cart-title-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
   }
 }
 

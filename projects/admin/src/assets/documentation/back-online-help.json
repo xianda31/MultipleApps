@@ -279,7 +279,7 @@
             "Pointage : l’opérateur peut pointer manuellement et, lorsqu’il gère la caisse, vendre rapidement une carte. En priorité carte, si le NFC est autorisé et le lecteur disponible, les joueurs peuvent aussi se pointer par badge.",
             "Par défaut, le poste de pointage n’a pas la caisse : les ventes rapides et les règlements en euros y sont désactivés. Utiliser l’icône caisse pour prendre ou rendre la caisse.",
             "Le caissier utilise « Vente en présentiel » et peut ouvrir un encart pour le tournoi du jour, même si le poste de pointage n’est pas encore ouvert.",
-            "La caisse et le TPE sont utilisés sur un seul poste à la fois. Si la caisse est active sur les deux postes pour le même tournoi, un bandeau rouge apparaît sur chacun ; choisissez un seul poste pour encaisser. Un bandeau orange signale une vérification impossible. Ces alertes ne bloquent pas les encaissements. Les pointages confirmés sont enregistrés et partagés entre les postes ; la vente présentielle ne prend pas le lecteur NFC."
+            "La caisse et le TPE sont utilisés sur un seul poste à la fois. Si la caisse est active sur les deux postes pour le même tournoi, un bandeau rouge apparaît sur chacun ; choisissez un seul poste pour encaisser. Une vérification impossible peut être signalée sur le poste de pointage, sans masquer la caisse en vente présentielle. Ces alertes ne bloquent pas les encaissements. Les pointages confirmés sont enregistrés et partagés entre les postes ; la vente présentielle ne prend pas le lecteur NFC."
           ]
         },
         {
@@ -313,14 +313,15 @@
           "type": "procedure",
           "title": "Ventes et encaissement du tournoi",
           "steps": [
-            "Dans « Vente en présentiel », cliquer sur l’icône pique pour ouvrir l’encart tournoi, sélectionner le tournoi du jour et confirmer son ouverture. « Autres tournois » permet d’étendre la recherche.",
+            "Dans « Vente en présentiel », ouvrir l’encart avec le bouton « Tournoi » en tête de colonne ou avec l’onglet Tournoi sur petit écran, sélectionner le tournoi du jour et confirmer son ouverture. « Autres tournois » permet d’étendre la recherche.",
             "En priorité carte, l’encart affiche les joueurs non pointés sans crédit suffisant et les extérieurs. En priorité euros, il affiche tous les joueurs non pointés ; pour un adhérent suffisamment crédité, le menu « ⋯ » permet exceptionnellement de pointer sur carte.",
             "En priorité euros, les encaissements et pointages sur carte proposés dans l’encart permettent de gérer le tournoi sans ouvrir le poste Pointage. Pour choisir « Offert » ou modifier la tarification, utiliser le poste Pointage.",
             "En priorité carte, après achat d’une carte de jeu auprès du caissier, le joueur présente à nouveau son badge sur le poste de pointage ; un opérateur peut aussi enregistrer son pointage manuellement. En priorité euros, utiliser si nécessaire l’option « Pointer sur carte » dans l’encart.",
             "Pour régler le tournoi en espèces, adhérent ou extérieur : sur la carte du joueur dans l’encart tournoi, cliquer sur le bouton affichant le montant à encaisser, puis confirmer la réception des espèces. Aucun crédit de carte n’est débité et aucun nouveau passage NFC n’est nécessaire.",
             "En cas de conflit ou d’échec, vérifier le pointage et les espèces reçues avant de recommencer.",
             "Les boutons « Paires » et « FFBclubnet » permettent de gérer les paires et d’exporter les fichiers CSV. L’icône d’impression à côté de la recette prévue télécharge la feuille de pointage en PDF ; elle est aussi disponible sur le poste Pointage.",
-            "La croix en haut à droite replie l’encart : elle ne clôture pas le tournoi et ne ferme pas la vente. Les pointages confirmés restent enregistrés. Pour rouvrir l’encart et choisir un tournoi, cliquer sur l’icône pique à gauche de la vente. Terminer d’abord toute opération en cours ; l’encart se replie aussi après une clôture réussie."
+            "Avant la clôture, un joueur pointé peut être remplacé ou sa paire supprimée. Le pointage du partenaire conservé reste inchangé. Si un joueur retiré avait payé en espèces, vérifier le montant reçu et le lui restituer après l’enregistrement.",
+            "La croix en haut à droite replie l’encart : elle ne clôture pas le tournoi et ne ferme pas la vente. Les pointages confirmés restent enregistrés. Pour rouvrir l’encart et choisir un tournoi, utiliser le bouton « Tournoi » en tête de colonne ou l’onglet Tournoi sur petit écran. Terminer d’abord toute opération en cours ; l’encart se replie aussi après une clôture réussie."
           ]
         },
         {
@@ -492,7 +493,7 @@
               "paragraphs": [
                 "La vente en présentiel est nominative : le vendeur sélectionne un adhérent, prépare un panier et enregistre le règlement. Les produits proposés dépendent du catalogue du club.",
                 "La vente alimente le suivi des achats et la comptabilité du club.",
-                "L’encart tournoi permet aussi d’encaisser les droits de table ; sa croix le replie sans clôturer le tournoi ni interrompre la vente. L’icône pique à gauche de la vente permet de le rouvrir. Consulter la rubrique « Tournois » pour le parcours détaillé."
+                "L’encart tournoi permet aussi d’encaisser les droits de table ; sa croix le replie sans clôturer le tournoi ni interrompre la vente. Le bouton « Tournoi » en tête de colonne ou l’onglet Tournoi sur petit écran permet de le rouvrir. Consulter la rubrique « Tournois » pour le parcours détaillé."
               ]
             },
             {
@@ -1121,13 +1122,13 @@
       ]
     },
     {
-      "id": "comptabilite",
-      "title": "Comptabilite",
-      "summary": "Contrôler les encaissements, préparer les dépôts, rapprocher la banque et analyser les écritures.",
-      "routeKey": "BooksOverview",
+      "id": "tresorerie",
+      "title": "Trésorerie",
+      "summary": "Contrôler les espèces, les chèques et les rapprochements bancaire et Stripe.",
+      "routeKey": "CashBoxStatus",
       "nav": {
-        "menuTitle": "Comptabilite",
-        "icon": "bi-calculator",
+        "menuTitle": "Trésorerie",
+        "icon": "bi-bank",
         "groupLevel": "Administrateur"
       },
       "blocks": [
@@ -1177,9 +1178,9 @@
           "summary": "Comparer les espèces en caisse au montant enregistré et préparer les dépôts.",
           "routeKey": "CashBoxStatus",
           "nav": {
-            "menuTitle": "Comptabilite",
+            "menuTitle": "Trésorerie",
             "subMenuTitle": "espèces et chèques",
-            "icon": "bi-calculator",
+            "icon": "bi-bank",
             "groupLevel": "Administrateur"
           },
           "blocks": [
@@ -1187,7 +1188,7 @@
               "id": "introduction",
               "type": "text",
               "paragraphs": [
-                "Dans la page Espèces et chèques, l’onglet Espèces présente le montant théorique des espèces, permet de déclarer le montant constaté et d’enregistrer les retraits destinés à la banque. Les chèques sont gérés dans l’onglet Chèques."
+                "Dans la page Espèces et chèques, l’onglet Espèces présente le solde théorique, permet d’enregistrer les retraits destinés à la banque et de corriger un écart après comptage. Les chèques sont gérés dans l’onglet Chèques."
               ]
             },
             {
@@ -1196,7 +1197,7 @@
               "title": "Contrôler la caisse",
               "steps": [
                 "Compter les espèces présentes et les comparer au montant théorique affiché.",
-                "En cas d’écart de caisse, rechercher son origine avant d’utiliser l’action d’alignement."
+                "En cas d’écart, rechercher son origine, puis ouvrir « Corriger un écart de caisse ». Saisir le total compté après tout retrait, vérifier l’écart affiché et confirmer la correction comptable. Ce n’est pas un retrait pour dépôt bancaire."
               ]
             },
             {
@@ -1204,7 +1205,7 @@
               "type": "procedure",
               "title": "Préparer les dépôts en banque",
               "steps": [
-                "Saisir le montant d’espèces à retirer de la caisse pour le dépôt.",
+                "Dans « Retirer pour dépôt bancaire », saisir le montant retiré de la caisse, vérifier le solde théorique restant et enregistrer le retrait.",
                 "Ouvrir le rapprochement bancaire lorsque les dépôts apparaissent comme restant à rapprocher."
               ]
             },
@@ -1216,6 +1217,17 @@
                 "Un alignement de caisse enregistre une correction : il ne remplace pas la recherche de la vente ou de l’écriture à l’origine de l’écart.",
                 "Ne valider un retrait qu’à partir du montant réellement préparé."
               ]
+            },
+            {
+              "id": "historique-especes",
+              "type": "procedure",
+              "title": "Consulter les mouvements d’espèces",
+              "steps": [
+                "Dans Trésorerie > espèces et chèques, ouvrir l’onglet Espèces et consulter « Historique des espèces ».",
+                "Contrôler les entrées, les sorties et le solde après chaque mouvement. Les retraits pour dépôt diminuent ce solde même avant leur rapprochement bancaire.",
+                "Les 15 dernières opérations sont affichées par défaut. Activer « Toutes les opérations » pour consulter la saison entière ; le cumul tient toujours compte des mouvements précédents.",
+                "Utiliser l’icône œil pour ouvrir l’écriture concernée."
+              ]
             }
           ]
         },
@@ -1225,9 +1237,9 @@
           "summary": "Gérer les chèques en caisse et suivre leurs remises et les écarts associés.",
           "routeKey": "Cheques",
           "nav": {
-            "menuTitle": "Comptabilite",
+            "menuTitle": "Trésorerie",
             "subMenuTitle": "espèces et chèques",
-            "icon": "bi-calculator",
+            "icon": "bi-bank",
             "groupLevel": "Administrateur"
           },
           "blocks": [
@@ -1278,9 +1290,9 @@
           "summary": "Associer les dépôts, encaissements et virements annoncés aux mouvements du relevé bancaire.",
           "routeKey": "BankReconciliation",
           "nav": {
-            "menuTitle": "Comptabilite",
+            "menuTitle": "Trésorerie",
             "subMenuTitle": "rapprochement bancaire",
-            "icon": "bi-calculator",
+            "icon": "bi-bank",
             "groupLevel": "Administrateur"
           },
           "blocks": [
@@ -1296,6 +1308,7 @@
               "type": "procedure",
               "title": "Rapprocher un relevé bancaire",
               "steps": [
+                "Choisir « Compte courant » ou « Compte épargne ». Les mouvements, montants et opérations non pointées affichés correspondent au compte sélectionné.",
                 "Sélectionner le relevé bancaire à traiter.",
                 "Examiner les opérations non pointées et leurs références.",
                 "Rattacher les dépôts d’espèces, remises de chèques et autres mouvements à la ligne bancaire correspondante.",
@@ -1311,17 +1324,145 @@
                 "Le rapprochement confirme une correspondance comptable ; il ne corrige pas automatiquement une référence erronée ou une vente mal enregistrée.",
                 "En l’absence de correspondance certaine, laisser l’opération non pointée et vérifier les pièces justificatives."
               ]
+            },
+            {
+              "id": "consulter-epargne",
+              "type": "text",
+              "paragraphs": [
+                "La vue Compte épargne présente les entrées, les sorties et le solde par relevé, ainsi que les informations et commentaires des écritures. Les virements annoncés par les adhérents restent dans la vue Compte courant."
+              ]
+            }
+          ]
+        },
+        {
+          "id": "stripe-rapprochement",
+          "title": "rapprochement Stripe",
+          "summary": "Controle des paiements Stripe et ecarts.",
+          "routeKey": "StripeReconciliation",
+          "nav": {
+            "menuTitle": "Trésorerie",
+            "subMenuTitle": "rapprochement Stripe",
+            "icon": "bi-bank",
+            "groupLevel": "Administrateur"
+          },
+          "blocks": [
+            {
+              "id": "introduction",
+              "type": "text",
+              "paragraphs": [
+                "Controle des paiements Stripe et ecarts."
+              ]
+            },
+            {
+              "id": "fonctionnalites",
+              "type": "list",
+              "title": "Fonctionnalités couvertes",
+              "items": [
+                "Suivi des statuts de transaction.",
+                "Recherche des incoherences avec la comptabilite."
+              ]
+            },
+            {
+              "id": "parcours-conseille",
+              "type": "procedure",
+              "title": "Parcours conseillé",
+              "steps": [
+                "Filtrer la periode.",
+                "Investiguer les statuts incoherents."
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "comptabilite",
+      "title": "Comptabilité",
+      "summary": "Consulter le journal, saisir les écritures et analyser le compte de résultat et le bilan.",
+      "routeKey": "BooksList",
+      "nav": {
+        "menuTitle": "Comptabilité",
+        "icon": "bi-calculator",
+        "groupLevel": "Administrateur"
+      },
+      "blocks": [
+        {
+          "id": "introduction",
+          "type": "text",
+          "paragraphs": [
+            "Consulter le journal, saisir les écritures et analyser le compte de résultat et le bilan."
+          ]
+        },
+        {
+          "id": "fonctionnalites",
+          "type": "list",
+          "title": "Fonctionnalités couvertes",
+          "items": [
+            "Journal des écritures et export Excel.",
+            "Saisie et correction des écritures selon les règles comptables.",
+            "Compte de résultat et bilan de la saison."
+          ]
+        },
+        {
+          "id": "points-vigilance",
+          "type": "attention",
+          "title": "Droits et corrections",
+          "messages": [
+            "Le journal est accessible aux Administrateurs. La suppression des écritures reste réservée au Système.",
+            "La caisse et les rapprochements se trouvent dans le menu Trésorerie."
+          ]
+        }
+      ],
+      "children": [
+        {
+          "id": "outils-base-donnees",
+          "title": "journal des écritures",
+          "summary": "Consultation et export du journal comptable ; suppression réservée au Système.",
+          "routeKey": "BooksList",
+          "nav": {
+            "menuTitle": "Comptabilité",
+            "subMenuTitle": "journal des écritures",
+            "icon": "bi-calculator",
+            "groupLevel": "Administrateur"
+          },
+          "blocks": [
+            {
+              "id": "introduction",
+              "type": "text",
+              "paragraphs": [
+                "Consultation et export du journal comptable ; suppression réservée au Système."
+              ]
+            },
+            {
+              "id": "fonctionnalites",
+              "type": "list",
+              "title": "Fonctionnalités couvertes",
+              "items": [
+                "Consultation des écritures, tri et export Excel.",
+                "Ouverture d’une écriture et consultation des justificatifs.",
+                "Suppression après confirmation, uniquement avec le niveau Système."
+              ]
+            },
+            {
+              "id": "parcours-conseille",
+              "type": "procedure",
+              "title": "Parcours conseillé",
+              "steps": [
+                "Ouvrir Comptabilité > journal des écritures.",
+                "Rechercher l’écriture et utiliser l’icône œil pour la consulter.",
+                "Utiliser l’export Excel si nécessaire."
+              ]
             }
           ]
         },
         {
           "id": "compta-ecriture",
-          "title": "ecriture",
+          "title": "saisir une écriture",
           "summary": "Consulter ou corriger une écriture comptable avec les droits administrateur.",
           "routeKey": "BooksEditor",
           "nav": {
-            "menuTitle": "Comptabilite",
-            "subMenuTitle": "ecriture",
+            "menuTitle": "Comptabilité",
+            "subMenuTitle": "saisir une écriture",
             "icon": "bi-calculator",
             "groupLevel": "Administrateur"
           },
@@ -1350,19 +1491,20 @@
               "title": "Correction sensible",
               "messages": [
                 "Ne pas supprimer une écriture uniquement pour contourner un contrôle de doublon : vérifier d’abord qu’elle est réellement incorrecte.",
-                "Les écritures d’une saison dont les écritures sont verrouillées ne peuvent pas être modifiées."
+                "Les écritures d’une saison dont les écritures sont verrouillées ne peuvent pas être modifiées.",
+                "La suppression depuis le journal est réservée au Système ; un Administrateur ne dispose pas de cette action."
               ]
             }
           ]
         },
         {
           "id": "compta-resultats",
-          "title": "resultats",
+          "title": "compte de résultat",
           "summary": "Analyse revenus/charges par periode.",
           "routeKey": "ExpenseAndRevenue",
           "nav": {
-            "menuTitle": "Comptabilite",
-            "subMenuTitle": "resultats",
+            "menuTitle": "Comptabilité",
+            "subMenuTitle": "compte de résultat",
             "icon": "bi-calculator",
             "groupLevel": "Administrateur"
           },
@@ -1400,7 +1542,7 @@
           "summary": "Vue de synthese comptable globale.",
           "routeKey": "Balance",
           "nav": {
-            "menuTitle": "Comptabilite",
+            "menuTitle": "Comptabilité",
             "subMenuTitle": "bilan",
             "icon": "bi-calculator",
             "groupLevel": "Administrateur"
@@ -1435,12 +1577,11 @@
         },
         {
           "id": "compta-synthese",
-          "title": "synthese",
-          "summary": "Acces a la base comptable de synthese.",
+          "title": "ancienne synthèse (accès historique)",
+          "summary": "Ancienne page conservée pour les liens historiques, retirée du menu principal.",
           "routeKey": "BooksOverview",
           "nav": {
-            "menuTitle": "Comptabilite",
-            "subMenuTitle": "synthese",
+            "menuTitle": "Comptabilité",
             "icon": "bi-calculator",
             "groupLevel": "Administrateur"
           },
@@ -1449,25 +1590,18 @@
               "id": "introduction",
               "type": "text",
               "paragraphs": [
-                "Acces a la base comptable de synthese."
+                "Ancienne page conservée pour les liens historiques, retirée du menu principal."
               ]
             },
             {
-              "id": "fonctionnalites",
+              "id": "remplacements",
               "type": "list",
-              "title": "Fonctionnalités couvertes",
+              "title": "Pages à utiliser",
               "items": [
-                "Vue agregee des ecritures.",
-                "Navigation rapide dans la base comptable."
-              ]
-            },
-            {
-              "id": "parcours-conseille",
-              "type": "procedure",
-              "title": "Parcours conseillé",
-              "steps": [
-                "Selectionner la vue de synthese.",
-                "Explorer les sections pour audit rapide."
+                "Trésorerie > espèces et chèques : état de caisse, historique des espèces et explorateur de chèques.",
+                "Trésorerie > rapprochement bancaire : compte courant et compte épargne.",
+                "Comptabilité > compte de résultat : charges et recettes.",
+                "Comptabilité > bilan : soldes, créances et avoirs adhérents (montants cliquables)."
               ]
             }
           ]
@@ -1475,13 +1609,12 @@
       ]
     },
     {
-      "id": "stripe",
-      "title": "Stripe",
-      "summary": "Pilotage des paiements en ligne et des remboursements.",
-      "routeKey": "StripeReconciliation",
+      "id": "outils",
+      "title": "Outils",
+      "summary": "Remboursements Stripe et opérations système, selon les droits de chaque entrée.",
       "nav": {
-        "menuTitle": "Stripe",
-        "icon": "bi-credit-card",
+        "menuTitle": "Outils",
+        "icon": "bi-database-fill-gear",
         "groupLevel": "Administrateur"
       },
       "blocks": [
@@ -1489,7 +1622,7 @@
           "id": "introduction",
           "type": "text",
           "paragraphs": [
-            "Pilotage des paiements en ligne et des remboursements."
+            "Remboursements Stripe et opérations système, selon les droits de chaque entrée."
           ]
         },
         {
@@ -1497,8 +1630,10 @@
           "type": "list",
           "title": "Fonctionnalités couvertes",
           "items": [
-            "Rapprochement des paiements Stripe.",
-            "Traitement des remboursements."
+            "Remboursements Stripe et aide à la création de compte, accessibles aux Administrateurs.",
+            "Reglages systeme.",
+            "Gestion des droits d acces.",
+            "Sauvegarde comptable et maintenance."
           ]
         },
         {
@@ -1506,60 +1641,72 @@
           "type": "procedure",
           "title": "Parcours conseillé",
           "steps": [
-            "Verifier les paiements a rapprocher.",
-            "Traiter les remboursements puis controler le statut."
+            "Valider le niveau de droit necessaire avant action.",
+            "Appliquer le changement cible.",
+            "Verifier l impact metier apres execution."
+          ]
+        },
+        {
+          "id": "points-vigilance",
+          "type": "attention",
+          "title": "Points de vigilance",
+          "messages": [
+            "Les operations techniques doivent etre precedees d une verification et d une sauvegarde.",
+            "La visibilité du menu Outils ne donne pas accès à tous ses sous-menus : configuration, droits d’accès et sauvegarde comptable restent réservés au Système."
           ]
         }
       ],
       "children": [
         {
-          "id": "stripe-rapprochement",
-          "title": "rapprochement",
-          "summary": "Controle des paiements Stripe et ecarts.",
-          "routeKey": "StripeReconciliation",
+          "id": "outils-aide-creation-compte",
+          "title": "aide à la création de compte",
+          "summary": "Inviter un adhérent à choisir son mot de passe ou supprimer son compte Membre.",
+          "routeKey": "AccountInvitations",
           "nav": {
-            "menuTitle": "Stripe",
-            "subMenuTitle": "rapprochement",
-            "icon": "bi-credit-card",
+            "menuTitle": "Outils",
+            "subMenuTitle": "aide à la création de compte",
+            "icon": "bi-person-plus",
             "groupLevel": "Administrateur"
           },
           "blocks": [
             {
-              "id": "introduction",
+              "id": "invitation",
+              "type": "procedure",
+              "title": "Inviter un adhérent",
+              "steps": [
+                "Rechercher l'adhérent actif et vérifier son adresse e-mail personnelle.",
+                "Cliquer sur Envoyer une invitation et confirmer. Le lien individuel est valable 7 jours ; un nouvel envoi remplace le précédent.",
+                "L'adhérent ouvre le lien, choisit son mot de passe et peut ensuite installer l'application si son navigateur le propose.",
+                "La création ou recréation du compte active les mails du club ; l'adhérent peut ensuite modifier ce choix dans ses informations personnelles."
+              ]
+            },
+            {
+              "id": "suppression",
+              "type": "attention",
+              "title": "Supprimer un compte",
+              "messages": [
+                "La suppression est réservée aux comptes dont le seul droit est Membre. Elle est définitive, mais la fiche adhérent et ses données sont conservées.",
+                "Vérifier l'identité, confirmer la suppression puis saisir l'adresse e-mail. Une nouvelle invitation peut ensuite être envoyée."
+              ]
+            },
+            {
+              "id": "erreurs",
               "type": "text",
               "paragraphs": [
-                "Controle des paiements Stripe et ecarts."
-              ]
-            },
-            {
-              "id": "fonctionnalites",
-              "type": "list",
-              "title": "Fonctionnalités couvertes",
-              "items": [
-                "Suivi des statuts de transaction.",
-                "Recherche des incoherences avec la comptabilite."
-              ]
-            },
-            {
-              "id": "parcours-conseille",
-              "type": "procedure",
-              "title": "Parcours conseillé",
-              "steps": [
-                "Filtrer la periode.",
-                "Investiguer les statuts incoherents."
+                "Si la création échoue, vérifier d'abord si un compte existe avant de renvoyer une invitation. Un compte non confirmé ou sans groupe peut nécessiter l'intervention du Système dans Droits d'accès."
               ]
             }
           ]
         },
         {
           "id": "stripe-remboursement",
-          "title": "remboursement",
+          "title": "remboursements Stripe",
           "summary": "Execution et suivi des remboursements Stripe.",
           "routeKey": "StripeRefunds",
           "nav": {
-            "menuTitle": "Stripe",
-            "subMenuTitle": "remboursement",
-            "icon": "bi-credit-card",
+            "menuTitle": "Outils",
+            "subMenuTitle": "remboursements Stripe",
+            "icon": "bi-database-fill-gear",
             "groupLevel": "Administrateur"
           },
           "blocks": [
@@ -1586,95 +1733,6 @@
               "steps": [
                 "Identifier le paiement cible.",
                 "Lancer le remboursement et verifier le statut final."
-              ]
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "id": "outils",
-      "title": "Outils",
-      "summary": "Configuration, droits et operations administratives sensibles.",
-      "routeKey": "SysConf",
-      "nav": {
-        "menuTitle": "Outils",
-        "icon": "bi-database-fill-gear",
-        "groupLevel": "Systeme"
-      },
-      "blocks": [
-        {
-          "id": "introduction",
-          "type": "text",
-          "paragraphs": [
-            "Configuration, droits et operations administratives sensibles."
-          ]
-        },
-        {
-          "id": "fonctionnalites",
-          "type": "list",
-          "title": "Fonctionnalités couvertes",
-          "items": [
-            "Reglages systeme.",
-            "Gestion des droits d acces.",
-            "Sauvegarde comptable et maintenance."
-          ]
-        },
-        {
-          "id": "parcours-conseille",
-          "type": "procedure",
-          "title": "Parcours conseillé",
-          "steps": [
-            "Valider le niveau de droit necessaire avant action.",
-            "Appliquer le changement cible.",
-            "Verifier l impact metier apres execution."
-          ]
-        },
-        {
-          "id": "points-vigilance",
-          "type": "attention",
-          "title": "Points de vigilance",
-          "messages": [
-            "Les operations techniques doivent etre precedees d une verification et d une sauvegarde."
-          ]
-        }
-      ],
-      "children": [
-        {
-          "id": "outils-base-donnees",
-          "title": "base de donnees",
-          "summary": "Consultation de la base comptable/listes techniques.",
-          "routeKey": "BooksList",
-          "nav": {
-            "menuTitle": "Outils",
-            "subMenuTitle": "base de donnees",
-            "icon": "bi-database-fill-gear",
-            "groupLevel": "Systeme"
-          },
-          "blocks": [
-            {
-              "id": "introduction",
-              "type": "text",
-              "paragraphs": [
-                "Consultation de la base comptable/listes techniques."
-              ]
-            },
-            {
-              "id": "fonctionnalites",
-              "type": "list",
-              "title": "Fonctionnalités couvertes",
-              "items": [
-                "Acces aux listes de donnees back.",
-                "Verification technique des enregistrements."
-              ]
-            },
-            {
-              "id": "parcours-conseille",
-              "type": "procedure",
-              "title": "Parcours conseillé",
-              "steps": [
-                "Ouvrir la base de donnees depuis Outils.",
-                "Rechercher l enregistrement cible."
               ]
             }
           ]
@@ -2214,6 +2272,7 @@
               "title": "Fonctionnalités couvertes",
               "items": [
                 "Ouverture du site front en navigation directe.",
+                "Les prochains anniversaires de la page d’accueil concernent uniquement les membres actifs ; les membres archivés ou bannis sont exclus. L’avatar remplace le cadeau et s’agrandit légèrement au survol ; sans photo, une silhouette est affichée.",
                 "Verification du rendu public apres modifications back."
               ]
             },
@@ -2242,7 +2301,7 @@
     {
       "id": "communication",
       "title": "Communication",
-      "summary": "Tickets, mailing, breaking news, Web Push et sondages.",
+      "summary": "Tickets, mailing, Web Push et sondages.",
       "routeKey": "Assistance",
       "nav": {
         "menuTitle": "Communication",
@@ -2254,7 +2313,7 @@
           "id": "introduction",
           "type": "text",
           "paragraphs": [
-            "Tickets, mailing, breaking news et sondages."
+            "Tickets, mailing et sondages."
           ]
         },
         {
@@ -2263,7 +2322,7 @@
           "title": "Fonctionnalités couvertes",
           "items": [
             "Traitement des demandes d’assistance front.",
-            "Diffusion d’informations via mailing et breaking news.",
+            "Diffusion d’informations via mailing.",
             "Test contrôlé des notifications Web Push.",
             "Création et suivi de sondages."
           ]
@@ -2363,45 +2422,6 @@
               "type": "attention",
               "messages": [
                 "Ajouter un invité sans fiche membre comme destinataire externe. Les personnes en copie ne reçoivent pas de lien de sondage."
-              ]
-            }
-          ]
-        },
-        {
-          "id": "communication-breaking-news",
-          "title": "Breaking News",
-          "summary": "Publication d informations urgentes.",
-          "routeKey": "BreakingNews",
-          "nav": {
-            "menuTitle": "Communication",
-            "subMenuTitle": "Breaking News",
-            "icon": "bi-envelope-paper",
-            "groupLevel": "Editeur"
-          },
-          "blocks": [
-            {
-              "id": "introduction",
-              "type": "text",
-              "paragraphs": [
-                "Publication d informations urgentes."
-              ]
-            },
-            {
-              "id": "fonctionnalites",
-              "type": "list",
-              "title": "Fonctionnalités couvertes",
-              "items": [
-                "Creation et activation de messages urgents.",
-                "Pilotage de visibilite des annonces."
-              ]
-            },
-            {
-              "id": "parcours-conseille",
-              "type": "procedure",
-              "title": "Parcours conseillé",
-              "steps": [
-                "Renseigner le message et sa priorite.",
-                "Activer puis verifier l affichage."
               ]
             }
           ]
@@ -2510,10 +2530,12 @@
             "Les consultations connectées et anonymes utilisent les mêmes règles : une nouvelle consultation après 30 minutes sans activité détectée, interactions et retours sur un onglet visible transmis au plus une fois par minute, aucune activité artificielle d'un onglet oublié ouvert. Recharger dans cet intervalle n'ajoute pas une consultation. Le regroupement se fait par compte pour les connectés (tous appareils confondus) et par identité technique de navigateur pour les anonymes (onglets regroupés). L'identité anonyme est conservée lors d'un rechargement sans connexion ; une connexion/déconnexion, un autre navigateur ou l'effacement du stockage peut la renouveler.",
             "Les jours et mois suivent le fuseau Europe/Paris. Une consultation qui continue après minuit ne recommence pas : l'adhérent est actif sur les deux jours, mais la consultation est attribuée au jour où elle commence. Les adhérents distincts du mois ne sont pas la somme des adhérents distincts de chaque jour.",
             "Le site public et l'administration sont comptés, tous rôles confondus, y compris les administrateurs et les comptes Système.",
-            "Les graphiques jour et mois comparent côte à côte trois séries non empilées : utilisateurs connectés distincts, consultations connectées et consultations anonymes. Les anonymes ne représentent jamais des personnes distinctes. Lors d'une connexion ou déconnexion, le suivi change de catégorie sans attribuer rétroactivement les accès anonymes à un compte ; une même utilisation traversant cette transition peut donc contribuer aux deux catégories.",
+            "La synthèse et le graphique mensuels affichent les utilisateurs connectés distincts du mois, la moyenne journalière des utilisateurs distincts et les sessions moyennes par utilisateur et jour de présence. La moyenne journalière est la somme des utilisateurs distincts de chaque jour divisée par les jours calendaires observés, y compris les jours sans visite. Le mois courant va jusqu'à aujourd'hui inclus ; le premier mois commence à la première donnée connectée disponible. Les sessions par utilisateur sont les consultations connectées divisées par la somme des utilisateurs distincts quotidiens, et non par les utilisateurs distincts du mois. Sans utilisateur, ce ratio reste indisponible. Le graphique utilise une échelle séparée pour les sessions par utilisateur.",
+            "Les graphiques sont tracés en courbes ; une période non mesurée interrompt la courbe au lieu d'afficher un faux zéro. Le graphique quotidien compare trois séries : utilisateurs connectés distincts à gauche, consultations connectées et anonymes sur une échelle spécifique aux sessions à droite. Les totaux anonymes restent affichés pour aujourd'hui et ce mois-ci ; ils ne représentent jamais des personnes distinctes.",
+            "Après déploiement de la correction, une consultation anonyme suivie d'une connexion avant 30 minutes d'inactivité est reclassée en connectée, grâce à un jeton aléatoire temporaire conservé dans l'onglet. Le retrait anonyme et l'activité connectée sont enregistrés ensemble, une seule fois même en cas de plusieurs onglets ou de nouvelle tentative. Si le compte a déjà une consultation active sur un autre appareil, les deux sont regroupées. Une consultation reclassée reste attribuée à son jour de début, même si la connexion survient le lendemain ou le mois suivant ; la présence connectée est aussi enregistrée le jour de connexion. Après 30 minutes sans activité, la précédente consultation reste anonyme. Les anciens totaux, sans liaison disponible, ne sont pas réparables précisément.",
             "Les graphiques couvrent 30 jours et 12 mois dans l'ordre chronologique. Chaque série commence avec ses propres données ; les périodes antérieures restent vides, sans faux zéros. Les premières périodes peuvent être partielles. Les anciennes sessions anonymes, fondées sur la navigation, restent dans l'historique technique et ne sont pas converties en consultations.",
-            "La mesure nécessite le déploiement du backend et la régénération des outputs Amplify. Les anciens chiffres de sessions ne sont pas convertibles en adhérents distincts.",
-            "Aucune page, aucun nom, aucune adresse e-mail ni adresse IP ne sont enregistrés dans ces nouveaux compteurs. Les états d'inactivité utilisent la référence interne du membre ou une empreinte de l'identité anonyme Cognito, sans conserver cette identité brute. Ils expirent après un jour. Les totaux journaliers expirent après environ 13 mois : par membre pour les connectés, par jour seulement pour les anonymes, accessibles aux groupes Admin et Système."
+            "La correction du comptage anonyme nécessite le déploiement du backend, la régénération des outputs Amplify et la livraison du nouveau frontend. En attendant, les anciens appels restent compatibles mais un avertissement signale le chevauchement encore possible entre anonyme et connecté. Les anciens chiffres de sessions ne sont pas convertibles en adhérents distincts.",
+            "Aucune page, aucun nom, aucune adresse e-mail ni adresse IP ne sont enregistrés dans ces nouveaux compteurs. Les états d'inactivité utilisent la référence interne du membre ou une empreinte de l'identité anonyme Cognito, sans conserver cette identité brute. Les liaisons de reclassification utilisent uniquement l'empreinte d'un jeton aléatoire, jamais le jeton brut côté serveur. États et liaisons expirent après un jour. Les totaux journaliers expirent après environ 13 mois : par membre pour les connectés, par jour seulement pour les anonymes, accessibles aux groupes Admin et Système."
           ]
         },
         {

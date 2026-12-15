@@ -182,6 +182,7 @@ describe('buildChequeDeposits', () => {
     expect(listSection.classList.contains('cheque-workflow')).toBeTrue();
     expect(listSection.contains(search)).toBeTrue();
     const cashboxSection = page.querySelector('#cashbox-cheques-title')!;
+    expect(cashboxSection.textContent).toContain('Chèques en caisse (1)');
     expect(cashboxSection.compareDocumentPosition(search) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     search.value = 'dupont';

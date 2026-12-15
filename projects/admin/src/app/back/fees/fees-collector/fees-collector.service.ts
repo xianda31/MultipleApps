@@ -34,6 +34,7 @@ import { canSelectGameCard, checkInState, feeModeConfiguration, gamerFeePrice, r
 import { environment } from '../../../../environments/environment';
 import { ClubMember } from '../../../common/ffb/interface/club-member.interface';
 import { GameCardAdvanceRequest, GameCardAdvanceResult, PreviousGameCardAdvance } from '../../../../../../common/game-card-advance';
+import { expectedPlayerCheckIn, GamerPair } from './fees-pairs.util';
 
 export interface SettlementProgress {
   message: string;
@@ -409,12 +410,17 @@ export class FeesCollectorService {
     return this.changePlayers({ type: 'add', players: [this.playerFromSelection(first), this.playerFromSelection(second)] }, expectedRoster);
   }
 
-  replacePlayer(license: string, player: ClubMember, expectedRoster: string): Promise<boolean> {
-    return this.changePlayers({ type: 'replace', license, player: this.playerFromSelection(player) }, expectedRoster);
+  replacePlayer(replaced: Gamer, player: ClubMember, expectedRoster: string): Promise<boolean> {
+    return this.changePlayers({
+      type: 'replace', license: replaced.license, player: this.playerFromSelection(player),
+      expectedCheckIns: [expectedPlayerCheckIn(replaced)],
+    }, expectedRoster);
   }
 
-  removePair(pairId: string, expectedRoster: string): Promise<boolean> {
-    return this.changePlayers({ type: 'remove', pairId }, expectedRoster);
+  removePair(pair: GamerPair, expectedRoster: string): Promise<boolean> {
+    return this.changePlayers({
+      type: 'remove', pairId: pair.id, expectedCheckIns: pair.players.map(expectedPlayerCheckIn),
+    }, expectedRoster);
   }
 
   private async changePlayers(action: Exclude<GamePlayersAction, { type: 'check-in' }>, expectedRoster: string): Promise<boolean> {
@@ -1061,7 +1067,7 @@ export class FeesCollectorService {
 
   async set_game(tournament: club_tournament_extended): Promise<void> {
     const generation = this.playersSyncGeneration;
-    const playerData = await firstValueFrom(this.tournamentService.getTournamentTeams(tournament.id.toString(), { refresh: false }).pipe(
+    const playerData = await firstValueFrom(this.tournamentService.getTournamentTeams(tournament.id.toString(), { refresh: true }).pipe(
       map((tteams: TournamentTeams) => tteams.items),
       map((items) => items.flatMap((team) => team.players.map((player, idx) => ({ player, teamId: team.id, playerIndex: idx })))),
     ));

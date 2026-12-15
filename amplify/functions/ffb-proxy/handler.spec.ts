@@ -160,3 +160,42 @@ describe('FFB club search', () => {
     assert.equal(fetchMock.mock.callCount(), 0);
   });
 });
+
+describe('FFB competition results', () => {
+  it('forwards organizationId as the V2 search filter expected by FFB', async (t) => {
+    let requestedUrl: URL | undefined;
+    t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => {
+      requestedUrl = new URL(String(input));
+      return Response.json({ items: [], pagination: { has_next_page: false } });
+    });
+
+    const response = await handler({
+      pathParameters: { proxy: 'ffb_v2/results/search' },
+      queryStringParameters: { season: '38', organizationId: '25' },
+      headers: { 'x-ffb-token': 'test-token' },
+      requestContext: { http: { method: 'GET' } },
+    }, {} as Context, () => {});
+
+    assert.equal(response.statusCode, 200);
+    assert.equal(requestedUrl?.searchParams.get('organizationId'), '25');
+    assert.equal(requestedUrl?.searchParams.has('groupmentId'), false);
+  });
+
+  it('forwards the final round ranking endpoint', async (t) => {
+    let requestedUrl: URL | undefined;
+    t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => {
+      requestedUrl = new URL(String(input));
+      return Response.json([]);
+    });
+
+    const response = await handler({
+      pathParameters: { proxy: 'ffb_v2/round-ranking' },
+      queryStringParameters: { round_id: '831732' },
+      headers: { 'x-ffb-token': 'test-token' },
+      requestContext: { http: { method: 'GET' } },
+    }, {} as Context, () => {});
+
+    assert.equal(response.statusCode, 200);
+    assert.equal(requestedUrl?.pathname, '/results/rounds/831732/ranking');
+  });
+});

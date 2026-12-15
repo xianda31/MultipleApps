@@ -4,6 +4,7 @@ import { maintenanceTargets } from './maintenance-targets';
 
 export const environment = {
     production: true,
+    portable_training: false,
     buildInfo: buildInfo as BuildInfo,
     tpe_location_id: 'tml_GgoOpQdSXARzTR',
     tpe_simulated: false,  // TPE physique requis en production

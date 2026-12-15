@@ -12,6 +12,18 @@ The local [Admin development environment](projects/admin/src/environments/enviro
 
 CloneDB uses temporary credentials from the logged-in Amplify/Cognito session, not the local AWS CLI profile. Its session must allow DynamoDB listing and descriptions in the configured region. Loading failures and unmatched target identifiers are displayed explicitly; listing tables does not clone or delete data.
 
+### Account invitation deployment
+
+Deploy the backend before the frontend. Invitations default to
+`http://localhost:4200` for an Amplify sandbox and to
+`https://admin.bridgeclubsaintorens.fr` for deployed branches. Set
+`ACCOUNT_INVITATION_PUBLIC_BASE_URL` during backend synthesis/deployment to use
+a different origin (HTTPS, without a path or trailing slash). For local sandbox
+testing, open the email on the same computer and use test recipients only.
+Invitation requests from a different origin are rejected, so a sandbox cannot
+silently send links to the production application. SES must be configured to send from
+`noreply@bridgeclubsaintorens.fr` in the deployed region.
+
 ## Code scaffolding
 
 Run `ng generate component component-name` to generate a new component. You can also use `ng generate directive|pipe|service|class|guard|interface|enum|module`.
@@ -29,6 +41,45 @@ on the tablet to install it. If exactly one device is already connected, `-Devic
 can be omitted. The script uses the existing local Test and Production Amplify
 outputs and verifies that they are distinct. Run `npx cap sync android` separately
 after changing Capacitor plugins.
+
+### Version USB de formation
+
+La commande suivante construit un dossier Windows autonome, exécutable depuis
+une clé USB et non installé sur le poste :
+
+```powershell
+.\scripts\build-bcsto-formation.ps1
+```
+
+Le résultat se trouve dans `dist\bcsto-formation\win-unpacked`. Copier
+**l'ensemble** du dossier sur la clé, puis lancer `BCSTO Formation.exe` sur le
+PC hôte. Le script reconstruit ce dossier sans copier lui-même sur la clé.
+Le guide [BCSTO Formation](docs/BCSTO-FORMATION.md) est inclus à côté de
+l'exécutable. Le port local par défaut est 4200. Pour en choisir un autre :
+
+```powershell
+.\BCSTO Formation.exe --port=4300
+```
+
+Au démarrage, l'application sert aussi BCSTO sur toutes les interfaces réseau
+du PC. Le titre de la fenêtre donne une adresse du réseau local et le fichier
+`ADRESSE-BCSTO-FORMATION.txt` est écrit à côté de l'exécutable. Les autres PC
+ouvrent cette adresse dans leur navigateur ; la clé doit rester connectée tant
+que la session de formation est active. Windows peut demander d'autoriser
+`BCSTO Formation.exe` dans le pare-feu sur les réseaux privés.
+
+Cette version reprend toute l'application avec un bandeau orange visible
+`BCSTO FORMATION`, mais utilise `amplify_outputs.json`, c'est-à-dire la sandbox
+courante, et Stripe en mode Test. Elle nécessite Internet sur le poste hôte et
+les clients : la partie web est locale, tandis que les comptes Cognito et les
+données restent dans AWS. La construction est refusée si les outputs locaux
+sont identiques à `amplify_outputs.production.json`.
+
+Il n'y a pas de restauration automatique : les changements de recette restent
+dans la sandbox jusqu'à la prochaine réinitialisation volontaire. ppBCSTO doit
+également être réglé sur **Test** ; ce choix utilise la sandbox, Stripe test et
+le terminal physique, sans activer le simulateur. Ne jamais passer ppBCSTO ou
+BCSTO Formation en Production pendant une séance de formation.
 
 ### Shared tournament check-ins
 

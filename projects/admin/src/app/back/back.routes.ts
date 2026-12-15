@@ -34,7 +34,6 @@ import { CloneS3Component } from './maintenance/clone-S3/clone-s3.component';
 import { BackAssistanceComponent } from './back-assistance/back-assistance.component';
 import { BackOnlineHelpComponent } from './back-online-help/back-online-help.component';
 import { MailingComponent } from './mailing/mailing.component';
-import { BreakingNewsDefineComponent } from './breaking-news/breaking-news-define.component';
 import { CmsWrapper } from './pages/cms-wrapper/cms-wrapper';
 import { CompetitionsComponent } from './competitions/competitions';
 import { DashboardComponent } from './dashboard/dashboard';
@@ -114,6 +113,7 @@ export const routes: Routes = [
       { path: BACK_ROUTE_PATHS.SysConf, component: SysConfComponent, canActivate: [AuthGuard] },
       { path: BACK_ROUTE_PATHS.ImportExcel, component: ImportExcelComponent, canActivate: [AuthGuard] },
       { path: BACK_ROUTE_PATHS.GroupsList, component: GroupsListComponent, canActivate: [AuthGuard] },
+      { path: BACK_ROUTE_PATHS.AccountInvitations, loadComponent: () => import('./account-invitations/account-invitations.component').then(module => module.AccountInvitationsComponent) },
       { path: BACK_ROUTE_PATHS.RootVolume, component: RootVolumeComponent, canActivate: [AuthGuard] },
       { path: BACK_ROUTE_PATHS.FilemgrWindows, component: FilemgrWindowsComponent, canActivate: [AuthGuard] },
       { path: BACK_ROUTE_PATHS.CloneDB, component: CloneDBComponent, canActivate: [AuthGuard] },
@@ -146,7 +146,6 @@ export const routes: Routes = [
       },
       { path: BACK_ROUTE_PATHS.Assistance, component: BackAssistanceComponent, canActivate: [AuthGuard] },
       { path: BACK_ROUTE_PATHS.Mailing, component: MailingComponent, canActivate: [AuthGuard] },
-      { path: BACK_ROUTE_PATHS.BreakingNews, component: BreakingNewsDefineComponent, canActivate: [AuthGuard] },
       { path: BACK_ROUTE_PATHS.WebPushAdmin, component: WebPushAdminComponent, canActivate: [AuthGuard] },
       { path: BACK_ROUTE_PATHS.SondageList, component: SondageListComponent, canActivate: [AuthGuard] },
       { path: BACK_ROUTE_PATHS.SondageEditor, component: SondageEditorComponent, canActivate: [AuthGuard] },

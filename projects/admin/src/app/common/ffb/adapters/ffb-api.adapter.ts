@@ -256,7 +256,9 @@ export function toCompetitionListFromSearchResponseLegacy(payload: unknown): Com
       },
       festival: null,
       archive_date: null,
-      allGroupsProbated: false,
+      allGroupsProbated: typeof item?.allGroupsProbated === 'boolean'
+        ? item.allGroupsProbated
+        : undefined,
       subscription_type: null,
       is_paid: false,
       billing_date: null,

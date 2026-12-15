@@ -78,8 +78,13 @@
             <div class="row">
                 <div *ngFor="let day of next_birthdays" class="col-6 mb-3">
                     <div class="fw-bold small">{{ day.day | date:'EEE d MMM':'':'fr-FR' }}</div>
-                    <div *ngFor="let member of day.members" class="small">
-                        <i class="bi bi-gift-fill text-danger me-1"></i>{{ member.firstname }} {{ member.lastname }}
+                    <div *ngFor="let member of day.members" class="small birthday-member">
+                        <img *ngIf="birthdayAvatars$[member.id] | async as avatarUrl; else noBirthdayAvatar"
+                            [src]="avatarUrl" alt="" class="birthday-avatar" width="32" height="32" loading="lazy">
+                        <ng-template #noBirthdayAvatar>
+                            <span class="birthday-avatar birthday-avatar--empty" aria-hidden="true"><i class="bi bi-person"></i></span>
+                        </ng-template>
+                        <span>{{ member.firstname }} {{ member.lastname }}</span>
                     </div>
                 </div>
             </div>

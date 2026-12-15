@@ -414,8 +414,7 @@ export const handler: Handler = async (event) => {
           params.append("location[]", "ftf"); // ftf = face-to-face (présentiel) ; exclut les tournois en ligne
           params.set("competitionType", (queryParams.competitionType as string) || "federal");
           params.set("season", (queryParams.season as string) || "");
-          // FFB uses groupmentId for ligue/comité entities (not organizationId)
-          if (queryParams.organizationId) params.set("groupmentId", queryParams.organizationId as string);
+          if (queryParams.organizationId) params.set("organizationId", queryParams.organizationId as string);
           params.set("currentPage", (queryParams.currentPage as string) || "1");
           params.set("maxPerPage", (queryParams.maxPerPage as string) || "80");
           ffbEndpoint = `results/search/?${params.toString()}`;
@@ -481,6 +480,13 @@ export const handler: Handler = async (event) => {
           if (queryParams.simultaneous_id) params.set('simultaneousId', queryParams.simultaneous_id as string);
           ffbEndpoint = `results/sessions/${queryParams.session_id}/ranking?${params.toString()}`;
         }
+        break;
+
+      case "round-ranking":
+        if (!queryParams.round_id) {
+          return httpResponse(400, { error: "Missing round_id" });
+        }
+        ffbEndpoint = `results/rounds/${queryParams.round_id}/ranking`;
         break;
 
       case "group-sessions":

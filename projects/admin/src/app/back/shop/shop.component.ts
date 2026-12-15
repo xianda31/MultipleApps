@@ -28,6 +28,7 @@ import { BookService, FulfillmentError } from '../services/book.service';
 import { EventTicketGuardService, SETTLE_TICKETING_RESERVATION } from '../collecte/event-ticket-guard.service';
 import { Subscription } from 'rxjs';
 import { FeesCollectorComponent } from '../fees/fees-collector/fees-collector.component';
+import { ShopProductCardComponent } from './shop-product-card.component';
 
 interface ProductType {
   code: string;
@@ -69,7 +70,7 @@ interface ProductType {
 @Component({
   selector: 'app-shop',
   standalone: true,
-  imports: [ReactiveFormsModule, CommonModule, FormsModule, NgbTooltipModule, InputMemberComponent, CartComponent, SharedTpeStatusComponent, TpeReaderIndicatorComponent, FeesCollectorComponent],
+  imports: [ReactiveFormsModule, CommonModule, FormsModule, NgbTooltipModule, InputMemberComponent, CartComponent, SharedTpeStatusComponent, TpeReaderIndicatorComponent, FeesCollectorComponent, ShopProductCardComponent],
   templateUrl: './shop.component.html',
   styleUrl: './shop.component.scss'
 })
@@ -98,7 +99,7 @@ export class ShopComponent implements OnInit, OnDestroy, AfterViewInit {
   products_array: Map<string, Product[]> = new Map();
   productTypes: ProductType[] = [];
   selectedProductType = '';
-  mobileView: 'products' | 'cart' = 'products';
+  mobileView: 'products' | 'cart' | 'tournament' = 'products';
   catalogueOpen = false;
   private catalogueRef?: NgbOffcanvasRef;
   private productTypeDescriptions = new Map<string, string>();
@@ -133,12 +134,30 @@ export class ShopComponent implements OnInit, OnDestroy, AfterViewInit {
     return this.cartItemsSnapshot.length;
   }
 
+  get mobileTournamentSelected(): boolean {
+    return !this.onlineMode && !this.embedded && this.tournamentPanelVisible && this.mobileView === 'tournament';
+  }
+
+  get mobileProductsSelected(): boolean {
+    return this.mobileView === 'products' || (this.mobileView === 'tournament' && !this.mobileTournamentSelected);
+  }
+
   get hasPendingSale(): boolean {
     return this.isSaving || this.tpePaymentInProgress || this.showPairedModal || this.cartItemsSnapshot.length > 0;
   }
 
   canLeave(): boolean | Promise<boolean> {
     return this.tournamentCollector?.canLeave() ?? true;
+  }
+
+  openTournamentPanel(): void {
+    this.tournamentPanelVisible = true;
+    this.mobileView = 'tournament';
+  }
+
+  closeTournamentPanel(): void {
+    this.tournamentPanelVisible = false;
+    if (this.mobileView === 'tournament') this.mobileView = 'products';
   }
   private traceModeEnabled = false;
   membershipCheckoutBlocked = false;

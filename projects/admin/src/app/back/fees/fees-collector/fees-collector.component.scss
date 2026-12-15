@@ -9,6 +9,33 @@
   overflow: clip;
 }
 
+.fees-collector-root.fees-collector-pairs-open {
+  overflow: visible;
+}
+
+.fees-pairs-modal {
+  width: 100vw;
+  height: 100dvh;
+  overflow-y: auto;
+  z-index: 1080;
+}
+
+.fees-pairs-modal app-input-player {
+  display: block;
+  width: 100%;
+  min-height: calc(1.5em + 0.5rem + 2px);
+}
+
+.fee-pairs-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: 0.5rem;
+}
+
+.fee-pairs-header .btn-close {
+  justify-self: end;
+}
+
 .fees-collector-body {
   background: #eef2f7;
 }
@@ -235,6 +262,40 @@
 
 .fee-pair-selection-body {
   min-height: min(28rem, calc(100dvh - 9rem));
+}
+
+.fee-pair-row {
+  display: grid;
+  grid-template-columns: max-content repeat(2, minmax(0, 1fr)) max-content;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.15rem 0;
+}
+
+.fee-pair-number {
+  min-width: 2rem;
+  white-space: nowrap;
+}
+
+.fee-pair-player {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 0.35rem;
+}
+
+.fee-pair-player-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fee-pair-action {
+  flex-shrink: 0;
+  padding: 0.1rem 0.3rem;
+  font-size: 0.75rem;
+  line-height: 1.2;
 }
 
 .fees-gamers-grid {

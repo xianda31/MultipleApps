@@ -14,6 +14,17 @@ function flattenMenus(menus: NavbarMenu[]): NavbarMenu[] {
 }
 
 describe('back route access policy', () => {
+  it('no longer exposes Breaking News through route policies, menus or help', () => {
+    const retiredRoute = 'communication/breaking-news';
+    expect(getBackRouteAccess(retiredRoute)).toBeUndefined();
+    expect(flattenMenus(STATIC_MENUS).some(menu => menu.route === retiredRoute)).toBeFalse();
+    expect(flattenHelpTopics(HELP_TOPICS).some(topic => topic.id === 'communication-breaking-news')).toBeFalse();
+    for (const route of [BACK_ROUTE_PATHS.Assistance, BACK_ROUTE_PATHS.Mailing, BACK_ROUTE_PATHS.SondageList]) {
+      expect(getBackRouteAccess(route)).toBeDefined();
+      expect(flattenMenus(STATIC_MENUS).some(menu => menu.route === route)).toBeTrue();
+    }
+  });
+
   it('defines an access policy for every back-office route', () => {
     for (const [key, path] of Object.entries(BACK_ROUTE_PATHS)) {
       expect(getBackRouteAccess(path))
@@ -72,5 +83,25 @@ describe('back route access policy', () => {
     expect(canAccess(BACK_ROUTE_PATHS.OnlineHelp)).withContext('Member screen').toBeTrue();
     expect(canAccess(BACK_ROUTE_PATHS.CashBoxStatus)).withContext('Admin screen').toBeFalse();
     expect(canAccess(BACK_ROUTE_PATHS.BookBackup)).withContext('System screen').toBeFalse();
+  });
+
+  it('separates treasury and accounting without exposing system tools to Administrators', () => {
+    const treasury = STATIC_MENUS.find(menu => menu.key === 'tresorerie')!;
+    const accounting = STATIC_MENUS.find(menu => menu.key === 'comptabilite')!;
+    const tools = STATIC_MENUS.find(menu => menu.key === 'outils')!;
+    expect(treasury.subMenus!.map(menu => menu.route)).toEqual([
+      BACK_ROUTE_PATHS.CashBoxStatus, BACK_ROUTE_PATHS.BankReconciliation, BACK_ROUTE_PATHS.StripeReconciliation,
+    ]);
+    expect(accounting.subMenus!.map(menu => menu.route)).toEqual([
+      BACK_ROUTE_PATHS.BooksList, BACK_ROUTE_PATHS.BooksEditor, BACK_ROUTE_PATHS.ExpenseAndRevenue, BACK_ROUTE_PATHS.Balance,
+    ]);
+    const adminLevel = Group_priorities[Group_names.Admin];
+    expect(tools.minLevel).toBe(adminLevel);
+    expect(tools.subMenus!.filter(menu => menu.minLevel! <= adminLevel).map(menu => menu.route))
+      .toEqual([BACK_ROUTE_PATHS.StripeRefunds, BACK_ROUTE_PATHS.AccountInvitations]);
+    expect(getBackRouteMinimumLevel(BACK_ROUTE_PATHS.BooksList)).toBe(adminLevel);
+    expect(getBackRouteMinimumLevel(BACK_ROUTE_PATHS.BooksList)).toBeGreaterThan(Group_priorities[Group_names.Editor]);
+    expect(flattenMenus(STATIC_MENUS).some(menu => menu.route === BACK_ROUTE_PATHS.BooksOverview)).toBeFalse();
+    expect(getBackRouteAccess(BACK_ROUTE_PATHS.BooksOverviewReport)).toBe(BACK_ROUTE_ACCESS.BooksOverviewReport);
   });
 });

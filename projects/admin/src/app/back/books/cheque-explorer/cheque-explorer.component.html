@@ -17,7 +17,7 @@
   <section *ngIf="chequesInCashbox.length > 0" class="cheque-workflow" aria-labelledby="cashbox-cheques-title">
     <header class="cheque-workflow__header">
       <div>
-        <h2 id="cashbox-cheques-title">Chèques en caisse</h2>
+        <h2 id="cashbox-cheques-title">Chèques en caisse ({{chequesInCashbox.length}})</h2>
         <p>Sélectionnez les chèques remis à la banque. Ils resteront en attente jusqu’à la saisie du bordereau.</p>
       </div>
       <button type="button" class="btn btn-primary" (click)="markSelectedForDeposit()"

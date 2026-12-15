@@ -127,7 +127,8 @@ interface WebhookHealth {
 })
 export class StripeReconciliationComponent {
   stripeSource: 'test' | 'live' = 'test';
-  readonly isDevMode = !environment.production;
+  readonly portableTraining = environment.portable_training;
+  readonly isDevMode = !environment.production && !this.portableTraining;
 
   lines: PayoutLine[] = [];
   loadingLines = false;
@@ -173,6 +174,7 @@ export class StripeReconciliationComponent {
   }
 
   get effectiveStripeSource(): 'test' | 'live' {
+    if (this.portableTraining) return 'test';
     return this.isDevMode ? this.stripeSource : 'live';
   }
 

@@ -1,4 +1,4 @@
-import { Component, Input, OnInit, ViewChild, ElementRef, AfterViewInit, inject } from '@angular/core';
+import { ChangeDetectorRef, Component, Input, OnInit, ViewChild, ElementRef, inject } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -26,7 +26,7 @@ if (typeof window !== 'undefined') {
     templateUrl: './pdf-viewer.component.html',
     styleUrls: ['./pdf-viewer.component.scss']
 })
-export class PdfViewerComponent implements OnInit, AfterViewInit {
+export class PdfViewerComponent implements OnInit {
     readonly activeModal = inject(NgbActiveModal, { optional: true });
     @Input() pdfSrc!: string;
     @Input() documentTitle = '';
@@ -45,6 +45,8 @@ export class PdfViewerComponent implements OnInit, AfterViewInit {
     isFlipping: boolean = false;
     flipDirection: 'left' | 'right' | null = null;
     displayIndex: number = 0;
+    isLoading = true;
+    bookletAspectRatio = 1.414;
     
     pdfDocument: any = null;
     private renderScale = 1.5;
@@ -54,6 +56,7 @@ export class PdfViewerComponent implements OnInit, AfterViewInit {
         private route: ActivatedRoute,
         private fileService: FileService,
         private titleService: TitleService,
+        private changeDetector: ChangeDetectorRef,
     ) { }
 
     async ngOnInit(): Promise<void> {
@@ -67,6 +70,8 @@ export class PdfViewerComponent implements OnInit, AfterViewInit {
                 console.log('[PdfBookletViewer] pdf_src from route:', this.pdfSrc);
             } else {
                 console.warn('[PdfBookletViewer] pdf_src not found in route data');
+                this.pdfError = 'Aucun fichier PDF configuré.';
+                this.isLoading = false;
             }
         }
 
@@ -80,14 +85,9 @@ export class PdfViewerComponent implements OnInit, AfterViewInit {
                 await this.loadPdf();
             } catch (err) {
                 this.pdfError = "Impossible de récupérer l'URL du PDF depuis S3.";
+                this.isLoading = false;
                 console.error('[PdfBookletViewer] Erreur getPresignedUrl$:', err);
             }
-        }
-    }
-
-    ngAfterViewInit(): void {
-        if (this.pdfDocument) {
-            setTimeout(() => this.renderCurrentPages(), 100);
         }
     }
 
@@ -109,12 +109,22 @@ export class PdfViewerComponent implements OnInit, AfterViewInit {
     }
 
     async loadPdf(): Promise<void> {
-        if (!this.presignedUrl) return;
+        if (!this.presignedUrl) {
+            this.isLoading = false;
+            return;
+        }
         
         try {
-            const loadingTask = pdfjsLib.getDocument(this.presignedUrl);
+            const loadingTask = pdfjsLib.getDocument({
+                url: this.presignedUrl,
+                disableStream: true,
+                disableAutoFetch: true,
+            });
             this.pdfDocument = await loadingTask.promise;
             const numPages = this.pdfDocument.numPages;
+            const firstPage = await this.pdfDocument.getPage(1);
+            const viewport = firstPage.getViewport({ scale: 1 });
+            this.bookletAspectRatio = 2 * viewport.width / viewport.height;
             
             this.pages = Array.from({ length: numPages }, (_, i) => i + 1);
             this.pagePairs = [];
@@ -128,15 +138,17 @@ export class PdfViewerComponent implements OnInit, AfterViewInit {
             }
             
             this.pdfError = null;
-            
-            setTimeout(() => this.renderCurrentPages(), 100);
+            this.changeDetector.detectChanges();
+            await this.renderCurrentPages(false);
         } catch (error) {
             console.error('[PdfBookletViewer] Error loading PDF:', error);
             this.pdfError = 'Impossible de charger le PDF.';
+        } finally {
+            this.isLoading = false;
         }
     }
 
-    async renderCurrentPages(): Promise<void> {
+    async renderCurrentPages(preloadNext: boolean = true): Promise<void> {
         if (!this.pdfDocument) return;
 
         if (this.displayIndex === 0) {
@@ -165,7 +177,10 @@ export class PdfViewerComponent implements OnInit, AfterViewInit {
                 const nextPair = this.pagePairs[0];
                 // On pré-charge la page de DROITE de la paire suivante (celle qui sera révélée)
                 const pageToPreload = nextPair[1] || nextPair[0];
-                await this.renderPage(pageToPreload, this.nextCanvas?.nativeElement);
+                const preload = this.renderPage(pageToPreload, this.nextCanvas?.nativeElement);
+                if (preloadNext) {
+                    await preload;
+                }
             }
         } else {
             const pair = this.pagePairs[this.displayIndex - 1];
@@ -189,7 +204,10 @@ export class PdfViewerComponent implements OnInit, AfterViewInit {
                 if (nextPair) {
                     // On pré-charge la page de DROITE de la paire suivante (celle qui sera révélée)
                     const pageToPreload = nextPair[1] || nextPair[0];
-                    await this.renderPage(pageToPreload, this.nextCanvas?.nativeElement);
+                    const preload = this.renderPage(pageToPreload, this.nextCanvas?.nativeElement);
+                    if (preloadNext) {
+                        await preload;
+                    }
                 }
             }
         }

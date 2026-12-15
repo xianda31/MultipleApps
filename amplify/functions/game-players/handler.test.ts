@@ -75,6 +75,7 @@ for (const scenario of ['add', 'remove', 'replace', 'legacy-string', 'closing', 
         if (command.input.TableName === 'GameSettlement') return { Item: closing ? { status: 'closing' } : undefined };
         if (command.input.TableName === 'GameCheckIn') return { Item: checkIns.get(String(command.input.Key?.['license'])) };
       }
+
       if (command instanceof TransactWriteCommand) {
         transaction = command.input;
         attempts++;
@@ -101,7 +102,7 @@ for (const scenario of ['add', 'remove', 'replace', 'legacy-string', 'closing', 
     const run = () => mutatePlayers('game', action, scenario === 'stale-roster' ? 'outdated' : snapshot, 'operator');
     if (scenario === 'closing' || scenario === 'closing-race') await assert.rejects(run, /clôture/);
     else if (scenario === 'stale-roster' || scenario === 'stale-check-in') await assert.rejects(run, /changé/);
-    else if (scenario === 'pointage-race') await assert.rejects(run, /déjà pointé/);
+    else if (scenario === 'pointage-race') await assert.rejects(run, /pointage a changé/i);
     else if (scenario === 'removal-race') await assert.rejects(run, /plus inscrit/);
     else {
       const saved = await run();
@@ -130,5 +131,69 @@ for (const scenario of ['add', 'remove', 'replace', 'legacy-string', 'closing', 
       assert.equal(transaction?.TransactItems?.[1].Update?.ExpressionAttributeValues?.[':previous'], 2);
     }
     if (!['add', 'remove', 'replace', 'legacy-string', 'check-in'].includes(scenario)) assert.equal(committed, 0);
+  });
+}
+
+for (const scenario of ['replace-card', 'remove-cash', 'changed-check-in', 'concurrent-check-in'] as const) {
+  test(`checked-in player change: ${scenario}`, async context => {
+    const first = player(0);
+    const partner = { ...player(1), validated: true, in_euro: true };
+    const players = [first, partner];
+    const stamp = '2026-11-15T10:01:00.000Z';
+    const checkIns = new Map<string, GameCheckIn>([
+      [first.license, { gameId: 'game', license: first.license, mode: scenario === 'replace-card' ? 'card' : 'euro',
+        source: 'manual', updatedBy: 'operator', updatedAt: stamp }],
+      [partner.license, { gameId: 'game', license: partner.license, mode: 'euro',
+        source: 'manual', updatedBy: 'operator', updatedAt: stamp }],
+    ]);
+    let transaction: TransactWriteCommand['input'] | undefined;
+    let attempts = 0;
+    context.mock.method(documentClient, 'send', async (command: unknown) => {
+      if (command instanceof GetCommand) {
+        if (command.input.TableName === 'Game') return { Item: {
+          gameId: 'game', season: '2026', fee_rate: 'standard', member_trn_price: 3, non_member_trn_price: 5,
+          alphabetic_sort: false, fees_doubled: false, gamers: players, playersVersion: 2,
+          createdAt: stamp, updatedAt: stamp,
+        } };
+        if (command.input.TableName === 'GameCheckIn') return { Item: checkIns.get(String(command.input.Key?.['license'])) };
+        return {};
+      }
+      if (command instanceof TransactWriteCommand) {
+        transaction = command.input;
+        if (scenario === 'concurrent-check-in' && attempts++ === 0) {
+          checkIns.set(first.license, { ...checkIns.get(first.license)!, mode: 'card', updatedAt: '2026-11-15T10:02:00.000Z' });
+          const error = new Error('Concurrent update');
+          error.name = 'TransactionCanceledException';
+          throw error;
+        }
+        return {};
+      }
+      throw new Error('Unexpected database command');
+    });
+    const expectedFirst = { license: first.license, mode: scenario === 'replace-card' ? 'card' as const : 'euro' as const,
+      updatedAt: scenario === 'changed-check-in' ? null : stamp };
+    const action: GamePlayersAction = scenario === 'remove-cash'
+      ? { type: 'remove', pairId: 'legacy-0', expectedCheckIns: [
+        expectedFirst, { license: partner.license, mode: 'euro', updatedAt: stamp },
+      ] }
+      : { type: 'replace', license: first.license, player: player(8), expectedCheckIns: [expectedFirst] };
+    const run = () => mutatePlayers('game', action, rosterSignature(players), 'operator');
+    if (scenario === 'changed-check-in' || scenario === 'concurrent-check-in') {
+      await assert.rejects(run, /pointage a changé/i);
+      return;
+    }
+    const saved = await run();
+    const cleared = transaction?.TransactItems?.filter(item => item.Put?.TableName === 'GameCheckIn').map(item => item.Put!);
+    assert.equal(cleared?.length, scenario === 'remove-cash' ? 2 : 1);
+    assert.ok(cleared?.every(item => item.Item?.['mode'] === 'unpointed'
+      && item.ConditionExpression === 'updatedAt = :stamp'));
+    const savedPlayers = decodeGamePlayers(saved.gamers);
+    if (scenario === 'replace-card') {
+      assert.equal(savedPlayers[0].validated, false);
+      assert.equal(savedPlayers[1].license, partner.license);
+      assert.equal(savedPlayers[1].validated, true);
+    } else {
+      assert.equal(savedPlayers.length, 0);
+    }
   });
 }

@@ -49,10 +49,12 @@ describe('persisted tournament pairs', () => {
     expect(original[0].pair_id).toBeUndefined();
   });
 
-  it('forbids deletion of a checked-in pair and replacement of a checked-in player', () => {
+  it('removes or replaces checked-in players without changing the partner', () => {
     const players = [player(0, { validated: true }), player(1)];
-    expect(() => changePairPlayers(players, { type: 'remove', pairId: 'legacy-0' }, 'unused')).toThrowError(/Dépointez/);
-    expect(() => changePairPlayers(players, { type: 'replace', license: players[0].license, player: player(3) }, 'unused')).toThrowError(/Dépointez/);
+    expect(changePairPlayers(players, { type: 'remove', pairId: 'legacy-0' }, 'unused')).toEqual([]);
+    const changed = changePairPlayers(players, { type: 'replace', license: players[0].license, player: player(3) }, 'unused');
+    expect(changed[0].validated).toBeFalse();
+    expect(changed[1].license).toBe(players[1].license);
     const replaced = changePairPlayers(players, { type: 'replace', license: players[1].license, player: player(3) }, 'unused');
     expect(replaced[0].validated).toBeTrue();
     expect(replaced[1].validated).toBeFalse();

@@ -5,11 +5,19 @@ import type { Schema } from '../../../../../../amplify/data/resource';
 import outputs from '../../../../../../amplify_outputs.json';
 import { AnonymousUsageDay, MemberUsageDay, memberUsageDate } from '../../../../../common/member-usage';
 
+const usageMutations: Record<string, { name: string; arguments?: object }> = outputs.data.model_introspection.mutations;
+
 export interface UsagePeriod {
   period: string;
   members: number | null;
   consultations: number | null;
   anonymousConsultations: number | null;
+}
+
+export interface MonthlyUsagePeriod extends UsagePeriod {
+  observedDays: number;
+  averageDailyMembers: number | null;
+  averageDailySessionsPerMember: number | null;
 }
 
 export function summarizeMemberUsage(rows: MemberUsageDay[], now = new Date(), anonymousRows: AnonymousUsageDay[] = []) {
@@ -30,10 +38,31 @@ export function summarizeMemberUsage(rows: MemberUsageDay[], now = new Date(), a
       anonymousConsultations: anonymousMeasured ? anonymous.reduce((total, row) => total + row.consultations, 0) : null,
     };
   };
+  const summarizeMonth = (period: string, historical = false): MonthlyUsagePeriod => {
+    const matches = (row: { date: string }) => row.date.startsWith(period);
+    const totals = summarize(period, matches, historical);
+    const memberDays = new Set(scoped.filter(matches).map(row => `${row.date}:${row.memberId}`)).size;
+    const firstDay = `${period}-01`;
+    const start = measuredSince && measuredSince > firstDay ? measuredSince : firstDay;
+    const end = period === today.slice(0, 7)
+      ? today
+      : new Date(Date.UTC(Number(period.slice(0, 4)), Number(period.slice(5, 7)), 0)).toISOString().slice(0, 10);
+    const observedDays = measuredSince && start <= end
+      ? (Date.parse(`${end}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`)) / 86_400_000 + 1
+      : 0;
+    return {
+      ...totals,
+      observedDays,
+      averageDailyMembers: observedDays ? memberDays / observedDays : null,
+      averageDailySessionsPerMember: memberDays && totals.consultations !== null
+        ? totals.consultations / memberDays
+        : null,
+    };
+  };
   return {
     measuredSince,
     today: summarize(today, row => row.date === today),
-    month: summarize(today.slice(0, 7), row => row.date.startsWith(today.slice(0, 7))),
+    month: summarizeMonth(today.slice(0, 7)),
     byDay: Array.from({ length: 30 }, (_, index) => {
       const day = new Date(date);
       day.setUTCDate(day.getUTCDate() - index);
@@ -42,7 +71,7 @@ export function summarizeMemberUsage(rows: MemberUsageDay[], now = new Date(), a
     }),
     byMonth: Array.from({ length: 12 }, (_, index) => {
       const key = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() - index, 1)).toISOString().slice(0, 7);
-      return summarize(key, row => row.date.startsWith(key), true);
+      return summarizeMonth(key, true);
     }),
   };
 }
@@ -67,6 +96,10 @@ export class MemberUsageService implements OnDestroy {
   readonly available = ['MemberUsageDaily', 'AnonymousUsageDaily'].every(model =>
     Object.prototype.hasOwnProperty.call(outputs.data.model_introspection.models, model)
   );
+  readonly reclassificationAvailable = ['recordMemberActivity', 'recordAnonymousActivity'].every(name =>
+    Object.prototype.hasOwnProperty.call(usageMutations[name]?.arguments ?? {}, 'anonymousSessionToken')
+  );
+  private readonly anonymousTokenKey = 'bcsto.member-usage.anonymous-token';
   private contextReady = false;
   private memberId: string | null = null;
   private lastSentAt = 0;
@@ -103,7 +136,7 @@ export class MemberUsageService implements OnDestroy {
       if (memberId !== this.memberId) return;
       const { data, errors } = memberId
         ? await this.recordMember(memberId)
-        : await this.anonymousClient.mutations.recordAnonymousActivity();
+        : await this.recordAnonymous();
       if (errors?.length) throw errors;
       if (data !== true) throw new Error('Le serveur n’a pas confirmé la mesure de fréquentation.');
       this.recordingFailed = false;
@@ -117,7 +150,25 @@ export class MemberUsageService implements OnDestroy {
     const session = await this.authSession();
     const authToken = session.tokens?.idToken?.toString();
     if (!authToken) throw new Error('La mesure nécessite une session connectée valide.');
-    return this.client.mutations.recordMemberActivity({ memberId }, { authToken });
+    const anonymousSessionToken = this.reclassificationAvailable ? sessionStorage.getItem(this.anonymousTokenKey) : null;
+    const result = await this.client.mutations.recordMemberActivity({
+      memberId, ...(anonymousSessionToken ? { anonymousSessionToken } : {}),
+    }, { authToken });
+    if (anonymousSessionToken && result.data === true && !result.errors?.length) {
+      sessionStorage.removeItem(this.anonymousTokenKey);
+    }
+    return result;
+  }
+
+  private recordAnonymous() {
+    if (!this.reclassificationAvailable) return this.anonymousClient.mutations.recordAnonymousActivity({});
+    let anonymousSessionToken = sessionStorage.getItem(this.anonymousTokenKey);
+    if (!anonymousSessionToken) {
+      anonymousSessionToken = Array.from(crypto.getRandomValues(new Uint8Array(32)),
+        byte => byte.toString(16).padStart(2, '0')).join('');
+      sessionStorage.setItem(this.anonymousTokenKey, anonymousSessionToken);
+    }
+    return this.anonymousClient.mutations.recordAnonymousActivity({ anonymousSessionToken });
   }
 
   async getStats() {

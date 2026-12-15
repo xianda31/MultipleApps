@@ -3,6 +3,11 @@ import { EntryRedirectComponent } from './entry-redirect.component';
 
 export const routes: Routes = [
   { path: '', component: EntryRedirectComponent },
+  {
+    path: 'front/creation-compte',
+    loadComponent: () => import('./front/account-invitation/account-invitation.component')
+      .then(component => component.AccountInvitationComponent),
+  },
   // Page publique survey — hors module front (indépendant du système de routes dynamiques)
   {
     path: 'front/sondage',

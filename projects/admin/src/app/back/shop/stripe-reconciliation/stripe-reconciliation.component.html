@@ -1,6 +1,12 @@
 <div class="container-fluid container-xl px-lg-3 mt-3 stripe-reconciliation-page">
   <h4>Réconciliation Stripe — Virements bancaires</h4>
 
+  @if (portableTraining) {
+    <div class="alert alert-info" role="status">
+      Formation : rapprochement Stripe en mode Test. Les écritures sont enregistrées dans la sandbox.
+    </div>
+  }
+
   @if (isDevMode) {
     <div class="card border border-warning-subtle bg-light mb-3">
       <div class="card-body py-2 d-flex flex-wrap align-items-center gap-3">

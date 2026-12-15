@@ -16,7 +16,6 @@ import { MemberSettingsService } from '../../common/services/member-settings.ser
 import { AssistanceRequestService } from '../../common/services/assistance-request.service';
 import { NavbarMenu } from './back-navbar.interface';
 import { STATIC_MENUS } from './back-navbar.definition';
-import { BreakingNewsService } from '../breaking-news/breaking-news.service';
 import { SystemDataService } from '../../common/services/system-data.service';
 import { BACK_ROUTE_ABS_PATHS } from '../routes/back-route-paths';
 import { BookService } from '../services/book.service';
@@ -51,7 +50,6 @@ export class BackNavbarComponent implements OnInit, OnDestroy {
   avatar$ !: Observable<string>;
   new_assistances_nbr : number = 0;
   in_progress_assistances_nbr : number = 0;
-  authorizationFlag$: Observable<boolean>;
   abandonedCheckoutCount$: Observable<number>;
   stripeWarningCount$: Observable<number>;
   gameCardOrphanCount$: Observable<number>;
@@ -93,14 +91,12 @@ export class BackNavbarComponent implements OnInit, OnDestroy {
     private memberSettingsService: MemberSettingsService,
     private assistanceService: AssistanceRequestService,
     private router: Router,
-    public breakingNewsService: BreakingNewsService,
     private systemDataService: SystemDataService,
     private bookService: BookService,
     private stripeReconciliationHealth: StripeReconciliationHealthService,
     private ffbAvailability: FfbAvailabilityService,
     private gameCardService: GameCardService,
   ) { 
-    this.authorizationFlag$ = this.breakingNewsService.authorizationFlag$;
     this.abandonedCheckoutCount$ = this.stripeReconciliationHealth.abandonedCheckoutCount$;
     this.stripeWarningCount$ = this.stripeReconciliationHealth.staleAbandonedCheckoutCount$;
     this.usersWithoutGroupCount$ = this.groupService.usersWithoutGroupCount$;

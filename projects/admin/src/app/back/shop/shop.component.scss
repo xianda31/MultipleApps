@@ -1,3 +1,12 @@
+@mixin shop-tab-surface {
+    min-height: 1.9rem;
+    border: 1px solid #dce3e8;
+    border-radius: 9px;
+    background: #f4f7f8;
+    color: #526575;
+    font-weight: 650;
+}
+
 .shop-embedded {
     padding-inline: 0;
 
@@ -106,19 +115,7 @@
     min-width: 0;
 }
 
-.shop-container-with-opener {
-    display: flex;
-    align-items: flex-start;
-    gap: 0.75rem;
-
-    .shop-layout {
-        flex: 1 1 0;
-        min-width: 0;
-    }
-}
-
-.shop-heading-icon,
-.shop-tournament-open {
+.shop-heading-icon {
     display: grid;
     place-items: center;
     width: 2.5rem;
@@ -132,13 +129,15 @@
 }
 
 .shop-tournament-open {
-    margin-top: 1rem;
     padding: 0;
     border: 0;
+    background: transparent;
+    color: #1b6b7a;
+    font: inherit;
     cursor: pointer;
 
     &:hover {
-        filter: brightness(1.15);
+        text-decoration: underline;
     }
 
     &:focus-visible {
@@ -399,6 +398,22 @@
     padding: 0.35rem 0.2rem 2rem;
 }
 
+.shop-panel-tournament {
+    min-width: 0;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    padding: 0.35rem 0.2rem 2rem;
+}
+
+.shop-column-heading,
+.shop-products-column-label {
+    display: none;
+}
+
+.shop-panels.cart-hidden .shop-panel-cart {
+    display: none;
+}
+
 .shop-mobile-tabs {
     display: none;
 }
@@ -430,135 +445,6 @@
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr));
     gap: 0.7rem;
     margin-bottom: 0.7rem;
-}
-
-/* ===== Product cards ===== */
-.shop-product-card {
-    width: 100%;
-    max-width: 20rem;
-    min-height: 11.5rem;
-    border: 1px solid #e1e7eb;
-    border-top: 3px solid var(--product-color);
-    border-radius: 14px;
-    padding: 1rem;
-    cursor: pointer;
-    display: flex;
-    flex-direction: column;
-    align-items: stretch;
-    text-align: left;
-    background: #fff;
-    transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
-    box-shadow: 0 4px 14px rgba(24, 53, 74, 0.07);
-    color: #18354a;
-    position: relative;
-    overflow: hidden;
-
-    &:hover {
-        transform: translateY(-3px);
-        border-color: var(--product-color);
-        box-shadow: 0 10px 24px rgba(24, 53, 74, 0.14);
-    }
-
-    &:focus-visible {
-        outline: 3px solid rgba(27, 107, 122, 0.25);
-        outline-offset: 2px;
-    }
-
-    .shop-product-header {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 0.75rem;
-        margin-bottom: 0.85rem;
-    }
-
-    .shop-product-glyph {
-        display: grid;
-        place-items: center;
-        width: 2.25rem;
-        height: 2.25rem;
-        border-radius: 10px;
-        font-size: 1.25rem;
-        line-height: 1;
-        flex-shrink: 0;
-        color: var(--product-color);
-        background: var(--product-color-soft);
-        i { font-size: 1.25rem; }
-    }
-
-    .shop-product-name {
-        font-size: 1.02rem;
-        font-weight: 700;
-        color: #18354a;
-        line-height: 1.3;
-        text-align: left;
-    }
-
-    .shop-product-description {
-        display: -webkit-box;
-        overflow: hidden;
-        min-height: 2.4rem;
-        margin: 0.45rem 0 1rem;
-        color: #71818c;
-        font-size: 0.78rem;
-        line-height: 1.5;
-        -webkit-box-orient: vertical;
-        -webkit-line-clamp: 2;
-    }
-
-    .shop-product-badges {
-        display: flex;
-        flex-wrap: wrap;
-        justify-content: flex-end;
-        gap: 0.35rem;
-    }
-
-    .shop-product-code,
-    .shop-product-formula {
-        display: inline-flex;
-        align-items: center;
-        gap: 0.25rem;
-        padding: 0.2rem 0.4rem;
-        border-radius: 6px;
-        background: #f2f5f7;
-        color: #657783;
-        font-size: 0.66rem;
-        font-weight: 650;
-    }
-
-    .shop-product-formula {
-        color: var(--product-color);
-        background: var(--product-color-soft);
-    }
-
-    .shop-product-price-row {
-        display: flex;
-        align-items: center;
-        justify-content: flex-end;
-        margin-top: auto;
-        gap: 0.5rem;
-    }
-
-    .shop-product-price {
-        margin-right: auto;
-        .price {
-            font-size: 1.15rem;
-            font-weight: 750;
-            color: #18354a;
-        }
-    }
-
-    .shop-product-add {
-        display: inline-flex;
-        align-items: center;
-        gap: 0.3rem;
-        padding: 0.38rem 0.55rem;
-        border-radius: 8px;
-        background: var(--product-color);
-        color: #fff;
-        font-size: 0.75rem;
-        font-weight: 700;
-    }
 }
 
 .shop-paired-modal {
@@ -767,6 +653,7 @@
 
     .shop-panel-cart {
         order: -1;                        /* cart first */
+        grid-column: auto;
         overflow-y: visible;              /* don't scroll cart itself */
         padding: 0.5rem 0 0.75rem;
         border-bottom: 1px solid #dee2e6;
@@ -778,6 +665,7 @@
     }
 
     .shop-panel-types {
+        grid-row: auto;
         overflow-x: auto;
         overflow-y: hidden;
         padding: 0.5rem 0;
@@ -796,19 +684,6 @@
         flex-shrink: 0;
     }
 
-    .shop-product-card {
-        padding: 0.5rem 0.3rem;
-
-        .shop-product-glyph {
-            display: none !important;
-        }
-        .shop-product-name {
-            font-size: 0.95rem;
-        }
-        .shop-product-price .price {
-            font-size: 0.85rem;
-        }
-    }
 }
 
 @media (max-width: 640px) and (orientation: portrait) {
@@ -847,10 +722,6 @@
 
 /* Mobile landscape layouts use compact, independently scrolling panels. */
 @media (max-width: 900px) and (orientation: landscape) {
-    .shop-tournament-open {
-        margin-top: 0.25rem;
-    }
-
     .shop-layout,
     .shop-embedded .shop-layout {
         height: calc(100dvh - 60px);
@@ -920,24 +791,6 @@
         line-height: 1.2;
     }
 
-    .shop-product-card {
-        min-height: 7rem;
-        padding: 0.4rem 0.55rem;
-
-        .shop-product-glyph,
-        .shop-product-description {
-            display: none !important;
-        }
-
-        .shop-product-name {
-            font-size: 0.86rem;
-        }
-
-        .shop-product-price .price {
-            font-size: 0.9rem;
-        }
-    }
-
     @media (max-width: 640px) and (orientation: landscape) {
         .shop-heading-icon,
         .shop-date-control > i {
@@ -986,85 +839,20 @@
 
 }
 
-@media (max-width: 640px) and (orientation: portrait),
+@media (max-width: 1024px) and (orientation: portrait),
        (max-width: 900px) and (orientation: landscape) {
-    .shop-product-grid {
-        grid-template-columns: repeat(auto-fill, minmax(min(100%, 8rem), 1fr));
-        gap: 0.45rem;
-    }
-
-    .shop-product-card {
-        min-height: 7rem;
-        padding: 0.45rem 0.55rem;
-
-        .shop-product-header {
-            margin-bottom: 0.35rem;
-        }
-
-        .shop-product-name {
-            font-size: 0.86rem;
-            line-height: 1.2;
-            overflow-wrap: anywhere;
-        }
-
-        .shop-product-description {
-            min-height: 0;
-            margin: 0.3rem 0 0.4rem;
-        }
-
-        .shop-product-add {
-            display: none;
-        }
-    }
-
-    .shop-step-heading.products-heading.online-products-heading {
-        display: flex;
-    }
-
-    .shop-panel-types {
-        display: none;
-    }
-
-    .shop-panels.cart-hidden .shop-panel-products {
-        grid-row: 1;
-    }
-
-    .shop-panel-products.mobile-hidden,
-    .shop-panel-cart.mobile-hidden {
-        display: none;
-    }
-
-    .shop-add-feedback {
-        display: block;
-        position: absolute;
-        right: 0.75rem;
-        bottom: 2.8rem;
-        z-index: 2;
-        padding: 0.35rem 0.7rem;
-        border-radius: 8px;
-        background: #18354a;
-        color: #fff;
-        font-size: 0.8rem;
-        pointer-events: none;
-    }
-
     .shop-mobile-tabs {
-        display: flex;
         flex: 0 0 auto;
         gap: 0.4rem;
         padding: 0.15rem 0;
-        border-top: 1px solid #dce3e8;
+        margin-bottom: 0.35rem;
+        border-bottom: 1px solid #dce3e8;
         background: #fff;
 
         button {
+            @include shop-tab-surface;
             flex: 1 1 0;
             min-width: 0;
-            min-height: 1.9rem;
-            border: 1px solid #dce3e8;
-            border-radius: 9px;
-            background: #f4f7f8;
-            color: #526575;
-            font-weight: 650;
 
             &.active {
                 border-color: #1b6b7a;
@@ -1098,7 +886,7 @@
             min-width: 1rem;
             padding: 0 0.2rem;
             border-radius: 1rem;
-            background: #c4343e;
+            background: var(--bs-primary);
             color: #fff;
             font-size: 0.65rem;
             line-height: 1rem;
@@ -1107,9 +895,76 @@
     }
 }
 
+@media (max-width: 640px) and (orientation: portrait),
+       (max-width: 900px) and (orientation: landscape) {
+    .shop-product-grid {
+        grid-template-columns: repeat(auto-fill, minmax(min(100%, 8rem), 1fr));
+        gap: 0.45rem;
+    }
+
+    .shop-step-heading.products-heading.online-products-heading {
+        display: flex;
+    }
+
+    .shop-panel-types {
+        display: none;
+    }
+
+    .shop-panels.cart-hidden .shop-panel-products {
+        grid-row: 1;
+    }
+
+    .shop-panel-products.mobile-hidden,
+    .shop-panel-cart.mobile-hidden,
+    .shop-panel-tournament.mobile-hidden {
+        display: none;
+    }
+
+    .shop-panel-tournament {
+        grid-column: 1;
+        grid-row: 1;
+        min-height: 0;
+    }
+
+    .shop-add-feedback {
+        display: block;
+        position: absolute;
+        right: 0.75rem;
+        bottom: 0.75rem;
+        z-index: 2;
+        padding: 0.35rem 0.7rem;
+        border-radius: 8px;
+        background: #18354a;
+        color: #fff;
+        font-size: 0.8rem;
+        pointer-events: none;
+    }
+
+    .shop-mobile-tabs {
+        display: flex;
+    }
+}
+
+@media (max-width: 400px) and (orientation: portrait) {
+    .shop-mobile-tabs {
+        gap: 0.2rem;
+
+        button {
+            padding-inline: 0.2rem;
+            font-size: 0.78rem;
+            white-space: nowrap;
+        }
+
+        .shop-catalogue-toggle > i,
+        .shop-mobile-view-toggle > i {
+            display: none;
+        }
+    }
+}
+
 @media (min-width: 700px) and (max-width: 900px) and (orientation: landscape) {
     .shop-panels {
-        grid-template-columns: 10.5rem minmax(0, 1fr);
+        grid-template-columns: minmax(0, 1fr) minmax(15rem, 1fr);
     }
 
     .shop-panels:not(.cart-hidden) .shop-product-grid {
@@ -1136,13 +991,26 @@
     }
 
     .shop-mobile-tabs {
-        .shop-mobile-view-toggle {
+        .shop-mobile-view-toggle:not(.shop-tournament-tab) {
             display: none;
         }
 
         .shop-catalogue-toggle {
             flex: 0 0 9rem;
         }
+    }
+
+    .shop-panels.tournament-selected {
+        grid-template-columns: minmax(0, 1fr);
+
+        .shop-panel-products,
+        .shop-panel-cart {
+            display: none;
+        }
+    }
+
+    .shop-layout.tournament-visible .shop-mobile-view-toggle:nth-child(2) {
+        display: block;
     }
 }
 
@@ -1156,25 +1024,114 @@
     }
 }
 .shop-and-tournament {
-    display: flex;
-    align-items: flex-start;
-    gap: 0.75rem;
-}
-
-.shop-tournament {
-    display: block;
-    width: 100%;
     min-width: 0;
-    margin-bottom: 0.6rem;
 }
 
-.shop-and-tournament > .container-lg {
-    min-width: 0;
-    flex: 1 1 auto;
+.shop-and-tournament > .container-fluid > .shop-layout {
+    height: calc(100dvh - 64px);
 }
 
-@media (max-width: 900px) {
-    .shop-and-tournament {
-        flex-direction: column;
+@media (min-width: 901px) and (orientation: landscape),
+       (min-width: 1025px) and (orientation: portrait) {
+    .shop-panels.cart-hidden {
+        grid-template-columns: max-content minmax(0, 1fr);
+    }
+
+    .shop-panels.shop-column-layout {
+        .shop-step-heading {
+            @include shop-tab-surface;
+            justify-content: center;
+            padding: 0.15rem 0.5rem;
+            font-size: 1rem;
+        }
+
+        .shop-column-heading,
+        .shop-products-column-label,
+        .products-heading.online-products-heading {
+            display: flex;
+        }
+
+        .shop-type-count {
+            margin-left: 0;
+        }
+
+        .shop-tournament-open {
+            width: 100%;
+            min-height: 1.5rem;
+            color: inherit;
+        }
+
+        .products-heading > span:not(.shop-products-column-label) {
+            min-width: 0;
+            overflow: hidden;
+            color: #71818c;
+            font-size: 0.75rem;
+            font-weight: 500;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .products-heading > .shop-products-default {
+            display: none;
+        }
+
+        .shop-type-button {
+            min-width: 0;
+        }
+
+        .shop-type-copy strong {
+            white-space: normal;
+            overflow-wrap: anywhere;
+        }
+    }
+
+    .shop-panels.shop-column-layout:not(.shop-cashier) {
+        grid-template-columns: minmax(8rem, 0.48fr) minmax(0, 1fr) minmax(13rem, 0.95fr);
+        grid-template-rows: minmax(0, 1fr);
+
+        .shop-panel-types {
+            grid-row: auto;
+        }
+
+        .shop-panel-cart {
+            grid-column: auto;
+            border-top: 0;
+        }
+    }
+
+    .shop-panels.shop-cashier {
+        grid-template-columns: minmax(10rem, 12.5rem) minmax(0, 1fr) minmax(15rem, 0.9fr) minmax(18rem, 0.95fr);
+        grid-template-rows: minmax(0, 1fr);
+    }
+
+    .shop-panels.shop-cashier.cart-hidden {
+        .shop-panel-cart {
+            display: block;
+        }
+    }
+}
+
+@media (min-width: 641px) and (max-width: 1024px) and (orientation: portrait) {
+    .shop-panel-tournament.mobile-hidden {
+        display: none;
+    }
+
+    .shop-panels.tournament-selected {
+        grid-template-rows: minmax(0, 1fr);
+
+        .shop-panel-types,
+        .shop-panel-products,
+        .shop-panel-cart {
+            display: none;
+        }
+    }
+
+    .shop-layout.shop-cashier .shop-mobile-tabs {
+        display: flex;
+
+        .shop-catalogue-toggle,
+        .shop-mobile-view-toggle:not(.shop-tournament-tab):not(:nth-child(2)) {
+            display: none;
+        }
     }
 }

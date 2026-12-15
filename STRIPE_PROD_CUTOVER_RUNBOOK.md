@@ -89,6 +89,21 @@ Must-pass checks:
 2. API returns no `STRIPE_WEBHOOK_SECRET not configured`.
 3. Book entries and Stripe transactions are created as expected.
 
+### Terminal purchase confirmation
+
+For a member sale, the webhook sends the confirmation only after the BookEntry
+and its fulfillment have succeeded. Check `confirmationEmailSentAt`,
+`confirmationEmailError` and `confirmationEmailProcessingAt` on the associated
+StripeTransaction and the webhook logs. SES acceptance does not prove delivery.
+
+An invalid buyer email is recorded as an error without reversing the payment.
+Correct the member's address for future sales; the original Stripe event still
+contains the address captured at payment time, so replaying it alone does not
+correct the recipient. Receipt lookup failures and explicit SES throttling
+return an error for Stripe to retry. An uncertain SES outcome keeps the
+processing claim to avoid a duplicate: investigate delivery before any manual
+recovery; do not simply clear the claim and resend.
+
 ## Phase 4 - Cleanup legacy keys (safe sequence)
 
 1. Re-run audit and export output.

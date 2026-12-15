@@ -8,6 +8,7 @@ import { FfbAvailabilityService } from './common/services/ffb-availability.servi
 import { combineLatest, distinctUntilChanged, map } from 'rxjs';
 import { GroupService } from './common/authentification/group.service';
 import { MemberUsageService } from './common/services/member-usage.service';
+import { environment } from '../environments/environment';
 
 interface VisitRoute {
   routeConfig: { path?: string } | null;
@@ -44,6 +45,7 @@ export function visitEntryPage(root: VisitRoute): string {
 
 export class AppComponent implements OnInit {
   sandbox: boolean = false;
+  readonly portableTraining = environment.portable_training;
   
   constructor(
     @Inject(APP_SANDBOX) sandboxFlag: boolean,

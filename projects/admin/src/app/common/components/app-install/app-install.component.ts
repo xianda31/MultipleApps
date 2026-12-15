@@ -36,6 +36,7 @@ export class AppInstallComponent {
   get platformLabel(): string {
     switch (this.state().platform) {
       case 'android': return 'Android';
+      case 'ios': return 'iPhone ou iPad';
       case 'windows': return 'Windows';
       case 'macos': return 'macOS';
       default: return 'cet appareil';
@@ -45,6 +46,7 @@ export class AppInstallComponent {
   get platformIcon(): string {
     switch (this.state().platform) {
       case 'android': return 'bi-android2';
+      case 'ios': return 'bi-apple';
       case 'windows': return 'bi-windows';
       case 'macos': return 'bi-apple';
       default: return 'bi-window-plus';
@@ -57,6 +59,8 @@ export class AppInstallComponent {
         return "Dans Chrome ou Edge, utilisez l'icône d'installation dans la barre d'adresse, ou ouvrez le menu du navigateur puis choisissez Installer bcsto.";
       case 'android':
         return "Dans Chrome, ouvrez le menu du navigateur puis choisissez Installer l'application ou Ajouter à l'écran d'accueil.";
+      case 'ios':
+        return "Dans Safari, touchez le bouton Partager, puis choisissez Sur l'écran d'accueil et Ajouter.";
       case 'macos':
         return this.isSafari()
           ? 'Dans Safari, ouvrez le menu Fichier puis choisissez Ajouter au Dock.'
