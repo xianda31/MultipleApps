@@ -5,9 +5,9 @@ import { FFB_Season } from '../../common/ffb/interface/ffb-season.interface';
 
 import { CompetitionResultsMap } from './competitions.interface';
 import { FFB_proxyService } from '../../common/ffb/services/ffb.service';
-import { MembersService } from '../../common/services/members.service';
+import { MembersService, MemberStatus } from '../../common/services/members.service';
 import { SystemDataService } from '../../common/services/system-data.service';
-import { from, map, Observable, catchError, of, switchMap, tap, lastValueFrom, concatMap, reduce, forkJoin, BehaviorSubject } from 'rxjs';
+import { from, map, Observable, catchError, of, switchMap, tap, lastValueFrom, firstValueFrom, concatMap, reduce, forkJoin, BehaviorSubject } from 'rxjs';
 import { Member } from '../../common/interfaces/member.interface';
 import { FileService } from '../../common/services/files.service';
 
@@ -20,8 +20,6 @@ export class CompetitionService {
   private _team_results: CompetitionResultsMap = {};
   private _organizations: CompetitionOrganization[] = [];
   private _preferred_organizations: CompetitionOrganization[] = [];
-  private _memberLoaded = false;
-  private _memberPromise: Promise<void>;
   ffbScanDone: boolean = false;
   traceCompetitionIds: number[] = [];
   readonly scanProgress$ = new BehaviorSubject<{ current: number; total: number }>({ current: 0, total: 0 });
@@ -41,38 +39,17 @@ export class CompetitionService {
     private memberService: MembersService,
     private systemService: SystemDataService,
     private fileService: FileService,
-  ) {
-    // Create a promise that resolves when members are loaded
-    this._memberPromise = new Promise<void>((resolve) => {
-      this.memberService.listMembers().subscribe(
-        members => {
-          if (!members || !Array.isArray(members)) {
-            this._members = [];
-          } else {
-            this._members = members;
-          }
-          this._memberLoaded = true;
-          resolve();
-        },
-        error => {
-          console.error(`❌ CompetitionService [CRITICAL] members loading failed:`, error);
-          this._members = [];
-          this._memberLoaded = true;
-          resolve();
-        }
-      );
-    });
-  }
+  ) {}
 
   /**
    * Ensure members are loaded before processing
    */
   private async ensureMembersLoaded(): Promise<void> {
-    if (this._memberLoaded) return;
-    await this._memberPromise;
-    if (!this._members || this._members.length === 0) {
-      console.error(`❌ [CompetitionService] Members failed to load — filtering disabled`);
+    const members = await firstValueFrom(this.memberService.listMembers(true));
+    if (!Array.isArray(members) || !members.length) {
+      throw new Error('Impossible de filtrer les résultats : le répertoire des membres est vide ou indisponible.');
     }
+    this._members = members;
   }
   // getCompetitionOrganizations(
   //   organizationLabels: { comite: string; ligue: string; national: string } = {
@@ -262,7 +239,11 @@ export class CompetitionService {
 
           switchMap((payload: { seasonObj: FFB_Season; competitions: Competition[]; baseResults: CompetitionResultsMap }) => {
             return from(this.ensureMembersLoaded()).pipe(
-              map(() => payload)
+              map(() => {
+                const baseResults = this.refreshCachedMembership(payload.baseResults);
+                this._team_results = baseResults;
+                return { ...payload, baseResults };
+              })
             );
           }),
           map((payload: { seasonObj: FFB_Season; competitions: Competition[]; baseResults: CompetitionResultsMap }) => {
@@ -306,6 +287,22 @@ export class CompetitionService {
         );
       })
     ) as Observable<CompetitionResultsMap>;
+  }
+
+  private refreshCachedMembership(results: CompetitionResultsMap): CompetitionResultsMap {
+    const refreshed: CompetitionResultsMap = {};
+    for (const competitionId of Object.keys(results)) {
+      const entries = results[Number(competitionId)];
+      const keptEntries = entries.map(entry => ({
+        ...entry,
+        teams: entry.teams.map(team => ({
+          ...team,
+          players: team.players.map(player => ({ ...player, is_member: this.isMember(player) })),
+        })).filter(team => team.players.some(player => player.is_member)),
+      })).filter(entry => entry.teams.length > 0);
+      if (keptEntries.length) refreshed[Number(competitionId)] = keptEntries;
+    }
+    return refreshed;
   }
 
   // Exécution séquentielle des requêtes pour chaque compétition
@@ -798,19 +795,15 @@ export class CompetitionService {
   }
 
   has_a_member(players: Player[]): boolean {
-    // SAFETY: Return true if members not loaded - don't filter teams away!
-    if (!this._members || this._members.length === 0) {
-      return true;
-    }
-
-    // Check if ANY player matches ANY member
-    return players.some(p =>
-      this._members.some(m => this.licensesMatch(p.license_number, m.license_number))
-    );
+    return players.some(player => this.isMember(player));
   }
 
   isMember(player: Player): boolean {
-    return this._members.some(m => this.licensesMatch(player.license_number, m.license_number));
+    return this._members.some(member =>
+      this.licensesMatch(player.license_number, member.license_number)
+      && this.memberService.isActive(member)
+      && this.memberService.resolveMemberStatus(member) !== MemberStatus.NON_ADHERENT
+    );
   }
 
   // ── Debug step-by-step helpers ────────────────────────────

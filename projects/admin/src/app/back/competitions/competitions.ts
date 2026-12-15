@@ -7,9 +7,8 @@ import { SystemDataService } from '../../common/services/system-data.service';
 import { TitleService } from '../../front/title/title.service';
 import { ActivatedRoute } from '@angular/router';
 import { UIConfiguration } from '../../common/interfaces/ui-conf.interface';
-import { Member } from '../../common/interfaces/member.interface';
-import { MembersService } from '../../common/services/members.service';
 import { FileService } from '../../common/services/files.service';
+import { ToastService } from '../../common/services/toast.service';
 import { from, of, catchError, concat, tap, forkJoin, map, switchMap, firstValueFrom, Subscription } from 'rxjs';
 
 @Component({
@@ -51,7 +50,6 @@ export class CompetitionsComponent {
   is_refreshing: boolean = false;
   scanProgress!: import('rxjs').BehaviorSubject<{ current: number; total: number }>;
   private _scanDataReady = false;
-  private _members: Member[] = [];
   // nombre de jours pour considérer une calculation_date comme récente
   private readonly RECENT_CALCULATION_DAYS: number = 30;
 
@@ -71,18 +69,13 @@ export class CompetitionsComponent {
     private systemService: SystemDataService,
     private titleService: TitleService,
     private route: ActivatedRoute,
-    private memberService: MembersService,
     private fileService: FileService,
+    private toastService: ToastService,
   ) {
     this.scanProgress = competitionService.scanProgress$;
   }
 
   ngOnInit(): void {
-    // Load members for filtering
-    this.memberService.listMembers().subscribe(members => {
-      this._members = members || [];
-    });
-
     // Access custom route data (e.g., 'access')
     this.route.data.subscribe(data => {
       let access = data['access'];
@@ -375,6 +368,9 @@ export class CompetitionsComponent {
       },
       error => {
         console.error('Erreur lors du chargement des résultats:', error);
+        if (this.scanMode) {
+          this.toastService.showError('Résultats des compétitions', 'Le scan FFB a échoué. Les résultats enregistrés n’ont pas été modifiés.');
+        }
         this.results_extracted = true;
         this.is_refreshing = false;
         this.full_regeneration = false;
@@ -469,12 +465,6 @@ export class CompetitionsComponent {
   getDivisionLabelStartingWithLabel(): string | undefined {
     const key = Object.keys(this.division_labels).find(k => k.startsWith('label'));
     return key ? this.division_labels[key] : undefined;
-  }
-
-  isMember(player: Player): boolean {
-    if (!player.license_number) return false;
-    const n = Number(player.license_number);
-    return !isNaN(n) && this._members.some(m => Number(m.license_number) === n);
   }
 
   getDisplayedPlayers(players: Player[]): Player[] {
