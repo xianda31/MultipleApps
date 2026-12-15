@@ -16,9 +16,9 @@ import { handler as processBookEntryActionsHandler } from '../process-book-entry
 const ddbClient = new DynamoDBClient({});
 export const documentClient = DynamoDBDocumentClient.from(ddbClient);
 const docClient = documentClient;
-const ses = new SESClient({ region: process.env.AWS_REGION });
+export const ses = new SESClient({ region: process.env.AWS_REGION });
 
-const stripe = new Stripe(process.env['STRIPE_SECRET_KEY'] || '', {
+export const stripe = new Stripe(process.env['STRIPE_SECRET_KEY'] || '', {
   apiVersion: '2024-04-10' as any,
 });
 
@@ -253,37 +253,40 @@ async function getTerminalReceiptAttachment(paymentIntentId: string): Promise<{ 
 
 async function sendTerminalConfirmationEmail(pi: Stripe.PaymentIntent): Promise<void> {
   const recipient = (pi.metadata?.['buyerEmail'] || '').trim().toLowerCase();
-  if (!recipient) {
+  if (!recipient && !pi.metadata?.['buyerMemberId']) {
     console.log('[stripe-mail] No buyerEmail in PaymentIntent metadata — terminal email skipped', pi.id);
     return;
   }
   if (!STRIPE_TRANSACTION_TABLE) {
-    console.error('[stripe-mail] STRIPE_TRANSACTION_TABLE_NAME not configured — terminal email skipped');
-    return;
+    throw new Error('STRIPE_TRANSACTION_TABLE_NAME not configured — terminal email unavailable');
   }
 
-  const current = await docClient.send(new GetCommand({ TableName: STRIPE_TRANSACTION_TABLE, Key: { id: pi.id } }));
+  const current = await docClient.send(new GetCommand({
+    TableName: STRIPE_TRANSACTION_TABLE,
+    Key: { id: pi.id },
+    ConsistentRead: true,
+  }));
   const existing = current.Item as any | undefined;
   if (!existing) {
-    console.log('[stripe-mail] Terminal transaction not yet recorded, email skipped for', pi.id);
-    return;
+    throw new Error(`Terminal transaction not recorded for ${pi.id}`);
   }
   if (existing.confirmationEmailSentAt) {
     console.log('[stripe-mail] Terminal confirmation email already sent for', pi.id);
     return;
   }
 
-  const claimAt = new Date().toISOString();
-  try {
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient)) {
+    const message = recipient ? 'Invalid buyer email' : 'Missing buyer email';
+    console.error('[stripe-mail]', message, 'for terminal payment', pi.id);
     await docClient.send(new UpdateCommand({
       TableName: STRIPE_TRANSACTION_TABLE,
       Key: { id: pi.id },
-      UpdateExpression: 'SET confirmationEmailProcessingAt = :now, updatedAt = :now',
-      ConditionExpression: 'attribute_not_exists(confirmationEmailSentAt) AND attribute_not_exists(confirmationEmailProcessingAt)',
-      ExpressionAttributeValues: { ':now': claimAt },
+      UpdateExpression: 'SET confirmationEmailError = :error, updatedAt = :now',
+      ExpressionAttributeValues: {
+        ':error': message,
+        ':now': new Date().toISOString(),
+      },
     }));
-  } catch (error: any) {
-    console.log('[stripe-mail] Terminal email claim skipped for', pi.id, '-', error?.message || error);
     return;
   }
 
@@ -291,10 +294,13 @@ async function sendTerminalConfirmationEmail(pi: Stripe.PaymentIntent): Promise<
   const amount = formatAmount(pi.amount || 0);
   const currency = String(pi.currency || 'eur').toUpperCase();
   const { receiptUrl, attachment } = await getTerminalReceiptAttachment(pi.id);
+  if (!receiptUrl) {
+    throw new Error(`Stripe receipt unavailable for terminal payment ${pi.id}`);
+  }
   const subject = `Confirmation de votre achat - ${amount}`;
 
   const bodyHtml = buildPurchaseConfirmationMailTemplate(
-    { memberFirstName, amount, currency, receiptUrl },
+    { memberFirstName, amount, currency, receiptUrl, hasAttachment: !!attachment },
     resolvePurchaseEmailTemplateOptions(),
   );
 
@@ -307,29 +313,52 @@ async function sendTerminalConfirmationEmail(pi: Stripe.PaymentIntent): Promise<
     DEFAULT_REPLY_TO,
   );
 
+  const claimAt = new Date().toISOString();
+  try {
+    await docClient.send(new UpdateCommand({
+      TableName: STRIPE_TRANSACTION_TABLE,
+      Key: { id: pi.id },
+      UpdateExpression: 'SET confirmationEmailProcessingAt = :now, updatedAt = :now',
+      ConditionExpression: 'attribute_not_exists(confirmationEmailSentAt) AND attribute_not_exists(confirmationEmailProcessingAt)',
+      ExpressionAttributeValues: { ':now': claimAt },
+    }));
+  } catch (error: any) {
+    if (error?.name !== 'ConditionalCheckFailedException') throw error;
+    console.log('[stripe-mail] Terminal email claim skipped for', pi.id, '-', error?.message || error);
+    return;
+  }
+
   try {
     await ses.send(new SendRawEmailCommand({
       RawMessage: { Data: Buffer.from(rawEmail) },
       Destinations: [recipient],
       Source: DEFAULT_FROM,
     }));
-    await docClient.send(new UpdateCommand({
-      TableName: STRIPE_TRANSACTION_TABLE,
-      Key: { id: pi.id },
-      UpdateExpression: 'SET confirmationEmailSentAt = :now, updatedAt = :now REMOVE confirmationEmailProcessingAt, confirmationEmailError',
-      ExpressionAttributeValues: { ':now': new Date().toISOString() },
-    }));
-    console.log('[stripe-mail] Terminal confirmation email sent to', recipient, 'for', pi.id);
   } catch (error: any) {
     const errorMessage = error?.message || String(error);
     console.error('[stripe-mail] Failed to send terminal confirmation email for', pi.id, errorMessage);
+    const status = error?.$metadata?.httpStatusCode;
+    // Keep the claim if SES might have accepted the message despite a network or server error.
+    const rejected = typeof status === 'number' && status >= 400 && status < 500;
     await docClient.send(new UpdateCommand({
       TableName: STRIPE_TRANSACTION_TABLE,
       Key: { id: pi.id },
-      UpdateExpression: 'SET confirmationEmailError = :error, updatedAt = :now REMOVE confirmationEmailProcessingAt',
+      UpdateExpression: rejected
+        ? 'SET confirmationEmailError = :error, updatedAt = :now REMOVE confirmationEmailProcessingAt'
+        : 'SET confirmationEmailError = :error, updatedAt = :now',
       ExpressionAttributeValues: { ':error': errorMessage, ':now': new Date().toISOString() },
-    })).catch(() => undefined);
+    }));
+    if (status === 429) throw error;
+    return;
   }
+
+  await docClient.send(new UpdateCommand({
+    TableName: STRIPE_TRANSACTION_TABLE,
+    Key: { id: pi.id },
+    UpdateExpression: 'SET confirmationEmailSentAt = :now, updatedAt = :now REMOVE confirmationEmailProcessingAt, confirmationEmailError',
+    ExpressionAttributeValues: { ':now': new Date().toISOString() },
+  }));
+  console.log('[stripe-mail] Terminal confirmation email sent for', pi.id);
 }
 
 /**
@@ -584,7 +613,11 @@ export async function handler(event: any): Promise<any> {
               )
             : undefined;
           await recordTerminalTransaction(paymentIntent, bookEntryId);
-          await sendTerminalConfirmationEmail(paymentIntent);
+          if (bookEntryId) {
+            await sendTerminalConfirmationEmail(paymentIntent);
+          } else if (paymentIntent.metadata?.['buyerEmail']) {
+            console.error('[stripe-mail] No BookEntry for terminal confirmation', paymentIntent.id);
+          }
         }
         break;
       }

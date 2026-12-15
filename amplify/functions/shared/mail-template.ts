@@ -5,6 +5,7 @@ export interface PurchaseConfirmationMailData {
   amount: string;
   currency: string;
   receiptUrl?: string | null;
+  hasAttachment?: boolean;
 }
 
 export function buildPurchaseConfirmationBodyHtml(data: PurchaseConfirmationMailData): string {
@@ -22,9 +23,9 @@ export function buildPurchaseConfirmationBodyHtml(data: PurchaseConfirmationMail
     <p style="margin:0 0 12px 0;font-size:16px;line-height:1.6;color:#374151;">
       Votre paiement de <strong>${amount} ${currency}</strong> a bien été enregistré.
     </p>
-    <p style="margin:0 0 12px 0;font-size:16px;line-height:1.6;color:#374151;">
+    ${data.hasAttachment !== false ? `<p style="margin:0 0 12px 0;font-size:16px;line-height:1.6;color:#374151;">
       Vous trouverez en pièce jointe le reçu Stripe de cette opération.
-    </p>
+    </p>` : ''}
     ${receiptUrl ? `<p style="margin:0;font-size:14px;line-height:1.6;color:#6b7280;">Consultation du reçu : <a href="${receiptUrl}" style="color:#2b8a3e;text-decoration:none;">ouvrir le reçu Stripe</a></p>` : ''}
   `;
 }
