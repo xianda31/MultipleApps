@@ -29,6 +29,24 @@ enum Group_names {
 
 
 export const schema = a.schema({
+  recordPageView: a.mutation()
+    .arguments({ page: a.string().required() })
+    .returns(a.boolean())
+    .authorization(allow => [allow.guest(), allow.authenticated()])
+    .handler(a.handler.function(memberUsage)),
+
+  PageUsageDaily: a.model({
+    page: a.string().required(),
+    date: a.date().required(),
+    views: a.integer().required(),
+    ttl: a.integer().required(),
+  })
+    .identifier(['page', 'date'])
+    .authorization(allow => [
+      allow.group(Group_names.System).to(['read']),
+      allow.group(Group_names.Admin).to(['read']),
+    ]),
+
   recordMemberActivity: a.mutation()
     .arguments({ memberId: a.id().required(), anonymousSessionToken: a.string() })
     .returns(a.boolean())

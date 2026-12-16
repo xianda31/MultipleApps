@@ -68,6 +68,8 @@ describe('Member usage aggregation', () => {
   });
 
   describe('Member activity tracking', () => {
+    const anonymousTokenKey = 'bcsto.member-usage.anonymous-token';
+    const connectedActivityKey = 'bcsto.member-usage.connected-activity';
     let service: MemberUsageService;
     let record: jasmine.Spy;
     let recordAnonymous: jasmine.Spy;
@@ -75,35 +77,54 @@ describe('Member usage aggregation', () => {
     let listAnonymous: jasmine.Spy;
     let authSession: jasmine.Spy;
     let visibility: jasmine.Spy;
+    let recordPage: jasmine.Spy;
+    let recordAnonymousPage: jasmine.Spy;
+    let listPages: jasmine.Spy;
+
+    function createService(): MemberUsageService {
+      const instance = new MemberUsageService();
+      Object.defineProperty(instance, 'available', { value: true });
+      Object.defineProperty(instance, 'reclassificationAvailable', { value: false, configurable: true });
+      Object.defineProperty(instance, 'pageStatsAvailable', { value: true, configurable: true });
+      Object.defineProperty(instance, 'client', { value: {
+        mutations: { recordMemberActivity: record, recordPageView: recordPage },
+        models: {
+          MemberUsageDaily: { list: listMembers }, AnonymousUsageDaily: { list: listAnonymous },
+          PageUsageDaily: { list: listPages },
+        },
+      } });
+      Object.defineProperty(instance, 'anonymousClient', { value: {
+        mutations: { recordAnonymousActivity: recordAnonymous, recordPageView: recordAnonymousPage },
+      } });
+      Object.defineProperty(instance, 'authSession', { value: authSession });
+      return instance;
+    }
 
     beforeAll(() => Amplify.configure(outputs));
     beforeEach(() => {
-      sessionStorage.removeItem('bcsto.member-usage.anonymous-token');
+      sessionStorage.removeItem(anonymousTokenKey);
+      localStorage.removeItem(anonymousTokenKey);
+      localStorage.removeItem(connectedActivityKey);
       jasmine.clock().install();
       jasmine.clock().mockDate(new Date('2026-12-04T10:00:00Z'));
       visibility = spyOnProperty(document, 'visibilityState', 'get').and.returnValue('visible');
-      service = new MemberUsageService();
       record = jasmine.createSpy('recordMemberActivity').and.resolveTo({ data: true });
       recordAnonymous = jasmine.createSpy('recordAnonymousActivity').and.resolveTo({ data: true });
       listMembers = jasmine.createSpy('MemberUsageDaily.list').and.resolveTo({ data: [] });
       listAnonymous = jasmine.createSpy('AnonymousUsageDaily.list').and.resolveTo({ data: [] });
+      recordPage = jasmine.createSpy('recordPageView').and.resolveTo({ data: true });
+      recordAnonymousPage = jasmine.createSpy('recordAnonymousPageView').and.resolveTo({ data: true });
+      listPages = jasmine.createSpy('PageUsageDaily.list').and.resolveTo({ data: [] });
       authSession = jasmine.createSpy('fetchAuthSession').and.resolveTo({
         tokens: { idToken: { toString: () => 'test-id-token' } },
       });
-      Object.defineProperty(service, 'available', { value: true });
-      Object.defineProperty(service, 'reclassificationAvailable', { value: false, configurable: true });
-      Object.defineProperty(service, 'client', { value: {
-        mutations: { recordMemberActivity: record },
-        models: { MemberUsageDaily: { list: listMembers }, AnonymousUsageDaily: { list: listAnonymous } },
-      } });
-      Object.defineProperty(service, 'anonymousClient', { value: {
-        mutations: { recordAnonymousActivity: recordAnonymous },
-      } });
-      Object.defineProperty(service, 'authSession', { value: authSession });
+      service = createService();
     });
     afterEach(() => {
       service.ngOnDestroy();
-      sessionStorage.removeItem('bcsto.member-usage.anonymous-token');
+      sessionStorage.removeItem(anonymousTokenKey);
+      localStorage.removeItem(anonymousTokenKey);
+      localStorage.removeItem(connectedActivityKey);
       jasmine.clock().uninstall();
     });
 
@@ -158,32 +179,32 @@ describe('Member usage aggregation', () => {
       await service['trackingQueue'];
       expect(recordAnonymous).not.toHaveBeenCalled();
       expect(record).toHaveBeenCalledTimes(1);
-      expect(sessionStorage.getItem('bcsto.member-usage.anonymous-token')).toBeNull();
+      expect(localStorage.getItem(anonymousTokenKey)).toBeNull();
     });
 
     it('links completed anonymous activity to login and clears the token only after acknowledgement', async () => {
       Object.defineProperty(service, 'reclassificationAvailable', { value: true });
       service.setContext(null);
       await service['trackingQueue'];
-      const token = sessionStorage.getItem('bcsto.member-usage.anonymous-token');
+      const token = localStorage.getItem(anonymousTokenKey);
       expect(token).toMatch(/^[a-f0-9]{64}$/);
       expect(recordAnonymous).toHaveBeenCalledOnceWith({ anonymousSessionToken: token });
       service.setContext('member');
       await service['trackingQueue'];
       expect(record).toHaveBeenCalledOnceWith({ memberId: 'member', anonymousSessionToken: token }, { authToken: 'test-id-token' });
-      expect(sessionStorage.getItem('bcsto.member-usage.anonymous-token')).toBeNull();
+      expect(localStorage.getItem(anonymousTokenKey)).toBeNull();
     });
 
     it('retains a token across reload or a failed login measurement, then retries the same link', async () => {
       Object.defineProperty(service, 'reclassificationAvailable', { value: true });
       const token = 'c'.repeat(64);
-      sessionStorage.setItem('bcsto.member-usage.anonymous-token', token);
+      localStorage.setItem(anonymousTokenKey, token);
       spyOn(console, 'warn');
       record.and.resolveTo({ data: null });
       service.setContext('member');
       await service['trackingQueue'];
       expect(service.recordingFailed).toBeTrue();
-      expect(sessionStorage.getItem('bcsto.member-usage.anonymous-token')).toBe(token);
+      expect(localStorage.getItem(anonymousTokenKey)).toBe(token);
       record.and.resolveTo({ data: true });
       jasmine.clock().tick(60_000);
       document.dispatchEvent(new Event('keydown'));
@@ -192,7 +213,180 @@ describe('Member usage aggregation', () => {
         [{ memberId: 'member', anonymousSessionToken: token }, { authToken: 'test-id-token' }],
         [{ memberId: 'member', anonymousSessionToken: token }, { authToken: 'test-id-token' }],
       ]);
-      expect(sessionStorage.getItem('bcsto.member-usage.anonymous-token')).toBeNull();
+      expect(localStorage.getItem(anonymousTokenKey)).toBeNull();
+    });
+
+    it('reclassifies anonymous activity when login happens in another tab without session storage', async () => {
+      Object.defineProperty(service, 'reclassificationAvailable', { value: true });
+      service.setContext(null);
+      await service['trackingQueue'];
+      const token = localStorage.getItem(anonymousTokenKey);
+      expect(token).toMatch(/^[a-f0-9]{64}$/);
+      expect(sessionStorage.getItem(anonymousTokenKey)).toBeNull();
+
+      service.ngOnDestroy();
+      service = createService();
+      Object.defineProperty(service, 'reclassificationAvailable', { value: true });
+      service.setContext('member');
+      await service['trackingQueue'];
+
+      expect(record).toHaveBeenCalledOnceWith(
+        { memberId: 'member', anonymousSessionToken: token }, { authToken: 'test-id-token' },
+      );
+      expect(localStorage.getItem(anonymousTokenKey)).toBeNull();
+    });
+
+    it('waits for an in-flight anonymous recording in another tab before linking login', async () => {
+      Object.defineProperty(service, 'reclassificationAvailable', { value: true });
+      let acknowledge!: () => void;
+      const started = new Promise<void>(resolveStarted => {
+        recordAnonymous.and.callFake(() => new Promise(resolve => {
+          acknowledge = () => resolve({ data: true });
+          resolveStarted();
+        }));
+      });
+      service.setContext(null);
+      await started;
+      const token = localStorage.getItem(anonymousTokenKey);
+      const otherTab = createService();
+      Object.defineProperty(otherTab, 'reclassificationAvailable', { value: true });
+      try {
+        otherTab.setContext('member');
+        await Promise.resolve();
+        expect(record).not.toHaveBeenCalled();
+
+        acknowledge();
+        await Promise.all([service['trackingQueue'], otherTab['trackingQueue']]);
+
+        expect(record).toHaveBeenCalledOnceWith(
+          { memberId: 'member', anonymousSessionToken: token }, { authToken: 'test-id-token' },
+        );
+        expect(localStorage.getItem(anonymousTokenKey)).toBeNull();
+      } finally {
+        acknowledge();
+        otherTab.ngOnDestroy();
+      }
+    });
+
+    it('migrates an existing tab token before recording login', async () => {
+      Object.defineProperty(service, 'reclassificationAvailable', { value: true });
+      const token = 'd'.repeat(64);
+      sessionStorage.setItem(anonymousTokenKey, token);
+      record.and.resolveTo({ data: null });
+      spyOn(console, 'warn');
+
+      service.setContext('member');
+      await service['trackingQueue'];
+
+      expect(record).toHaveBeenCalledOnceWith(
+        { memberId: 'member', anonymousSessionToken: token }, { authToken: 'test-id-token' },
+      );
+      expect(localStorage.getItem(anonymousTokenKey)).toBe(token);
+      expect(sessionStorage.getItem(anonymousTokenKey)).toBeNull();
+    });
+
+    it('does not erase a newer anonymous link when a pending login is acknowledged', async () => {
+      Object.defineProperty(service, 'reclassificationAvailable', { value: true });
+      const oldToken = 'a'.repeat(64);
+      const newToken = 'b'.repeat(64);
+      localStorage.setItem(anonymousTokenKey, oldToken);
+      record.and.callFake(async () => {
+        localStorage.setItem(anonymousTokenKey, newToken);
+        return { data: true };
+      });
+
+      service.setContext('member');
+      await service['trackingQueue'];
+
+      expect(localStorage.getItem(anonymousTokenKey)).toBe(newToken);
+    });
+
+    it('keeps a connected consultation connected after logout, reload and subsequent anonymous interactions', async () => {
+      service.setContext('member');
+      await service['trackingQueue'];
+      service.setContext(null);
+      await service['trackingQueue'];
+      expect(recordAnonymous).not.toHaveBeenCalled();
+
+      service.ngOnDestroy();
+      service = createService();
+      jasmine.clock().tick(29 * 60_000);
+      service.setContext(null);
+      await service['trackingQueue'];
+      expect(recordAnonymous).not.toHaveBeenCalled();
+      jasmine.clock().tick(29 * 60_000);
+      document.dispatchEvent(new Event('keydown'));
+      await service['trackingQueue'];
+      expect(recordAnonymous).not.toHaveBeenCalled();
+
+      jasmine.clock().tick(30 * 60_000);
+      document.dispatchEvent(new Event('keydown'));
+      await service['trackingQueue'];
+      expect(recordAnonymous).toHaveBeenCalledOnceWith({});
+      expect(record).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not count a stale anonymous tab separately while another tab has connected activity', async () => {
+      service.setContext(null);
+      await service['trackingQueue'];
+      recordAnonymous.calls.reset();
+      jasmine.clock().tick(60_000);
+      localStorage.setItem(connectedActivityKey, String(Date.now()));
+
+      document.dispatchEvent(new Event('scroll'));
+      await service['trackingQueue'];
+
+      expect(recordAnonymous).not.toHaveBeenCalled();
+      expect(record).not.toHaveBeenCalled();
+    });
+
+    it('records each page navigation with its route only, using the current credentials without activity throttling', async () => {
+      await service.trackPageView('/back/dashboard');
+      expect(recordPage).toHaveBeenCalledOnceWith(
+        { page: '/back/dashboard' }, { authToken: 'test-id-token' },
+      );
+      authSession.and.resolveTo({});
+      await service.trackPageView('/front/accueil');
+      await service.trackPageView('/front/actualites');
+      expect(recordAnonymousPage.calls.allArgs()).toEqual([
+        [{ page: '/front/accueil' }], [{ page: '/front/actualites' }],
+      ]);
+      expect(record).not.toHaveBeenCalled();
+      expect(recordAnonymous).not.toHaveBeenCalled();
+    });
+
+    it('does not call an undeployed page API or substitute an empty ranking for missing support', async () => {
+      Object.defineProperty(service, 'pageStatsAvailable', { value: false });
+      await service.trackPageView('/front/accueil');
+      expect(recordPage).not.toHaveBeenCalled();
+      expect(recordAnonymousPage).not.toHaveBeenCalled();
+      await expectAsync(service.getPageStats()).toBeRejectedWithError(/déploiement du backend/);
+    });
+
+    it('reports page recording failures and recovers on the next navigation', async () => {
+      spyOn(console, 'warn');
+      recordPage.and.resolveTo({ data: null, errors: [{ message: 'Unavailable' }] });
+      await service.trackPageView('/front/accueil');
+      expect(service.pageRecordingFailed).toBeTrue();
+      expect(service.recordingFailed).toBeFalse();
+      recordPage.and.resolveTo({ data: true });
+      await service.trackPageView('/front/actualites');
+      expect(service.pageRecordingFailed).toBeFalse();
+      expect(console.warn).toHaveBeenCalled();
+    });
+
+    it('paginates page counters and limits the query to the observed twelve-month window', async () => {
+      listPages.and.returnValues(
+        Promise.resolve({ data: [{ page: '/front/accueil', date: '2026-12-03', views: 4 }], nextToken: 'more' }),
+        Promise.resolve({ data: [{ page: '/front/accueil', date: '2026-12-04', views: 6 }] }),
+      );
+      const rows = await service.getPageStats();
+      expect(rows.length).toBe(2);
+      expect(listPages.calls.mostRecent().args[0]).toEqual(jasmine.objectContaining({
+        filter: { date: { ge: '2026-01-01', le: '2026-12-04' } }, nextToken: 'more',
+      }));
+      listPages.and.resolveTo({ data: [], errors: [{ message: 'Access denied' }] });
+      await expectAsync(service.getPageStats()).toBeRejected();
     });
 
     it('paginates anonymous totals independently of identified member counts', async () => {

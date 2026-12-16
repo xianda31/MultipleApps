@@ -12,15 +12,15 @@ import { MembersService } from '../../common/services/members.service';
 import { FinancialReportService } from '../services/financial_report.service';
 import { Balance_board, Balance_sheet } from '../../common/interfaces/balance.interface';
 import { Revenue_and_expense_definition } from '../../common/interfaces/system-conf.interface';
-import { PageViewService, PageViewStats } from '../../common/services/page-view.service';
 import { normalizeGender } from '../../common/utils/gender.util';
 import { ToastService } from '../../common/services/toast.service';
 import { MemberUsageComponent } from './member-usage.component';
+import { PageUsageComponent } from './page-usage.component';
 
 @Component({
   selector: 'app-dashboard',
   standalone: true,
-  imports: [CommonModule, BaseChartDirective, MemberUsageComponent],
+  imports: [CommonModule, BaseChartDirective, MemberUsageComponent, PageUsageComponent],
   templateUrl: './dashboard.html',
   styleUrl: './dashboard.scss'
 })
@@ -29,7 +29,6 @@ export class DashboardComponent {
   @ViewChild('profitAndLossHistoryChart') profitAndLossHistoryChart?: BaseChartDirective;
 
   allMonths: string[] = [];
-  visitMonths: string[] = [];
   startYear!: number;
   season!: string;
   expensesAndRevenuesChartData: any = {};
@@ -115,13 +114,6 @@ export class DashboardComponent {
   revenue_definitions: Revenue_and_expense_definition[] = [];
   expense_definitions: Revenue_and_expense_definition[] = [];
 
-  pageViewStats: PageViewStats | null = null;
-  pageViewLoading = true;
-  pageViewError = false;
-  includeSystemVisits = false;
-  pageViewChartData: any = {};
-  pageViewChartOptions!: ChartOptions<any>;
-
   constructor(
     private bookService: BookService,
     private systemDataService: SystemDataService,
@@ -129,7 +121,6 @@ export class DashboardComponent {
     private graphService: DashboardGraphService,
     private memberService: MembersService,
     private financialService: FinancialReportService,
-    private pageViewService: PageViewService,
     private toastService: ToastService,
   ) {
     this.ivSuffixColorMap = this.graphService.getIVSuffixColorMap();
@@ -147,12 +138,6 @@ export class DashboardComponent {
       this.expense_definitions = conf.revenue_and_expense_tree.expenses;
       this.startYear = parseInt(this.season.slice(0, 4));
       this.allMonths = this.generateSeasonMonths(this.startYear);
-      this.visitMonths = this.generateRollingYearMonths();
-      this.includeSystemVisits = conf.include_system_visits ?? false;
-
-      // Visites
-      this.loadPageViewStats();
-
       this.initialize_financial_data(this.allMonths).subscribe(({ chartRevenue, chartExpense, chartResult }) => {
 
         ({ data: this.expensesAndRevenuesChartData, options: this.expensesAndRevenuesChartOptions } = this.graphService.buildExpensesAndRevenuesChart(
@@ -216,69 +201,6 @@ export class DashboardComponent {
         ));
       });
 
-    });
-  }
-
-  onSystemVisitsChange(event: Event): void {
-    this.includeSystemVisits = (event.target as HTMLInputElement).checked;
-    this.loadPageViewStats();
-  }
-
-  private loadPageViewStats(): void {
-    this.pageViewLoading = true;
-    this.pageViewError = false;
-
-    this.pageViewService.getStats(this.visitMonths, this.includeSystemVisits).subscribe({
-      next: stats => {
-        this.pageViewStats = stats;
-        this.pageViewLoading = false;
-        this.pageViewChartData = {
-          labels: this.visitMonths.map(ym => {
-            const [y, m] = ym.split('-');
-            return new Date(+y, +m - 1).toLocaleString('fr-FR', { month: 'short', year: '2-digit' });
-          }),
-          datasets: [
-            {
-              label: 'Membres',
-              data: stats.byMonth.map(b => b.members),
-              backgroundColor: 'rgba(13, 110, 253, 0.6)',
-            },
-            {
-              label: 'Équipe',
-              data: stats.byMonth.map(b => b.staff),
-              backgroundColor: 'rgba(25, 135, 84, 0.6)',
-            },
-            {
-              label: 'Authentifiés',
-              data: stats.byMonth.map(b => b.unclassifiedAuthenticated ?? 0),
-              backgroundColor: 'rgba(255, 193, 7, 0.65)',
-            },
-            {
-              label: 'Anonymes',
-              data: stats.byMonth.map(b => b.anonymous),
-              backgroundColor: 'rgba(108, 117, 125, 0.4)',
-            },
-          ],
-        };
-        this.pageViewChartOptions = {
-          responsive: true,
-          scales: { x: { stacked: true }, y: { stacked: true, beginAtZero: true } },
-          plugins: {
-            legend: { display: false },
-            datalabels: {
-              display: (context: any) => {
-                const value = context.dataset?.data?.[context.dataIndex];
-                return value !== null && value !== undefined && Number(value) !== 0;
-              },
-            },
-          },
-        };
-      },
-      error: error => {
-        this.pageViewLoading = false;
-        this.pageViewError = true;
-        console.warn('[Dashboard] Visit statistics loading failed:', error);
-      },
     });
   }
 
@@ -619,18 +541,4 @@ export class DashboardComponent {
     return months;
   }
 
-  generateRollingYearMonths(): string[] {
-    const months: string[] = [];
-    const now = new Date();
-
-    // 12 mois glissants, le mois courant en dernière position
-    for (let offset = 11; offset >= 0; offset--) {
-      const d = new Date(now.getFullYear(), now.getMonth() - offset, 1);
-      const yyyy = d.getFullYear();
-      const mm = String(d.getMonth() + 1).padStart(2, '0');
-      months.push(`${yyyy}-${mm}`);
-    }
-
-    return months;
-  }
 }

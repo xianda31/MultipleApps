@@ -18,3 +18,18 @@ export interface AnonymousUsageDay {
   date: string;
   consultations: number;
 }
+
+export interface PageUsageDay {
+  page: string;
+  date: string;
+  views: number;
+}
+
+export function rankPageUsage(rows: PageUsageDay[], period: string): { page: string; views: number }[] {
+  const counts = new Map<string, number>();
+  for (const row of rows) {
+    if (row.date.startsWith(period)) counts.set(row.page, (counts.get(row.page) ?? 0) + row.views);
+  }
+  return Array.from(counts, ([page, views]) => ({ page, views }))
+    .sort((left, right) => right.views - left.views || left.page.localeCompare(right.page));
+}
