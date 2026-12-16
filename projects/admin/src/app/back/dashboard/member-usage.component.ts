@@ -2,7 +2,7 @@ import { Component, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import type { ChartData, ChartOptions } from 'chart.js';
 import { BaseChartDirective } from 'ng2-charts';
-import { MemberUsageService, MonthlyUsagePeriod, UsagePeriod } from '../../common/services/member-usage.service';
+import { MemberUsageService, UsagePeriod } from '../../common/services/member-usage.service';
 
 @Component({
   selector: 'app-member-usage',
@@ -15,43 +15,40 @@ export class MemberUsageComponent implements OnInit {
   stats: Awaited<ReturnType<MemberUsageService['getStats']>> | null = null;
   loading = false;
   error = '';
-  dailyChartData: ChartData<'line'> = { datasets: [] };
-  monthlyChartData: ChartData<'line'> = { datasets: [] };
-  readonly chartOptions: ChartOptions<'line'> = {
+  dailyChartData: ChartData<'bar'> = { datasets: [] };
+  monthlyChartData: ChartData<'bar'> = { datasets: [] };
+  readonly chartOptions: ChartOptions<'bar'> = {
     responsive: true,
     maintainAspectRatio: false,
     scales: {
-      x: { grid: { display: false }, ticks: { maxRotation: 45, maxTicksLimit: 12 } },
+      x: { stacked: true, grid: { display: false }, ticks: { maxRotation: 45, maxTicksLimit: 12 } },
       y: {
+        stacked: true,
         beginAtZero: true, ticks: { precision: 0 },
-        title: { display: true, text: 'Utilisateurs' },
-      },
-      sessions: {
-        position: 'right',
-        beginAtZero: true,
-        ticks: { precision: 0 },
-        grid: { drawOnChartArea: false },
-        title: { display: true, text: 'Sessions (consultations)' },
+        title: { display: true, text: 'Nombre' },
       },
     },
+    datasets: { bar: { maxBarThickness: 28 } },
     plugins: {
       legend: { position: 'bottom' },
       tooltip: { mode: 'index', intersect: false },
     },
   };
-  readonly monthlyChartOptions: ChartOptions<'line'> = {
+  readonly dailyChartOptions: ChartOptions<'bar'> = {
     ...this.chartOptions,
     scales: {
-      x: this.chartOptions.scales?.['x'],
-      y: {
-        beginAtZero: true,
-        title: { display: true, text: 'Utilisateurs' },
-      },
-      sessions: {
-        position: 'right',
-        beginAtZero: true,
-        grid: { drawOnChartArea: false },
-        title: { display: true, text: 'Sessions / utilisateur / jour de présence' },
+      ...this.chartOptions.scales,
+      x: {
+        ...this.chartOptions.scales?.['x'],
+        grid: { display: true, offset: false },
+        ticks: {
+          autoSkip: false,
+          maxTicksLimit: 30,
+          maxRotation: 45,
+          callback(value, index, ticks) {
+            return index % 3 === 0 || index === ticks.length - 1 ? this.getLabelForValue(Number(value)) : '';
+          },
+        },
       },
     },
   };
@@ -68,7 +65,7 @@ export class MemberUsageComponent implements OnInit {
     try {
       this.stats = await this.usage.getStats();
       this.dailyChartData = this.chartData(this.stats.byDay);
-      this.monthlyChartData = this.monthlyData(this.stats.byMonth);
+      this.monthlyChartData = this.chartData(this.stats.byMonth);
     } catch (error) {
       this.stats = null;
       this.error = error instanceof Error ? error.message : 'Impossible de charger la fréquentation des adhérents.';
@@ -78,67 +75,33 @@ export class MemberUsageComponent implements OnInit {
     }
   }
 
-  private chartData(periods: UsagePeriod[]): ChartData<'line'> {
+  private chartData(periods: UsagePeriod[]): ChartData<'bar'> {
     const chronological = [...periods].reverse();
+    const monthFormat = new Intl.DateTimeFormat('fr-FR', { month: 'short', year: '2-digit', timeZone: 'UTC' });
     return {
-      labels: chronological.map(({ period }) => `${period.slice(8, 10)}/${period.slice(5, 7)}`),
+      labels: chronological.map(({ period }) => period.length === 7
+        ? monthFormat.format(new Date(`${period}-01T12:00:00Z`))
+        : `${period.slice(8, 10)}/${period.slice(5, 7)}`),
       datasets: [
         {
           label: 'Utilisateurs connectés distincts',
           data: chronological.map(period => period.members),
-          ...line('13, 110, 253'),
+          stack: 'users',
+          backgroundColor: 'rgba(13, 110, 253, 0.8)',
         },
         {
           label: 'Consultations connectées',
           data: chronological.map(period => period.consultations),
-          yAxisID: 'sessions',
-          ...line('25, 135, 84'),
+          stack: 'consultations',
+          backgroundColor: 'rgba(25, 135, 84, 0.8)',
         },
         {
           label: 'Consultations anonymes',
           data: chronological.map(period => period.anonymousConsultations),
-          yAxisID: 'sessions',
-          ...line('108, 117, 125'),
+          stack: 'consultations',
+          backgroundColor: 'rgba(108, 117, 125, 0.8)',
         },
       ],
     };
   }
-
-  private monthlyData(periods: MonthlyUsagePeriod[]): ChartData<'line'> {
-    const chronological = [...periods].reverse();
-    const monthFormat = new Intl.DateTimeFormat('fr-FR', { month: 'short', year: '2-digit', timeZone: 'UTC' });
-    return {
-      labels: chronological.map(({ period }) => monthFormat.format(new Date(`${period}-01T12:00:00Z`))),
-      datasets: [
-        {
-          label: 'Utilisateurs connectés distincts du mois',
-          data: chronological.map(period => period.members),
-          ...line('13, 110, 253'),
-        },
-        {
-          label: 'Utilisateurs connectés distincts / jour (moyenne)',
-          data: chronological.map(period => period.averageDailyMembers),
-          ...line('25, 135, 84'),
-        },
-        {
-          label: 'Sessions / utilisateur / jour de présence (moyenne)',
-          data: chronological.map(period => period.averageDailySessionsPerMember),
-          yAxisID: 'sessions',
-          ...line('255, 193, 7'),
-        },
-      ],
-    };
-  }
-}
-
-function line(rgb: string) {
-  return {
-    borderColor: `rgb(${rgb})`,
-    backgroundColor: `rgba(${rgb}, 0.15)`,
-    pointBackgroundColor: `rgb(${rgb})`,
-    pointRadius: 2,
-    pointHoverRadius: 5,
-    borderWidth: 2,
-    tension: 0.3,
-  };
 }

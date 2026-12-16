@@ -1,12 +1,67 @@
 import assert from 'node:assert/strict';
 import test, { TestContext } from 'node:test';
-import { GetCommand, TransactWriteCommand } from '@aws-sdk/lib-dynamodb';
-import { client, handler, recordAnonymousActivity, recordMemberActivity } from './handler';
+import { GetCommand, TransactWriteCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
+import { client, handler, recordAnonymousActivity, recordMemberActivity, recordPageView } from './handler';
 
 process.env['MEMBER_TABLE'] = 'Member';
 process.env['STATE_TABLE'] = 'UsageState';
 process.env['DAILY_TABLE'] = 'UsageDaily';
 process.env['ANONYMOUS_DAILY_TABLE'] = 'AnonymousDaily';
+process.env['PAGE_DAILY_TABLE'] = 'PageDaily';
+
+test('page views increment a daily route counter atomically using the Paris date, without visitor data', async context => {
+  const counts = new Map<string, number>();
+  const writes: UpdateCommand[] = [];
+  context.mock.method(client, 'send', async (command: unknown) => {
+    assert.ok(command instanceof UpdateCommand);
+    assert.equal(command.input.TableName, 'PageDaily');
+    assert.equal(command.input.UpdateExpression?.includes('ADD #views :one'), true);
+    assert.deepEqual(Object.keys(command.input.Key ?? {}).sort(), ['date', 'page']);
+    const key = `${command.input.Key?.['date']}:${command.input.Key?.['page']}`;
+    counts.set(key, (counts.get(key) ?? 0) + Number(command.input.ExpressionAttributeValues?.[':one']));
+    writes.push(command);
+    return {};
+  });
+  await Promise.all([
+    recordPageView('/front/albums/:param', new Date('2026-12-31T23:05:00Z')),
+    recordPageView('/front/albums/:param', new Date('2026-12-31T23:05:00Z')),
+    recordPageView('/back/dashboard', new Date('2026-12-31T22:55:00Z')),
+  ]);
+  assert.deepEqual([...counts], [['2027-01-01:/front/albums/:param', 2], ['2026-12-31:/back/dashboard', 1]]);
+  const ttl = Number(writes[0].input.ExpressionAttributeValues?.[':ttl']);
+  assert.ok(ttl > Date.parse('2028-01-01T00:00:00Z') / 1000);
+});
+
+test('page recording rejects raw URLs, queries, fragments and unbounded paths before writing', async context => {
+  const send = context.mock.method(client, 'send', async () => { throw new Error('Unexpected write'); });
+  for (const page of ['https://example.test/front', '/front?email=private', '/front#private', '/front/a@example.test', '/front/' + 'a'.repeat(200)]) {
+    await assert.rejects(recordPageView(page), /route de page normalisée/);
+  }
+  assert.equal(send.mock.calls.length, 0);
+});
+
+test('page recording accepts guest and connected identities and propagates database failures', async context => {
+  const send = context.mock.method(client, 'send', async (command: unknown) => {
+    assert.ok(command instanceof UpdateCommand);
+    return {};
+  });
+  const guest = {
+    accountId: 'test', cognitoIdentityPoolId: 'pool', cognitoIdentityId: 'browser',
+    cognitoIdentityAuthType: 'unauthenticated', cognitoIdentityAuthProvider: '',
+    sourceIp: [], username: 'test', userArn: 'test',
+  };
+  const connected = {
+    sub: 'account', issuer: 'pool', username: 'member', sourceIp: [], defaultAuthStrategy: 'ALLOW',
+    claims: {},
+  };
+  assert.equal(await handler({ arguments: { page: '/front/accueil' }, identity: guest }), true);
+  assert.equal(await handler({ arguments: { page: '/back/dashboard' }, identity: connected }), true);
+  assert.equal(send.mock.calls.length, 2);
+  context.mock.method(console, 'error', () => undefined);
+  await assert.rejects(handler({ arguments: { page: '/front' }, identity: null }), /identité de navigateur/);
+  send.mock.mockImplementation(async () => { throw new Error('Page counter unavailable'); });
+  await assert.rejects(handler({ arguments: { page: '/front' }, identity: guest }), /Page counter unavailable/);
+});
 
 function database(context: TestContext) {
   const states = new Map<string, Record<string, unknown>>();

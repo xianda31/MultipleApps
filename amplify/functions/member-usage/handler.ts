@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { setTimeout } from 'node:timers/promises';
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
-import { DynamoDBDocumentClient, GetCommand, TransactWriteCommand, type TransactWriteCommandInput } from '@aws-sdk/lib-dynamodb';
+import { DynamoDBDocumentClient, GetCommand, TransactWriteCommand, UpdateCommand, type TransactWriteCommandInput } from '@aws-sdk/lib-dynamodb';
 import type { Schema } from '../../data/resource';
 import { MEMBER_USAGE_TIMEOUT_MS, memberUsageDate } from '../../../projects/common/member-usage';
 
@@ -11,6 +11,26 @@ function table(name: string): string {
   const value = process.env[name];
   if (!value) throw new Error(`Configuration de fréquentation absente : ${name}.`);
   return value;
+}
+
+function usageTtl(now: Date): number {
+  const expiresAt = new Date(now);
+  expiresAt.setUTCMonth(expiresAt.getUTCMonth() + 13);
+  return Math.floor(expiresAt.getTime() / 1000);
+}
+
+export async function recordPageView(page: string, now = new Date()): Promise<void> {
+  if (page.length > 200 || !/^(?:\/autres|\/(?:front|back)(?:\/(?:[a-zA-Z0-9_-]+|:param))*)$/.test(page)) {
+    throw new Error('Une route de page normalisée est requise.');
+  }
+  const timestamp = now.toISOString();
+  await client.send(new UpdateCommand({
+    TableName: table('PAGE_DAILY_TABLE'),
+    Key: { page, date: memberUsageDate(now) },
+    UpdateExpression: 'SET createdAt = if_not_exists(createdAt, :now), updatedAt = :now, #ttl = :ttl ADD #views :one',
+    ExpressionAttributeNames: { '#ttl': 'ttl', '#views': 'views' },
+    ExpressionAttributeValues: { ':now': timestamp, ':ttl': usageTtl(now), ':one': 1 },
+  }));
 }
 
 export async function recordMemberActivity(
@@ -113,9 +133,7 @@ async function recordActivity(
   actorId: string, dailyKey: { date: string; memberId?: string }, dailyTable: string, now: Date, anonymousSessionToken?: string,
 ): Promise<void> {
   const timestamp = now.toISOString();
-  const expiresAt = new Date(now);
-  expiresAt.setUTCMonth(expiresAt.getUTCMonth() + 13);
-  const ttl = Math.floor(expiresAt.getTime() / 1000);
+  const ttl = usageTtl(now);
   for (let attempt = 0; attempt < 4; attempt++) {
     const state = await readState(actorId);
     const lastSeen = lastActivity(state);
@@ -176,6 +194,7 @@ async function recordActivity(
 }
 
 type UsageEvent = Pick<Parameters<Schema['recordMemberActivity']['functionHandler']>[0], 'arguments' | 'identity'>
+  | Pick<Parameters<Schema['recordPageView']['functionHandler']>[0], 'arguments' | 'identity'>
   | (Pick<Parameters<Schema['recordAnonymousActivity']['functionHandler']>[0], 'identity'> & {
     arguments?: { anonymousSessionToken?: string | null } | null;
   });
@@ -184,6 +203,15 @@ export const handler = async (event: UsageEvent): Promise<boolean> => {
   try {
     const identity = event.identity;
     const args = event.arguments ?? {};
+    if ('page' in args) {
+      const guest = identity && 'cognitoIdentityId' in identity
+        && identity.cognitoIdentityId && identity.cognitoIdentityAuthType === 'unauthenticated';
+      const connected = identity && 'claims' in identity && 'sub' in identity && identity.sub;
+      if (!guest && !connected) throw new Error('Une identité de navigateur est requise.');
+      if (typeof args.page !== 'string') throw new Error('Une route de page normalisée est requise.');
+      await recordPageView(args.page);
+      return true;
+    }
     if (!('memberId' in args)) {
       if (!identity || !('cognitoIdentityId' in identity)) {
         throw new Error('Une identité de navigateur anonyme est requise.');

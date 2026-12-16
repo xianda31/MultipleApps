@@ -1,0 +1,65 @@
+<section class="card mb-4" aria-labelledby="page-usage-title">
+  <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+    <h5 id="page-usage-title" class="mb-0">Pages visitées</h5>
+    <button class="btn btn-sm btn-outline-secondary" type="button" (click)="refresh()" [disabled]="loading">
+      Actualiser
+    </button>
+  </div>
+  <div class="card-body">
+    <p *ngIf="loading" role="status">Chargement des pages...</p>
+    <p *ngIf="error" class="text-danger" role="alert">{{error}}</p>
+    <p *ngIf="usage.pageRecordingFailed" class="text-warning" role="alert">
+      La mesure des pages a échoué ; les chiffres peuvent être incomplets.
+    </p>
+    <ng-container *ngIf="!loading && !error">
+      <div class="row g-4">
+        <div class="col-12 col-lg-6">
+          <label for="page-usage-day" class="form-label fw-bold">Par jour</label>
+          <select #day id="page-usage-day" class="form-select form-select-sm mb-3"
+            [value]="selectedDay" (change)="selectedDay = day.value">
+            <option *ngFor="let date of days" [value]="date">{{date | date:'dd/MM/yyyy'}}</option>
+          </select>
+          <div class="page-usage-table" *ngIf="dailyPages.length; else noDailyPages">
+            <table class="table table-sm mb-0">
+              <caption class="visually-hidden">Classement des pages pour le jour choisi</caption>
+              <thead><tr><th scope="col">Page</th><th scope="col" class="text-end">Affichages</th></tr></thead>
+              <tbody>
+                <tr *ngFor="let entry of dailyPages">
+                  <td class="text-break">{{entry.page}}</td>
+                  <td class="text-end">{{entry.views | number}}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <ng-template #noDailyPages><p class="text-muted">Aucune page mesurée pour ce jour.</p></ng-template>
+        </div>
+        <div class="col-12 col-lg-6">
+          <label for="page-usage-month" class="form-label fw-bold">Par mois</label>
+          <select #month id="page-usage-month" class="form-select form-select-sm mb-3"
+            [value]="selectedMonth" (change)="selectedMonth = month.value">
+            <option *ngFor="let period of months" [value]="period">{{period + '-01' | date:'MMMM yyyy'}}</option>
+          </select>
+          <div class="page-usage-table" *ngIf="monthlyPages.length; else noMonthlyPages">
+            <table class="table table-sm mb-0">
+              <caption class="visually-hidden">Classement des pages pour le mois choisi</caption>
+              <thead><tr><th scope="col">Page</th><th scope="col" class="text-end">Affichages</th></tr></thead>
+              <tbody>
+                <tr *ngFor="let entry of monthlyPages">
+                  <td class="text-break">{{entry.page}}</td>
+                  <td class="text-end">{{entry.views | number}}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <ng-template #noMonthlyPages><p class="text-muted">Aucune page mesurée pour ce mois.</p></ng-template>
+        </div>
+      </div>
+      <p class="small text-muted mt-3 mb-0">
+        Chaque navigation ou rechargement compte un affichage, sans nouvelle mesure lors d'une connexion sur la même page.
+        Toutes visites confondues : ce ne sont ni des visiteurs distincts ni des consultations de 30 minutes.
+        Les paramètres des routes sont regroupés sous :param ; les recherches et fragments d'URL ne sont pas enregistrés.
+        Les données commencent à la mise en service de ce suivi, sans reprise de l'ancien historique.
+      </p>
+    </ng-container>
+  </div>
+</section>

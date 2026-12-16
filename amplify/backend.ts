@@ -96,6 +96,12 @@ backend.memberUsage.addEnvironment('ANONYMOUS_DAILY_TABLE', anonymousUsageTable.
 backend.data.resources.cfnResources.amplifyDynamoDbTables['AnonymousUsageDaily'].timeToLiveAttribute = {
   enabled: true, attributeName: 'ttl',
 };
+const pageUsageTable = backend.data.resources.tables['PageUsageDaily'];
+pageUsageTable.grantWriteData(usageLambda);
+backend.memberUsage.addEnvironment('PAGE_DAILY_TABLE', pageUsageTable.tableName);
+backend.data.resources.cfnResources.amplifyDynamoDbTables['PageUsageDaily'].timeToLiveAttribute = {
+  enabled: true, attributeName: 'ttl',
+};
 backend.data.resources.cfnResources.amplifyDynamoDbTables['TournamentCashierPresence'].timeToLiveAttribute = {
   enabled: true, attributeName: 'ttl',
 };

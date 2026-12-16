@@ -2,22 +2,20 @@ import { Component, Inject, OnInit } from '@angular/core';
 import { Router, RouterModule, NavigationEnd } from '@angular/router';
 import { APP_SANDBOX } from './app.config';
 import { filter } from 'rxjs/operators';
-import { PageViewService } from './common/services/page-view.service';
 import { AuthentificationService } from './common/authentification/authentification.service';
 import { FfbAvailabilityService } from './common/services/ffb-availability.service';
 import { combineLatest, distinctUntilChanged, map } from 'rxjs';
-import { GroupService } from './common/authentification/group.service';
 import { MemberUsageService } from './common/services/member-usage.service';
 import { environment } from '../environments/environment';
 
-interface VisitRoute {
+interface UsageRoute {
   routeConfig: { path?: string } | null;
-  firstChild: VisitRoute | null;
+  firstChild: UsageRoute | null;
 }
 
-export function visitEntryPage(root: VisitRoute): string {
+export function usagePagePath(root: UsageRoute): string {
   const paths: string[] = [];
-  let route: VisitRoute | null = root;
+  let route: UsageRoute | null = root;
   while (route) {
     const path = route.routeConfig?.path;
     if (path === '**') {
@@ -31,8 +29,7 @@ export function visitEntryPage(root: VisitRoute): string {
     }
     route = route.firstChild;
   }
-  if (paths[0] === 'back') return '/back';
-  return paths[0] === 'front' ? '/' + paths.join('/') : '/autres';
+  return paths[0] === 'front' || paths[0] === 'back' ? '/' + paths.join('/') : '/autres';
 }
 
 @Component({
@@ -50,10 +47,8 @@ export class AppComponent implements OnInit {
   constructor(
     @Inject(APP_SANDBOX) sandboxFlag: boolean,
     private router: Router,
-    private pageViewService: PageViewService,
     private authService: AuthentificationService,
     private ffbAvailability: FfbAvailabilityService,
-    private groupService: GroupService,
     private memberUsage: MemberUsageService,
   ) {
     this.sandbox = sandboxFlag;
@@ -61,32 +56,25 @@ export class AppComponent implements OnInit {
 
   ngOnInit(): void {
     this.ffbAvailability.startMonitoring();
-    let lastNavigationId: number | undefined;
+    const navigation$ = this.router.events.pipe(filter((event): event is NavigationEnd => event instanceof NavigationEnd));
+    navigation$.subscribe(() => {
+      void this.memberUsage.trackPageView(usagePagePath(this.router.routerState.snapshot.root));
+    });
     combineLatest([
-      this.router.events.pipe(filter((event): event is NavigationEnd => event instanceof NavigationEnd)),
+      navigation$,
       this.authService.isRestoringSession$,
       this.authService.logged_member$,
     ]).pipe(
       filter(([, isRestoring]) => !isRestoring),
       map(([event, , member]) => ({
         event,
-        authenticated: !!member,
         memberId: member?.id ?? null,
       })),
       distinctUntilChanged((previous, current) =>
         previous.event.id === current.event.id && previous.memberId === current.memberId
       )
-    ).subscribe(({ event, authenticated, memberId }) => {
+    ).subscribe(({ memberId }) => {
       this.memberUsage.setContext(memberId);
-      const isNavigation = event.id !== lastNavigationId;
-      lastNavigationId = event.id;
-      const groupName = authenticated
-        ? this.groupService.getCurrentUserGroups().then(groups => groups[0])
-        : undefined;
-      void this.pageViewService.trackVisit(
-        event.urlAfterRedirects, authenticated, groupName, isNavigation,
-        visitEntryPage(this.router.routerState.snapshot.root)
-      );
     });
   }
 }

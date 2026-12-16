@@ -3,7 +3,7 @@ import { generateClient } from 'aws-amplify/api';
 import { fetchAuthSession } from 'aws-amplify/auth';
 import type { Schema } from '../../../../../../amplify/data/resource';
 import outputs from '../../../../../../amplify_outputs.json';
-import { AnonymousUsageDay, MemberUsageDay, memberUsageDate } from '../../../../../common/member-usage';
+import { AnonymousUsageDay, MEMBER_USAGE_TIMEOUT_MS, MemberUsageDay, PageUsageDay, memberUsageDate } from '../../../../../common/member-usage';
 
 const usageMutations: Record<string, { name: string; arguments?: object }> = outputs.data.model_introspection.mutations;
 
@@ -93,6 +93,10 @@ async function listUsageRows<T>(read: (nextToken?: string | null) => Promise<{
 @Injectable({ providedIn: 'root' })
 export class MemberUsageService implements OnDestroy {
   recordingFailed = false;
+  pageRecordingFailed = false;
+  readonly pageStatsAvailable =
+    Object.prototype.hasOwnProperty.call(outputs.data.model_introspection.models, 'PageUsageDaily')
+    && Object.prototype.hasOwnProperty.call(usageMutations, 'recordPageView');
   readonly available = ['MemberUsageDaily', 'AnonymousUsageDaily'].every(model =>
     Object.prototype.hasOwnProperty.call(outputs.data.model_introspection.models, model)
   );
@@ -100,6 +104,7 @@ export class MemberUsageService implements OnDestroy {
     Object.prototype.hasOwnProperty.call(usageMutations[name]?.arguments ?? {}, 'anonymousSessionToken')
   );
   private readonly anonymousTokenKey = 'bcsto.member-usage.anonymous-token';
+  private readonly connectedActivityKey = 'bcsto.member-usage.connected-activity';
   private contextReady = false;
   private memberId: string | null = null;
   private lastSentAt = 0;
@@ -107,6 +112,7 @@ export class MemberUsageService implements OnDestroy {
   private readonly anonymousClient = generateClient<Schema>({ authMode: 'iam' });
   private readonly authSession = fetchAuthSession;
   private trackingQueue: Promise<void> = Promise.resolve();
+  private pageTrackingQueue: Promise<void> = Promise.resolve();
   private readonly activity = () => this.trackActivity();
   private readonly visibility = () => {
     if (document.visibilityState === 'visible') this.trackActivity();
@@ -133,13 +139,21 @@ export class MemberUsageService implements OnDestroy {
     if (this.lastSentAt && now - this.lastSentAt < 60_000) return;
     this.lastSentAt = now;
     this.trackingQueue = this.trackingQueue.then(async () => {
-      if (memberId !== this.memberId) return;
-      const { data, errors } = memberId
-        ? await this.recordMember(memberId)
-        : await this.recordAnonymous();
-      if (errors?.length) throw errors;
-      if (data !== true) throw new Error('Le serveur n’a pas confirmé la mesure de fréquentation.');
-      this.recordingFailed = false;
+      // Keep anonymous recording and login reclassification ordered across tabs.
+      await navigator.locks.request('bcsto.member-usage.activity', async () => {
+        if (memberId !== this.memberId) return;
+        const lastConnectedActivity = Number(localStorage.getItem(this.connectedActivityKey));
+        if (memberId || lastConnectedActivity > 0 && now - lastConnectedActivity < MEMBER_USAGE_TIMEOUT_MS) {
+          localStorage.setItem(this.connectedActivityKey, String(Math.max(now, lastConnectedActivity)));
+          if (!memberId) return;
+        }
+        const { data, errors } = memberId
+          ? await this.recordMember(memberId)
+          : await this.recordAnonymous();
+        if (errors?.length) throw errors;
+        if (data !== true) throw new Error('Le serveur n’a pas confirmé la mesure de fréquentation.');
+        this.recordingFailed = false;
+      });
     }).catch(error => {
       this.recordingFailed = true;
       console.warn('[MemberUsage] Activity recording failed:', error);
@@ -150,36 +164,76 @@ export class MemberUsageService implements OnDestroy {
     const session = await this.authSession();
     const authToken = session.tokens?.idToken?.toString();
     if (!authToken) throw new Error('La mesure nécessite une session connectée valide.');
-    const anonymousSessionToken = this.reclassificationAvailable ? sessionStorage.getItem(this.anonymousTokenKey) : null;
+    const anonymousSessionToken = this.reclassificationAvailable ? this.readAnonymousToken() : null;
     const result = await this.client.mutations.recordMemberActivity({
       memberId, ...(anonymousSessionToken ? { anonymousSessionToken } : {}),
     }, { authToken });
-    if (anonymousSessionToken && result.data === true && !result.errors?.length) {
-      sessionStorage.removeItem(this.anonymousTokenKey);
+    if (anonymousSessionToken && result.data === true && !result.errors?.length
+      && localStorage.getItem(this.anonymousTokenKey) === anonymousSessionToken) {
+      localStorage.removeItem(this.anonymousTokenKey);
     }
     return result;
   }
 
+  private readAnonymousToken(): string | null {
+    const token = localStorage.getItem(this.anonymousTokenKey) ?? sessionStorage.getItem(this.anonymousTokenKey);
+    if (token) localStorage.setItem(this.anonymousTokenKey, token);
+    sessionStorage.removeItem(this.anonymousTokenKey);
+    return token;
+  }
+
   private recordAnonymous() {
     if (!this.reclassificationAvailable) return this.anonymousClient.mutations.recordAnonymousActivity({});
-    let anonymousSessionToken = sessionStorage.getItem(this.anonymousTokenKey);
+    let anonymousSessionToken = this.readAnonymousToken();
     if (!anonymousSessionToken) {
       anonymousSessionToken = Array.from(crypto.getRandomValues(new Uint8Array(32)),
         byte => byte.toString(16).padStart(2, '0')).join('');
-      sessionStorage.setItem(this.anonymousTokenKey, anonymousSessionToken);
+      localStorage.setItem(this.anonymousTokenKey, anonymousSessionToken);
     }
     return this.anonymousClient.mutations.recordAnonymousActivity({ anonymousSessionToken });
+  }
+
+  trackPageView(page: string): Promise<void> {
+    if (!this.pageStatsAvailable) return Promise.resolve();
+    this.pageTrackingQueue = this.pageTrackingQueue.then(async () => {
+      const session = await this.authSession();
+      const authToken = session.tokens?.idToken?.toString();
+      const result = authToken
+        ? await this.client.mutations.recordPageView({ page }, { authToken })
+        : await this.anonymousClient.mutations.recordPageView({ page });
+      if (result.errors?.length) throw result.errors;
+      if (result.data !== true) throw new Error('Le serveur n’a pas confirmé la mesure de la page.');
+      this.pageRecordingFailed = false;
+    }).catch(error => {
+      this.pageRecordingFailed = true;
+      console.warn('[MemberUsage] Page recording failed:', error);
+    });
+    return this.pageTrackingQueue;
+  }
+
+  async getPageStats(): Promise<PageUsageDay[]> {
+    if (!this.pageStatsAvailable) {
+      throw new Error('Le classement des pages nécessite le déploiement du backend et la mise à jour des outputs Amplify.');
+    }
+    await this.pageTrackingQueue;
+    return listUsageRows(nextToken => this.client.models.PageUsageDaily.list({
+      filter: this.usageDateFilter(), selectionSet: ['page', 'date', 'views'], limit: 1000, nextToken,
+    }));
+  }
+
+  private usageDateFilter() {
+    const today = memberUsageDate();
+    const lower = new Date(`${today}T12:00:00Z`);
+    lower.setUTCDate(1);
+    lower.setUTCMonth(lower.getUTCMonth() - 11);
+    return { date: { ge: lower.toISOString().slice(0, 10), le: today } };
   }
 
   async getStats() {
     if (!this.available) throw new Error('La comparaison des consultations nécessite le déploiement du backend et la mise à jour des outputs Amplify.');
     await this.trackingQueue;
     const now = new Date();
-    const today = memberUsageDate(now);
-    const lower = new Date(`${today}T12:00:00Z`);
-    lower.setUTCDate(1);
-    lower.setUTCMonth(lower.getUTCMonth() - 11);
-    const filter = { date: { ge: lower.toISOString().slice(0, 10) } };
+    const filter = this.usageDateFilter();
     const [rows, anonymousRows] = await Promise.all([
       listUsageRows(nextToken => this.client.models.MemberUsageDaily.list({
         filter, selectionSet: ['memberId', 'date', 'consultations'], limit: 1000, nextToken,
