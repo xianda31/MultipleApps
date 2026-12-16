@@ -1067,6 +1067,12 @@ AssistanceRequest: a.model({
   // ppTPE publie l'état de son ACR1555U (heartbeat 15 s) ; fees-collector y publie
   // l'état de sa session de pointage (champs collector*, heartbeat 15 s).
   NfcReaderSession: a.model({
+    id: a.id().required().authorization(allow => [
+      allow.group(Group_names.System).to(['read', 'create', 'update', 'delete']),
+      allow.group(Group_names.Admin).to(['read', 'create', 'update', 'delete']),
+      allow.group(Group_names.Editor).to(['read', 'create', 'update']),
+      allow.group(Group_names.Support).to(['read', 'create', 'update']),
+    ]),
     readerName: a.string(),            // ex: 'ACR1555U-A1-001714 PICC'
     status: a.enum(['scanning', 'ready', 'not_found', 'error', 'stopped']),
     message: a.string(),
