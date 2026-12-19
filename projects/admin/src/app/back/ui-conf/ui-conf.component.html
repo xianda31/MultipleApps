@@ -193,6 +193,42 @@
         </div>
       </div>
       <div class="col">
+        <div class="card h-100">
+          <div class="card-title fw-bold fs-5 ms-2">Nous contacter</div>
+          <div class="card-body" formGroupName="contact_us">
+            <div class="mb-2">
+              <label class="form-label" for="contact-title">Nom du club</label>
+              <input id="contact-title" class="form-control" formControlName="title">
+            </div>
+            <div class="mb-2">
+              <label class="form-label" for="contact-subtitle">Sous-titre</label>
+              <input id="contact-subtitle" class="form-control" formControlName="subtitle">
+            </div>
+            <div class="mb-2">
+              <label class="form-label" for="contact-image">Chemin de l'image</label>
+              <input id="contact-image" class="form-control" formControlName="image" placeholder="images/...">
+            </div>
+            <div class="mb-2">
+              <label class="form-label" for="contact-address">Adresse affichée</label>
+              <textarea id="contact-address" class="form-control" formControlName="address" rows="4"></textarea>
+            </div>
+            <div class="mb-2">
+              <label class="form-label" for="contact-email">E-mail</label>
+              <input id="contact-email" type="email" class="form-control" formControlName="email">
+              <div *ngIf="uiForm.get('contact_us.email')?.invalid" class="text-danger small">Adresse e-mail invalide.</div>
+            </div>
+            <div class="mb-2">
+              <label class="form-label" for="contact-phone">Téléphone</label>
+              <input id="contact-phone" class="form-control" formControlName="phone">
+            </div>
+            <div>
+              <label class="form-label" for="contact-map">Lieu recherché dans Google Maps</label>
+              <input id="contact-map" class="form-control" formControlName="map_query">
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="col">
         <!-- Section Emails -->
         <div class="card h-100">
           <div class="card-title fw-bold fs-5 ms-2">Emails</div>

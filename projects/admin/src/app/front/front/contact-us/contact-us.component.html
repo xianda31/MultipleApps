@@ -1,0 +1,29 @@
+<ng-container *ngIf="contact$ | async as contact">
+  <article *ngIf="contact.settings?.title; else notConfigured" class="card nice_shadow contact-layout">
+    <div class="contact-details">
+      <img *ngIf="contact.imageUrl" [src]="contact.imageUrl" class="contact-image" [alt]="contact.settings?.title">
+      <div class="contact-body">
+        <h1 class="fs-4 card-title">{{ contact.settings?.title }}</h1>
+        <p *ngIf="contact.settings?.subtitle" class="fs-5 text-muted">{{ contact.settings?.subtitle }}</p>
+        <hr>
+        <p *ngIf="contact.settings?.address" class="contact-address">{{ contact.settings?.address }}</p>
+        <p *ngIf="contact.settings?.email">Email : <a [href]="'mailto:' + contact.settings?.email">{{ contact.settings?.email }}</a></p>
+        <p *ngIf="contact.settings?.phone">Téléphone : {{ contact.settings?.phone }}</p>
+        <p *ngIf="contact.imageError" class="text-warning">L'image du club est indisponible.</p>
+      </div>
+    </div>
+    <section class="contact-map" aria-label="Plan d'accès">
+      <iframe *ngIf="contact.mapUrl" [src]="contact.mapUrl" title="Localisation du club sur Google Maps"
+        loading="lazy" referrerpolicy="no-referrer-when-downgrade"></iframe>
+      <div class="contact-map-link">
+        <a *ngIf="contact.mapsLink; else noMap" [href]="contact.mapsLink" target="_blank" rel="noopener noreferrer">
+          Ouvrir dans Google Maps
+        </a>
+        <ng-template #noMap>La carte n'est pas configurée.</ng-template>
+      </div>
+    </section>
+  </article>
+  <ng-template #notConfigured>
+    <div class="alert alert-warning">La page de contact n'est pas encore configurée.</div>
+  </ng-template>
+</ng-container>

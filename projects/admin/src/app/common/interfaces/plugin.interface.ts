@@ -13,6 +13,7 @@ import { CompetitionsComponent } from "../../back/competitions/competitions";
 import { PdfViewerComponent } from "../../back/pdf-viewer/pdf-viewer.component";
 import { ShopComponent } from "../../back/shop/shop.component";
 import { FfbRegularityResultsComponent } from "../../front/front/ffb-regularity-results/ffb-regularity-results.component";
+import { ContactUsComponent } from "../../front/front/contact-us/contact-us.component";
 
 export enum NAVITEM_PLUGIN {
   TOURNAMENTS = 'tournaments',
@@ -27,6 +28,7 @@ export enum NAVITEM_PLUGIN {
   PDF_VIEWER = 'pdf_viewer',
   ALBUM = 'les_albums',
   ONLINE_SHOP = 'online_shop',
+  CONTACT_US = 'contact_us',
 };
 
 export type PluginRouteTemplate = {
@@ -73,6 +75,7 @@ export const PLUGINS: Record<string, Type<any>> = {
   [NAVITEM_PLUGIN.ALBUM]: AlbumComponent,
   [NAVITEM_PLUGIN.PDF_VIEWER]: PdfViewerComponent,
   [NAVITEM_PLUGIN.ONLINE_SHOP]: ShopComponent,   // par defaut onlineMode = true
+  [NAVITEM_PLUGIN.CONTACT_US]: ContactUsComponent,
 };
 
 

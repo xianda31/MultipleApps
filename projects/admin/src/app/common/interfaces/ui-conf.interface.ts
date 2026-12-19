@@ -70,6 +70,8 @@ export interface UIConfiguration {
   frontBannerEnabled?: boolean;
   homepage_intro?: string;
 
+  contact_us?: ContactUsSettings;
+
   // Configuration des emails
   email?: {
     tagline?: string; // Accroche affichée dans l'en-tête des emails
@@ -86,4 +88,14 @@ export interface UIConfiguration {
 
   // Configuration des compétitions (préférences affichage, filtres, etc)
   competitions: CompetitionsUIConfig;
+}
+
+export interface ContactUsSettings {
+  title: string;
+  subtitle: string;
+  image: string;
+  address: string;
+  email: string;
+  phone: string;
+  map_query: string;
 }

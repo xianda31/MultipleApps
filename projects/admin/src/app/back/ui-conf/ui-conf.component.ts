@@ -13,10 +13,20 @@ import { SystemDataService } from '../../common/services/system-data.service';
 import { ToastService } from '../../common/services/toast.service';
 import { FileService, S3_ROOT_FOLDERS } from '../../common/services/files.service';
 import { map, Observable, first, firstValueFrom, catchError, of, Subscription } from 'rxjs';
-import { CompetitionsUIConfig } from '../../common/interfaces/ui-conf.interface';
+import { CompetitionsUIConfig, ContactUsSettings } from '../../common/interfaces/ui-conf.interface';
 import { COMPETITION_DIVISION_LABELS, COMPETITION_DIVISIONS } from '../competitions/competitions.interface';
 import { RouterLink } from '@angular/router';
 import { BACK_ROUTE_ABS_PATHS } from '../routes/back-route-paths';
+
+const DEFAULT_CONTACT_US: ContactUsSettings = {
+  title: 'Bridge-Club de Saint-Orens',
+  subtitle: 'nous trouver',
+  image: 'images/logo/marcaissonne.jpg',
+  address: 'ESPACE MARCAISSONNE\n13 boulevard du Libre Echange\n2ème étage avec ascenseur\n31650 SAINT-ORENS',
+  email: 'bridge.saintorens@free.fr',
+  phone: '05 61 20 10 09 ou 06 86 07 77 34',
+  map_query: 'ESPACE MARCAISSONNE, 13 Boulevard du Libre Echange, 31650 Saint Orens'
+};
 
 @Component({
   selector: 'app-ui-conf',
@@ -121,6 +131,15 @@ export class UiConfComponent implements OnInit, OnDestroy {
       default_tournament_image: [''],
       frontBannerEnabled: [false],
       homepage_intro: [''],
+      contact_us: this.fb.group({
+        title: [DEFAULT_CONTACT_US.title],
+        subtitle: [DEFAULT_CONTACT_US.subtitle],
+        image: [DEFAULT_CONTACT_US.image],
+        address: [DEFAULT_CONTACT_US.address],
+        email: [DEFAULT_CONTACT_US.email, Validators.email],
+        phone: [DEFAULT_CONTACT_US.phone],
+        map_query: [DEFAULT_CONTACT_US.map_query]
+      }),
       email: this.fb.group({
         tagline: ['Votre club de bridge convivial et dynamique'],
         ccEmail: ['']
@@ -404,6 +423,7 @@ export class UiConfComponent implements OnInit, OnDestroy {
     const tournamentsType: { [key: string]: string } = { ...(ui?.tournaments_type || {}) };
     // ...
     const homepage = ui?.homepage || {};
+    const contact = ui?.contact_us ?? DEFAULT_CONTACT_US;
     // Support legacy/default stored in tournaments_type under several possible keys
     const defaultKeys = ['defaut', 'défaut', 'default', '__default__', 'fallback'];
     let inferredDefault: string | undefined = ui?.default_tournament_image;
@@ -458,6 +478,15 @@ export class UiConfComponent implements OnInit, OnDestroy {
       default_tournament_image: inferredDefault ?? (ui?.default_tournament_image ?? ''),
       frontBannerEnabled: ui?.frontBannerEnabled ?? false,
       homepage_intro: ui?.homepage_intro ?? '',
+      contact_us: {
+        title: contact.title ?? '',
+        subtitle: contact.subtitle ?? '',
+        image: contact.image ?? '',
+        address: contact.address ?? '',
+        email: contact.email ?? '',
+        phone: contact.phone ?? '',
+        map_query: contact.map_query ?? ''
+      },
       email: {
         tagline: ui?.email?.tagline ?? 'Votre club de bridge convivial et dynamique',
         ccEmail: ui?.email?.ccEmail ?? ''
@@ -614,6 +643,7 @@ export class UiConfComponent implements OnInit, OnDestroy {
         default_tournament_image: currentSettings.default_tournament_image || '',
         frontBannerEnabled: !!formVal.frontBannerEnabled,
         homepage_intro: formVal.homepage_intro || '',
+        contact_us: formVal.contact_us,
         email: {
           tagline: formVal.email?.tagline || 'Votre club de bridge convivial et dynamique',
           ccEmail: formVal.email?.ccEmail || ''
@@ -711,6 +741,7 @@ export class UiConfComponent implements OnInit, OnDestroy {
         default_tournament_image: formVal.default_tournament_image || '',
         frontBannerEnabled: !!formVal.frontBannerEnabled,
         homepage_intro: formVal.homepage_intro || '',
+        contact_us: formVal.contact_us,
         email: {
           tagline: formVal.email?.tagline || 'Votre club de bridge convivial et dynamique',
           ccEmail: formVal.email?.ccEmail || ''
