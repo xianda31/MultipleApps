@@ -19,6 +19,7 @@ import { AlbumsRenderComponent } from './renderers/albums-render/albums-render.c
 import { BookletRenderComponent } from './renderers/booklet-render/booklet-render.component';
 import { BreakpointsSettings } from '../../../../common/interfaces/ui-conf.interface';
 import { resolvePageSnippets } from '../../../../common/utils/page-snippet-filter';
+import { externalNavigationUrl } from './utils/util_click_handler';
 
 @Component({
   selector: 'app-generic-page',
@@ -160,8 +161,10 @@ export class GenericPageComponent implements OnInit, OnChanges {
   init_relative_links_handler() {
 
     this.renderer.listen(this.el.nativeElement, 'click', (event: MouseEvent) => {
-      const target = event.target as HTMLElement;
-      if (target.tagName === 'A') {
+      if (event.defaultPrevented) return;
+
+      const target = event.target instanceof Element ? event.target.closest('a') : null;
+      if (target) {
         let href = target.getAttribute('href');
         if (!href) return;
         // Liens internes (/, ./, ../)
@@ -187,9 +190,10 @@ export class GenericPageComponent implements OnInit, OnChanges {
             element.scrollIntoView({ behavior: 'smooth' });
           }
         } else if (/^https?:\/\//i.test(href)) {
-          // Lien externe : ouvrir dans un nouvel onglet
-          event.preventDefault();
-          window.open(href, '_blank', 'noopener');
+          // Laisser le navigateur ouvrir le lien comme une navigation native.
+          target.setAttribute('href', externalNavigationUrl(href));
+          target.setAttribute('target', '_blank');
+          target.setAttribute('rel', 'noopener noreferrer');
         } else {
           // Autres cas (ex: mailto, tel, etc.) : laisser le comportement natif
         }
