@@ -1,6 +1,6 @@
 import { CommonModule } from '@angular/common';
 import { Component, Injector, Input } from '@angular/core';
-import { FormBuilder, FormGroup, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
+import { AbstractControl, FormBuilder, FormGroup, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
 import { NgbActiveModal, NgbModalModule } from '@ng-bootstrap/ng-bootstrap';
 import { Member, Member_settings } from '../../interfaces/member.interface';
 import { FileService, S3_ROOT_FOLDERS } from '../../services/files.service';
@@ -65,7 +65,10 @@ export class GetMemberSettingsComponent {
       accept_mailing: [true],
       city: [''],
       email: [{ value: '', disabled: true }],
-      phone_one: ['', Validators.pattern(this.frenchPhonePattern)],
+      phone_one: ['', (control: AbstractControl) =>
+        control.value === this.initialSettings?.phone_one
+          ? null
+          : Validators.pattern(this.frenchPhonePattern)(control)],
       pushNews: [{ value: false, disabled: true }],
       pushPartner: [{ value: false, disabled: true }],
       pushAlerts: [{ value: false, disabled: true }],
@@ -167,7 +170,9 @@ export class GetMemberSettingsComponent {
       accept_mailing: formValue.accept_mailing,
       city: formValue.city ?? '',
       email: formValue.email ?? '',
-      phone_one: normalizeFrenchPhoneNumber(formValue.phone_one ?? ''),
+      phone_one: formValue.phone_one === this.initialSettings.phone_one
+        ? this.member.phone_one ?? ''
+        : normalizeFrenchPhoneNumber(formValue.phone_one ?? ''),
     };
     if (this.base64_ico) {
       await this.upload_avatar_file();

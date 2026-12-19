@@ -19,11 +19,12 @@ export class ToastService {
    * @param title Toast title
    * @param message Toast message
    */
-  showSuccess(title: string, message: string) {
+  showSuccess(title: string, message: string, persistent = false) {
     this._toastEvents.next({
       message,
       title,
       type: EventTypes.Success,
+      persistent,
     });
   }
 

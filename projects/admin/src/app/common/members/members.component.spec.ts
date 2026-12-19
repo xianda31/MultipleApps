@@ -4,7 +4,7 @@ import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { MembersComponent } from './members.component';
 import { Member } from '../interfaces/member.interface';
 import { MembersService } from '../services/members.service';
-import { MemberSyncService } from '../services/member-sync.service';
+import { MemberEmailChange, MemberSyncService } from '../services/member-sync.service';
 import { MemberSettingsService } from '../services/member-settings.service';
 import { SystemDataService } from '../services/system-data.service';
 import { ToastService } from '../services/toast.service';
@@ -28,6 +28,7 @@ describe('MembersComponent progressive synchronization', () => {
       fail = reject;
     });
     const snapshots = new BehaviorSubject<Member[] | null>(null);
+    const emailChanges = new BehaviorSubject<MemberEmailChange[]>([]);
     const toast = jasmine.createSpyObj('ToastService', ['showError']);
     const modals = jasmine.createSpyObj('NgbModal', ['open']);
     modals.open.and.returnValue({ componentInstance: {} });
@@ -47,6 +48,7 @@ describe('MembersComponent progressive synchronization', () => {
         { provide: MemberSyncService, useValue: {
           syncProgress$: of({ percent: 3, label: 'Chargement' }),
           syncMembers$: snapshots.asObservable(),
+          emailChanges$: emailChanges.asObservable(),
           ensureMembersSynchronized: () => synchronization,
           getPendingMergeConflicts: () => [],
         } },
@@ -65,8 +67,32 @@ describe('MembersComponent progressive synchronization', () => {
     fixture.detectChanges();
     flushMicrotasks();
     fixture.detectChanges();
-    return { fixture, snapshots, complete, fail, toast, modals };
+    return { fixture, snapshots, emailChanges, complete, fail, toast, modals };
   }
+
+  it('displays the email changes below the title only after synchronization for an administrator', fakeAsync(() => {
+    const { fixture, emailChanges, complete } = setup();
+    fixture.componentInstance.canDeleteMembers = true;
+    emailChanges.next([
+      { name: 'KERNEIS Christiane', accountUpdated: true },
+      { name: 'GROUT Jean François', accountUpdated: false },
+      { name: 'EXEMPLE Alex', accountUpdated: null },
+    ]);
+    fixture.detectChanges();
+    const root: HTMLElement = fixture.nativeElement;
+    expect(root.querySelector('.members-email-summary')).toBeNull();
+    complete([member]);
+    flushMicrotasks();
+    fixture.detectChanges();
+    const summary = root.querySelector('.members-email-summary');
+    expect(summary?.textContent).toContain('3 adresses actualisées depuis la FFB');
+    expect(summary?.textContent).toContain('KERNEIS Christiane (compte mis à jour, prévenir l’adhérent)');
+    expect(summary?.textContent).toContain('GROUT Jean François (aucun compte identifié)');
+    expect(summary?.textContent).toContain('EXEMPLE Alex (statut du compte inconnu, à vérifier)');
+    emailChanges.next([]);
+    fixture.detectChanges();
+    expect(root.querySelector('.members-email-summary')).toBeNull();
+  }));
 
   it('keeps the member settings entry without a duplicate NFC editor', fakeAsync(() => {
     const { fixture, complete } = setup();

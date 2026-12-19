@@ -154,7 +154,7 @@
     </div>
     <div class="modal-footer">
       <!-- <button type="button" class="btn btn-secondary" data-bs-dismiss="modal" (click)="exit()">Fermer</button> -->
-      <button type="button" class="btn btn-primary" [disabled]="preferenceForm.invalid || saving"
+      <button type="button" class="btn btn-primary" [disabled]="saving"
         (click)="save()">
         @if (saving) {
           <span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>

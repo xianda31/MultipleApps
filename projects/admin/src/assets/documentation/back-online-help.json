@@ -922,6 +922,8 @@
               "steps": [
                 "À l’ouverture du Répertoire, attendre la fin de la synchronisation signalée par la barre de progression.",
                 "Les personnes et licences du club proviennent de la base FFB et sont rapprochées du répertoire local par identifiant, numéro de licence ou, en cas de doute, par contrôle d’homonymie.",
+                "Lors d’une synchronisation lancée par un administrateur, une adresse FFB valide remplace l’adresse du répertoire et celle du compte de connexion associé, sans changer le mot de passe ni le consentement aux communications.",
+                "Un message et un récapitulatif rouge sous le titre indiquent les personnes dont l’adresse a été actualisée. Le récapitulatif précise si un compte a également été mis à jour, afin de prévenir l’adhérent du changement de connexion. Il peut aussi signaler qu’aucun compte n’a été identifié ou que son statut reste à vérifier.",
                 "La date d’adhésion est déterminée à partir des opérations ADH de la saison sélectionnée.",
                 "Un changement de saison relance la synchronisation et recalcule les rattachements FFB, les dates d’adhésion et les statuts affichés."
               ]
@@ -933,6 +935,7 @@
               "messages": [
                 "La création exige une adresse email unique ; ne pas créer une seconde fiche sans avoir vérifié les doublons proposés.",
                 "La synchronisation reflète les données FFB et les écritures ADH disponibles, mais ne corrige ni la base FFB, ni un paiement, ni une écriture comptable.",
+                "En cas de doublon, d’identité incohérente ou de service indisponible, l’adresse concernée n’est pas synchronisée et un avertissement invite à vérifier puis à relancer la synchronisation.",
                 "Le Répertoire est accessible à partir du niveau Contributeur. La suppression définitive d’une fiche bannie est réservée aux administrateurs.",
                 "Le bannissement bloque la connexion et les ventes. La suppression définitive est irréversible, même si l’historique comptable est conservé."
               ]

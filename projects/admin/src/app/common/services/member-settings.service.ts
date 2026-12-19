@@ -80,12 +80,10 @@ export class MemberSettingsService {
           console.log('Settings changed?', settings_changed);
 
           if (settings_changed) {
-            member.accept_mailing = settings.accept_mailing;
-            member.city = settings.city;
-            member.email = settings.email;
-            member.phone_one = settings.phone_one;
-            this.set_settingsChange();
-            this.membersService.updateMember(member).then(() => {
+            const updatedMember: Member = { ...member, ...settings };
+            this.membersService.updateMember(updatedMember).then(() => {
+              Object.assign(member, settings);
+              this.set_settingsChange();
               this.toastService.showSuccess(` préférences de ${this.membersService.full_name(member)}`, 'Mise à jour effectuée');
               observer.next(true);
               observer.complete();

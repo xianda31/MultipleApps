@@ -2,6 +2,7 @@ import {
   AdminDeleteUserCommand, AdminListGroupsForUserCommand,
 } from '@aws-sdk/client-cognito-identity-provider';
 import { SESClient, SendEmailCommand } from '@aws-sdk/client-ses';
+import { beginEmailChange } from './email-change';
 import { BatchGetCommand, TransactWriteCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import {
   bodyOf, cognito, db, findAccounts, getMember, invitationTable, memberKey,
@@ -181,6 +182,12 @@ export async function handler(event: Event) {
       return await sendInvitation(id, event);
     }
     if (path.endsWith('/delete')) return await deleteAccount(id, claims!);
+    if (path.endsWith('/change-email')) {
+      if (!await rateLimit(`email-change:${String(claims?.['sub'])}`, 1000, 3600)) {
+        return response(429, { error: 'Trop de demandes. Réessayez plus tard.' });
+      }
+      return await beginEmailChange(id, body['currentEmail'], body['newEmail']);
+    }
     return response(404, { error: 'Opération inconnue.' });
   } catch (error) {
     console.error('[account-invitation] Admin operation failed', error);

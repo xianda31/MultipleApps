@@ -21,9 +21,17 @@ export class AccountInvitationService {
       if (!token) throw new Error('Session expirée. Reconnectez-vous.');
       headers['Authorization'] = `Bearer ${token}`;
     }
-    const result = await fetch(`${endpoint.replace(/\/$/, '')}/api/account-invitation/${action}`, {
-      method: 'POST', headers, body: JSON.stringify(payload), cache: 'no-store',
-    });
+    let result: Response;
+    try {
+      result = await fetch(`${endpoint.replace(/\/$/, '')}/api/account-invitation/${action}`, {
+        method: 'POST', headers, body: JSON.stringify(payload), cache: 'no-store',
+      });
+    } catch (error) {
+      if (error instanceof TypeError) {
+        throw new Error('Service inaccessible. Vérifiez la connexion et le déploiement du backend.');
+      }
+      throw error;
+    }
     const data: unknown = await result.json();
     if (!result.ok) {
       const message = data && typeof data === 'object' && 'error' in data ? data.error : undefined;
@@ -55,5 +63,22 @@ export class AccountInvitationService {
 
   complete(token: string, password: string): Promise<{ created: boolean; email: string }> {
     return this.request('complete', { token, password });
+  }
+
+  async changeEmail(memberId: string, currentEmail: string, newEmail: string): Promise<
+    { status: 'updated'; accountUpdated: boolean | null } | { status: 'unchanged' }
+  > {
+    const result = await this.request<unknown>('change-email', { memberId, currentEmail, newEmail }, true);
+    if (result && typeof result === 'object' && 'status' in result) {
+      if (result.status === 'unchanged') return { status: 'unchanged' };
+      if (result.status === 'updated') {
+        return {
+          status: 'updated',
+          accountUpdated: 'accountUpdated' in result && typeof result.accountUpdated === 'boolean'
+            ? result.accountUpdated : null,
+        };
+      }
+    }
+    throw new Error('Réponse inattendue : vérifiez la fiche et le compte avant de recommencer.');
   }
 }

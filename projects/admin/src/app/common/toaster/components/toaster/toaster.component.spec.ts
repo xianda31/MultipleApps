@@ -21,4 +21,20 @@ describe('ToasterComponent', () => {
     expect(fixture.componentInstance.currentToasts.length).toBe(0);
     fixture.destroy();
   }));
+
+  it('keeps persistent success messages until dismissed', fakeAsync(() => {
+    TestBed.configureTestingModule({ imports: [ToasterComponent] });
+    const fixture = TestBed.createComponent(ToasterComponent);
+    fixture.detectChanges();
+    TestBed.inject(ToastService).showSuccess('Adresses actualisées', 'Deux membres', true);
+    fixture.detectChanges();
+    tick(7000);
+    fixture.detectChanges();
+
+    expect(fixture.componentInstance.currentToasts.map(toast => toast.title)).toEqual(['Adresses actualisées']);
+    (fixture.nativeElement.querySelector('.btn-close') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(fixture.componentInstance.currentToasts.length).toBe(0);
+    fixture.destroy();
+  }));
 });

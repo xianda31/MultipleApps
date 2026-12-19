@@ -383,7 +383,7 @@ httpApi.addRoutes({
   integration: surveyRespondIntegration,
 });
 
-for (const action of ["send", "status", "delete"]) {
+for (const action of ["send", "status", "delete", "change-email"]) {
   httpApi.addRoutes({
     path: `/api/account-invitation/${action}`, methods: [HttpMethod.POST],
     integration: accountInvitationAdminIntegration, authorizer: userPoolAuthorizer,
@@ -686,6 +686,7 @@ for (const fn of [backend.accountInvitationAdmin, backend.accountInvitationPubli
   fn.addEnvironment('USER_POOL_ID', backend.auth.resources.userPool.userPoolId);
 }
 memberTable.grantWriteData(backend.accountInvitationPublic.resources.lambda);
+memberTable.grantWriteData(backend.accountInvitationAdmin.resources.lambda);
 memberTable.grantReadWriteData(backend.accountMailingPreference.resources.lambda);
 backend.accountMailingPreference.addEnvironment('MEMBER_TABLE', memberTable.tableName);
 const mailingFunctionName = `account-mailing-${backend.auth.resources.userPool.userPoolId}`;
@@ -706,7 +707,7 @@ backend.accountInvitationAdmin.addEnvironment(
   ),
 );
 backend.accountInvitationAdmin.resources.lambda.addToRolePolicy(new PolicyStatement({
-  actions: ['cognito-idp:ListUsers', 'cognito-idp:AdminListGroupsForUser', 'cognito-idp:AdminDeleteUser'],
+  actions: ['cognito-idp:ListUsers', 'cognito-idp:AdminListGroupsForUser', 'cognito-idp:AdminDeleteUser', 'cognito-idp:AdminGetUser', 'cognito-idp:AdminUpdateUserAttributes'],
   resources: [backend.auth.resources.userPool.userPoolArn],
 }));
 backend.accountInvitationPublic.resources.lambda.addToRolePolicy(new PolicyStatement({
