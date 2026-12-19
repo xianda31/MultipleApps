@@ -2061,7 +2061,7 @@
                 ],
                 [
                   "featured",
-                  "Ajoute l’article aux contenus « à la une » de la page d’accueil."
+                  "Ajoute l’article aux contenus « à la une » de la page d’accueil si son titre et son contenu sont renseignés. L’image est facultative."
                 ],
                 [
                   "image",

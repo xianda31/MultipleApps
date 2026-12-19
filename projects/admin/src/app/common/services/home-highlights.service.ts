@@ -10,9 +10,16 @@ export class HomeHighlightsService {
 
   listHighlights(): Observable<Snippet[]> {
     return this.snippetService.listSnippets().pipe(
-      map(snippets => snippets
-        .filter(snippet => snippet.featured)
-        .sort((left, right) => (right.publishedAt ?? '').localeCompare(left.publishedAt ?? ''))),
+      map(snippets => {
+        const featured = snippets.filter(snippet => snippet.featured);
+        const incomplete = featured.filter(snippet => !snippet.title?.trim() || !snippet.content?.trim());
+        if (incomplete.length) {
+          console.warn('[HomeHighlights] Articles à la une incomplets masqués :', incomplete.map(snippet => snippet.id));
+        }
+        return featured
+          .filter(snippet => !!snippet.title?.trim() && !!snippet.content?.trim())
+          .sort((left, right) => (right.publishedAt ?? '').localeCompare(left.publishedAt ?? ''));
+      }),
     );
   }
 }
