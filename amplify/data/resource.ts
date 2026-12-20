@@ -365,6 +365,7 @@ export const schema = a.schema({
     }),
     gamers: a.json().required(),
     playersVersion: a.integer(),
+    rosterSource: a.string(),
   })
     .identifier(['gameId'])
     .authorization((allow) => [

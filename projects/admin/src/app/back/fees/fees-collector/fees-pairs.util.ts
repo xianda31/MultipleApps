@@ -68,7 +68,7 @@ export function expectedPlayerCheckIn(player: Gamer): ExpectedPlayerCheckIn {
 
 export function changePairPlayers(
   gamers: Gamer[],
-  action: Exclude<GamePlayersAction, { type: 'check-in' }>,
+  action: Exclude<GamePlayersAction, { type: 'check-in' | 'sync' }>,
   newPairId: string,
 ): Gamer[] {
   const pairs = gamerPairs(gamers);

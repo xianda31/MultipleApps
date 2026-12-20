@@ -1272,8 +1272,14 @@ export class DBhandler {
   }
 
   private decodeSharedGame(data: Schema['Game']['type']): Game {
-    return { ...data, tournament: data.tournament ?? null, gamers: decodeGamePlayers(data.gamers),
-      fee_rate: this.normalizeGameFeeRate(data.fee_rate) };
+    return {
+      ...data,
+      tournament: data.tournament ?? null,
+      gamers: decodeGamePlayers(data.gamers),
+      fee_rate: this.normalizeGameFeeRate(data.fee_rate),
+      rosterSource: data.rosterSource === 'ffb' || data.rosterSource === 'manual'
+        ? data.rosterSource : undefined,
+    };
   }
 
   async initializeGamePlayers(game: Game): Promise<Game> {

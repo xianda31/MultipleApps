@@ -75,6 +75,12 @@ describe('FeesCollectorService tournament status', () => {
     expect(await service.check_tournament_status(tournament())).toBe(Game_status.RECOVERED);
   });
 
+  it('keeps an automatically refreshed FFB roster eligible for later refreshes', async () => {
+    const { service } = setup({ game: { playersVersion: 1, rosterSource: 'ffb' } });
+
+    expect(await service.check_tournament_status(tournament())).toBe(Game_status.INITIAL);
+  });
+
   it('marks a tournament recovered when check-ins or changed fee configuration were saved', async () => {
     const checkIn: GameCheckIn = {
       gameId: '2026_1', license: '00000001', mode: 'unpointed', source: 'manual', updatedBy: 'operator',

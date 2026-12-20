@@ -34,7 +34,7 @@ import { canSelectGameCard, checkInState, feeModeConfiguration, gamerFeePrice, r
 import { environment } from '../../../../environments/environment';
 import { ClubMember } from '../../../common/ffb/interface/club-member.interface';
 import { GameCardAdvanceRequest, GameCardAdvanceResult, PreviousGameCardAdvance } from '../../../../../../common/game-card-advance';
-import { expectedPlayerCheckIn, GamerPair } from './fees-pairs.util';
+import { expectedPlayerCheckIn, GamerPair, rosterSignature } from './fees-pairs.util';
 
 export interface SettlementProgress {
   message: string;
@@ -375,6 +375,7 @@ export class FeesCollectorService {
       };
     });
     this.game.playersVersion = saved.playersVersion;
+    this.game.rosterSource = saved.rosterSource;
     this.sortGamers();
     this.update_members_debts();
     this.update_members_credits();
@@ -423,7 +424,7 @@ export class FeesCollectorService {
     }, expectedRoster);
   }
 
-  private async changePlayers(action: Exclude<GamePlayersAction, { type: 'check-in' }>, expectedRoster: string): Promise<boolean> {
+  private async changePlayers(action: Exclude<GamePlayersAction, { type: 'check-in' | 'sync' }>, expectedRoster: string): Promise<boolean> {
     const gameId = this.gameId;
     if (!gameId || this.rosterLocked || this.playersLoading) {
       this.toastService.showWarning('Liste des joueurs', 'Le tournoi ne peut pas être modifié actuellement.');
@@ -878,6 +879,9 @@ export class FeesCollectorService {
         this.update_members_debts();
         this.update_members_credits();
         this.update_members_assets();
+        if (this.tournament.status === Game_status.INITIAL) {
+          await this.refreshInitialTournamentPlayers(tournament);
+        }
         this._game$.next(this.game);
         this.startSharedSync();
         // this.set_game(tournament);
@@ -911,7 +915,9 @@ export class FeesCollectorService {
       }
 
       const hasLegacyCheckIns = game.gamers.some(gamer => gamer.validated || gamer.enabled === false);
-      if ((game.playersVersion ?? 0) > 0 || hasLegacyCheckIns) return Game_status.RECOVERED;
+      if (((game.playersVersion ?? 0) > 0 && game.rosterSource !== 'ffb') || hasLegacyCheckIns) {
+        return Game_status.RECOVERED;
+      }
 
       const [checkIns, feeConfiguration] = await Promise.all([
         this.DBhandler.listGameCheckIns(gameId),
@@ -1067,10 +1073,7 @@ export class FeesCollectorService {
 
   async set_game(tournament: club_tournament_extended): Promise<void> {
     const generation = this.playersSyncGeneration;
-    const playerData = await firstValueFrom(this.tournamentService.getTournamentTeams(tournament.id.toString(), { refresh: true }).pipe(
-      map((tteams: TournamentTeams) => tteams.items),
-      map((items) => items.flatMap((team) => team.players.map((player, idx) => ({ player, teamId: team.id, playerIndex: idx })))),
-    ));
+    const playerData = await this.loadFfbPlayerData(tournament);
     if (generation !== this.playersSyncGeneration || this.tournament !== tournament) {
       throw new Error('Tournament changed while loading its players');
     }
@@ -1093,10 +1096,34 @@ export class FeesCollectorService {
       time: tournamentTime
     };
 
-    this.game.gamers = [];
+    this.game.gamers = this.gamersFromFfb(playerData);
+    this.update_members_debts();
+    this.update_members_credits();
+    this.update_members_assets();   // will update gamers game_credits & trigger _game$.next(this.game)
+    this.startSharedSync();
+  }
 
-      // Membership detection is license-based only via FFB native ffbId.
-      const gamersOrNull = playerData.map(({ player, teamId }, index): Gamer | null => {
+  private async refreshInitialTournamentPlayers(tournament: club_tournament_extended): Promise<void> {
+    const gameId = this.gameId;
+    if (!gameId) throw new Error('Aucun tournoi sélectionné.');
+    const playerData = await this.loadFfbPlayerData(tournament);
+    const freshPlayers = this.gamersFromFfb(playerData);
+    const saved = await this.DBhandler.mutateGamePlayers(gameId, { type: 'sync', players: freshPlayers },
+      rosterSignature(this.game.gamers));
+    if (this.gameId === gameId) this.applyGamePlayers(saved);
+  }
+
+  private loadFfbPlayerData(tournament: club_tournament_extended) {
+    return firstValueFrom(this.tournamentService.getTournamentTeams(tournament.id.toString(), { refresh: true }).pipe(
+      map((tteams: TournamentTeams) => tteams.items),
+      map((items) => items.flatMap((team) => team.players.map((player) => ({ player, teamId: team.id })))),
+    ));
+  }
+
+  private gamersFromFfb(
+    playerData: Awaited<ReturnType<FeesCollectorService['loadFfbPlayerData']>>,
+  ): Gamer[] {
+    const gamersOrNull = playerData.map(({ player, teamId }, index): Gamer | null => {
         const playerPersonId = typeof player.id === 'number' && Number.isFinite(player.id) ? player.id : undefined;
         const playerLicense = String(player.ffbId ?? '').padStart(8, '0');
         if (!playerLicense || playerLicense === '00000000') {
@@ -1127,18 +1154,12 @@ export class FeesCollectorService {
           ffb_person_id: playerPersonId,
         };
       });
-
-      this.game.gamers = gamersOrNull.filter((gamer): gamer is Gamer => gamer !== null);
-
-      let factor = this.game.fees_doubled ? 2 : 1;
-      this.game.gamers.forEach((gamer) => {
+      const gamers = gamersOrNull.filter((gamer): gamer is Gamer => gamer !== null);
+      const factor = this.game.fees_doubled ? 2 : 1;
+      gamers.forEach((gamer) => {
         gamer.price = gamer.is_member ? this.game.member_trn_price * factor : this.game.non_member_trn_price * factor;
       });
-
-      this.update_members_debts();
-      this.update_members_credits();
-      this.update_members_assets();   // will update gamers game_credits & trigger _game$.next(this.game)
-      this.startSharedSync();
+      return gamers;
   }
 
 

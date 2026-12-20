@@ -134,6 +134,64 @@ for (const scenario of ['add', 'remove', 'replace', 'legacy-string', 'closing', 
   });
 }
 
+test('FFB roster synchronization replaces an untouched stale roster', async context => {
+  const stale = [player(0), player(1)];
+  const fresh = [player(0), player(1), player(2), player(3)];
+  fresh.forEach((candidate, index) => {
+    candidate.index = index;
+    candidate.pair_id = index < 2 ? 'ffb-10' : 'ffb-11';
+  });
+  let transaction: TransactWriteCommand['input'] | undefined;
+  context.mock.method(documentClient, 'send', async (command: unknown) => {
+    if (command instanceof GetCommand) {
+      if (command.input.TableName === 'Game') return { Item: {
+        gameId: 'game', season: '2026', fee_rate: 'standard', member_trn_price: 3, non_member_trn_price: 5,
+        alphabetic_sort: false, fees_doubled: false, gamers: stale, playersVersion: 0,
+        createdAt: '2026-11-15T10:00:00.000Z', updatedAt: '2026-11-15T10:00:00.000Z',
+      } };
+      return {};
+    }
+    if (command instanceof TransactWriteCommand) {
+      transaction = command.input;
+      return {};
+    }
+    throw new Error('Unexpected database command');
+  });
+
+  const saved = await mutatePlayers('game', { type: 'sync', players: fresh }, rosterSignature(stale), 'operator');
+
+  assert.equal(decodeGamePlayers(saved.gamers).length, 4);
+  assert.equal(saved.playersVersion, 1);
+  assert.equal(saved.rosterSource, 'ffb');
+  assert.equal(transaction?.TransactItems?.filter(item => item.Put).length, 0);
+});
+
+test('FFB roster synchronization refuses to overwrite an active check-in', async context => {
+  const stale = [player(0), player(1)];
+  const pointed: GameCheckIn = {
+    gameId: 'game', license: stale[0].license, mode: 'euro', source: 'manual',
+    updatedBy: 'operator', updatedAt: '2026-11-15T10:01:00.000Z',
+  };
+  context.mock.method(documentClient, 'send', async (command: unknown) => {
+    if (!(command instanceof GetCommand)) throw new Error('Unexpected database command');
+    if (command.input.TableName === 'Game') return { Item: {
+      gameId: 'game', season: '2026', fee_rate: 'standard', member_trn_price: 3, non_member_trn_price: 5,
+      alphabetic_sort: false, fees_doubled: false, gamers: stale, playersVersion: 0,
+      createdAt: '2026-11-15T10:00:00.000Z', updatedAt: '2026-11-15T10:00:00.000Z',
+    } };
+    if (command.input.TableName === 'GameCheckIn' && command.input.Key?.['license'] === stale[0].license) {
+      return { Item: pointed };
+    }
+    return {};
+  });
+
+  await assert.rejects(
+    mutatePlayers('game', { type: 'sync', players: [player(0), player(1), player(2)] },
+      rosterSignature(stale), 'operator'),
+    /pointage a commencé/i,
+  );
+});
+
 for (const scenario of ['replace-card', 'remove-cash', 'changed-check-in', 'concurrent-check-in'] as const) {
   test(`checked-in player change: ${scenario}`, async context => {
     const first = player(0);

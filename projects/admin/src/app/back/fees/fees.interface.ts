@@ -26,6 +26,7 @@ export interface club_tournament_extended extends Tournament {
 
 export interface Game extends Fees_context {
     playersVersion?: number | null;
+    rosterSource?: 'ffb' | 'manual';
     tournament : { id: number; name: string; date: string; time: string } | null;
 
     gamers: Gamer[];
@@ -73,6 +74,7 @@ export type GamePlayersAction =
     | { type: 'add'; players: Gamer[] }
     | { type: 'remove'; pairId: string; expectedCheckIns?: ExpectedPlayerCheckIn[] }
     | { type: 'replace'; license: string; player: Gamer; expectedCheckIns?: ExpectedPlayerCheckIn[] }
+    | { type: 'sync'; players: Gamer[] }
     | { type: 'check-in'; license: string; mode: GameCheckInStoredMode; source: GameCheckInSource; expectedVersion: string | null; lockToken?: string };
 
 export interface GameCheckIn {

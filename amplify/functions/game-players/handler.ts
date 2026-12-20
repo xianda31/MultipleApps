@@ -30,6 +30,7 @@ function isGame(value: Record<string, unknown>): value is Schema['Game']['type']
   return ['gameId', 'season', 'fee_rate', 'createdAt', 'updatedAt'].every(key => typeof value[key] === 'string')
     && typeof value['member_trn_price'] === 'number' && typeof value['non_member_trn_price'] === 'number'
     && typeof value['fees_doubled'] === 'boolean' && typeof value['alphabetic_sort'] === 'boolean'
+    && (value['rosterSource'] == null || value['rosterSource'] === 'ffb' || value['rosterSource'] === 'manual')
     && (value['playersVersion'] == null || (Number.isInteger(value['playersVersion']) && Number(value['playersVersion']) >= 0));
 }
 
@@ -37,6 +38,7 @@ function isAction(value: unknown): value is GamePlayersAction {
   if (!isRecord(value)) return false;
   switch (value['type']) {
     case 'add': return Array.isArray(value['players']) && value['players'].every(isPlayer);
+    case 'sync': return Array.isArray(value['players']) && value['players'].every(isPlayer);
     case 'remove': return typeof value['pairId'] === 'string' && validExpectedCheckIns(value['expectedCheckIns']);
     case 'replace': return typeof value['license'] === 'string' && isPlayer(value['player'])
       && validExpectedCheckIns(value['expectedCheckIns']);
@@ -83,10 +85,13 @@ export async function mutatePlayers(
     const affected = action.type === 'remove'
       ? gamerPairs(players).find(pair => pair.id === action.pairId)?.players.map(player => player.license) ?? []
       : action.type === 'add' ? action.players.map(player => player.license)
-        : action.type === 'replace' ? [action.license, action.player.license] : [action.license];
+        : action.type === 'replace' ? [action.license, action.player.license]
+          : action.type === 'sync' ? [...players.map(player => player.license), ...action.players.map(player => player.license)]
+            : [action.license];
+    const affectedLicenses = [...new Set(affected)];
     const checkIns = new Map<string, GameCheckIn | undefined>();
     const checkInCreationDates = new Map<string, string>();
-    for (const license of affected) {
+    for (const license of affectedLicenses) {
       const { Item } = await documentClient.send(new GetCommand({
         TableName: checkInTable, Key: { gameId, license }, ConsistentRead: true,
       }));
@@ -124,6 +129,13 @@ export async function mutatePlayers(
         check_in_updated_by: user, check_in_updated_at: now,
       } : candidate);
     } else {
+      if (action.type === 'sync') {
+        if ([...checkIns.values()].some(checkIn => checkIn && checkIn.mode !== 'unpointed')) {
+          throw new Error('Le pointage a commencé. La liste FFB ne peut plus remplacer la liste du tournoi.');
+        }
+        gamerPairs(action.players);
+        players = action.players;
+      } else {
       const departing = action.type === 'remove'
         ? gamerPairs(players).find(pair => pair.id === action.pairId)?.players ?? []
         : action.type === 'replace' ? players.filter(player => player.license === action.license) : [];
@@ -154,17 +166,20 @@ export async function mutatePlayers(
         return previous ? { ...player, check_in_updated_at: previous.updatedAt,
           check_in_source: previous.source, check_in_updated_by: previous.updatedBy } : player;
       });
+      }
     }
     const version: number = stored['playersVersion'] ?? 0;
+    const rosterSource = action.type === 'sync' ? 'ffb'
+      : action.type === 'check-in' ? (stored['rosterSource'] ?? 'ffb') : 'manual';
     const next = { ...stored, gamers: players.map(player => ({ ...player, photo_url$: null })),
-      playersVersion: version + 1, updatedAt: now };
+      playersVersion: version + 1, rosterSource, updatedAt: now };
     const items: NonNullable<ConstructorParameters<typeof TransactWriteCommand>[0]['TransactItems']> = [
       { ConditionCheck: { TableName: settlementTable, Key: { gameId }, ConditionExpression: 'attribute_not_exists(gameId)' } },
       { Update: {
         TableName: gameTable, Key: { gameId },
-        UpdateExpression: 'SET gamers = :players, playersVersion = :next, updatedAt = :now',
+        UpdateExpression: 'SET gamers = :players, playersVersion = :next, rosterSource = :source, updatedAt = :now',
         ConditionExpression: stored['playersVersion'] == null ? 'attribute_not_exists(playersVersion)' : 'playersVersion = :previous',
-        ExpressionAttributeValues: { ':players': next.gamers, ':next': next.playersVersion, ':now': now,
+        ExpressionAttributeValues: { ':players': next.gamers, ':next': next.playersVersion, ':source': rosterSource, ':now': now,
           ...(stored['playersVersion'] == null ? {} : { ':previous': version }) },
       } },
     ];
@@ -182,7 +197,7 @@ export async function mutatePlayers(
           TableName: checkInTable, Item: { ...checkIn, createdAt: checkInCreationDates.get(license) ?? now, __typename: 'GameCheckIn' },
           ConditionExpression: condition, ExpressionAttributeValues: values,
         } });
-      } else if (action.type !== 'check-in' && action.type !== 'add'
+      } else if (action.type !== 'check-in' && action.type !== 'add' && action.type !== 'sync'
         && (action.type === 'replace' ? license === action.license : !players.some(player => player.license === license))
         && previous && previous.mode !== 'unpointed') {
         items.push({ Put: {
