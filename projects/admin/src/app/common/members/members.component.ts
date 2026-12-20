@@ -13,7 +13,7 @@ import { MemberSettingsService } from '../services/member-settings.service';
 import { FFB_proxyService } from '../ffb/services/ffb.service';
 import { PersonV2 } from '../ffb/interface/person-v2.interface';
 import { normalizeGender } from '../utils/gender.util';
-import { MemberEmailChange, MemberSyncProgress, MemberSyncService } from '../services/member-sync.service';
+import { MemberSyncProgress, MemberSyncService } from '../services/member-sync.service';
 import { SystemDataService } from '../services/system-data.service';
 import { AuthentificationService } from '../authentification/authentification.service';
 import { activeMembersCsvFileName, buildActiveMembersCsv } from './active-members-csv.util';
@@ -117,7 +117,6 @@ export class MembersComponent implements OnInit {
   private seasonRefreshInFlight = false;
   private pendingSeasonRefresh = false;
   canDeleteMembers = false;
-  updatedEmails: MemberEmailChange[] = [];
 
   // radioButtonGroup: FormGroup = new FormGroup({
   //   radioButton: new FormControl('Tous')
@@ -165,12 +164,6 @@ export class MembersComponent implements OnInit {
       takeUntil(this.destroy$),
     ).subscribe((progress) => {
       this.syncProgress = progress;
-    });
-
-    this.memberSyncService.emailChanges$.pipe(
-      takeUntil(this.destroy$),
-    ).subscribe((changes) => {
-      this.updatedEmails = changes;
     });
 
     this.memberSyncService.syncMembers$.pipe(

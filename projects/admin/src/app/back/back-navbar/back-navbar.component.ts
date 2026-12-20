@@ -7,7 +7,7 @@ import { Group_names, Group_priorities } from '../../common/authentification/gro
 import { AuthentificationService } from '../../common/authentification/authentification.service';
 import { GroupService } from '../../common/authentification/group.service';
 import { environment } from '../../../environments/environment';
-import { NgbCollapseModule, NgbDropdown, NgbDropdownModule, NgbTooltipModule } from '@ng-bootstrap/ng-bootstrap';
+import { NgbCollapseModule, NgbDropdown, NgbDropdownModule, NgbModal, NgbTooltipModule } from '@ng-bootstrap/ng-bootstrap';
 import { Accreditation } from '../../common/authentification/group.interface';
 import { catchError, from, map, Observable, of, switchMap } from 'rxjs';
 import { filter } from 'rxjs/operators';
@@ -22,6 +22,10 @@ import { BookService } from '../services/book.service';
 import { StripeReconciliationHealthService } from '../shop/services/stripe-reconciliation-health.service';
 import { FfbAvailabilityService } from '../../common/services/ffb-availability.service';
 import { GameCardService } from '../services/game-card.service';
+import { MemberEmailDifferencesService } from '../../common/services/member-email-differences.service';
+import { MembersService } from '../../common/services/members.service';
+import { EmailDifferencesModalComponent } from '../../common/members/email-differences-modal.component';
+import { firstValueFrom, take } from 'rxjs';
 
 
 
@@ -55,6 +59,7 @@ export class BackNavbarComponent implements OnInit, OnDestroy {
   gameCardOrphanCount$: Observable<number>;
   usersWithoutGroupCount$: Observable<number>;
   readonly ffbAvailability$: FfbAvailabilityService['snapshot$'];
+  emailDifferenceCount = 0;
 //  BACK_ROUTE_PATHS = BACK_ROUTE_PATHS;
   
   // Mobile menu collapse states
@@ -96,6 +101,9 @@ export class BackNavbarComponent implements OnInit, OnDestroy {
     private stripeReconciliationHealth: StripeReconciliationHealthService,
     private ffbAvailability: FfbAvailabilityService,
     private gameCardService: GameCardService,
+    private membersService: MembersService,
+    private emailDifferences: MemberEmailDifferencesService,
+    private modalService: NgbModal,
   ) { 
     this.abandonedCheckoutCount$ = this.stripeReconciliationHealth.abandonedCheckoutCount$;
     this.stripeWarningCount$ = this.stripeReconciliationHealth.staleAbandonedCheckoutCount$;
@@ -174,6 +182,7 @@ export class BackNavbarComponent implements OnInit, OnDestroy {
           this.accreditation_level = Group_priorities[group];
           this.refreshStripeWarningIfAuthorized();
           this.refreshUsersWithoutGroupCountIfAuthorized();
+          this.refreshEmailDifferencesIfAuthorized();
         }
         // Ajout dynamique du User menu à la fin
         this.navbarMenus.push({
@@ -187,6 +196,9 @@ export class BackNavbarComponent implements OnInit, OnDestroy {
       }
     });
     this.production_mode = environment.production;
+    this.emailDifferences.differences$.subscribe(differences => {
+      this.emailDifferenceCount = differences.length;
+    });
 
     // In compact phone landscape, force the mobile navbar to avoid desktop-width overflow.
     this.compactLandscapeMql = window.matchMedia('(orientation: landscape) and (max-height: 520px) and (max-width: 991.98px)');
@@ -234,6 +246,21 @@ export class BackNavbarComponent implements OnInit, OnDestroy {
 
   go_to_groups_list() {
     this.router.navigate([BACK_ROUTE_ABS_PATHS['GroupsList']]);
+  }
+
+  openEmailDifferences(): void {
+    this.modalService.open(EmailDifferencesModalComponent, { centered: true, size: 'lg' });
+  }
+
+  refreshEmailDifferences(): void {
+    void this.refreshEmailDifferencesIfAuthorized();
+  }
+
+  private refreshEmailDifferencesIfAuthorized(): void {
+    if (this.accreditation_level < Group_priorities.Administrateur) return;
+    void firstValueFrom(this.membersService.listMembers(true).pipe(take(1)))
+      .then(members => this.emailDifferences.check(members))
+      .catch(error => console.error('Erreur chargement indicateur adresses FFB:', error));
   }
 
   private refreshStripeWarningIfAuthorized(): void {

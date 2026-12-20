@@ -57,6 +57,17 @@
         placement="bottom" container="body"
         style="font-size: 0.6rem; vertical-align: middle;">dev</span>
       <ng-container *ngIf="accreditation_level >= accreditation_levels.Administrateur">
+        <span *ngIf="emailDifferenceCount"
+          class="badge bg-warning text-dark ms-1"
+          role="button"
+          tabindex="0"
+          ngbTooltip="{{ emailDifferenceCount }} adresse(s) FFB différente(s) à traiter"
+          placement="bottom" container="body"
+          [attr.aria-label]="emailDifferenceCount + ' adresse(s) FFB à traiter'"
+          (click)="openEmailDifferences()"
+          style="font-size: 0.6rem; vertical-align: middle;">
+          <i class="bi bi-envelope-exclamation me-1"></i> {{emailDifferenceCount}}
+        </span>
         <span *ngIf="(usersWithoutGroupCount$ | async) as usersWithoutGroupCount"
           class="badge bg-warning text-dark ms-1"
           role="button"

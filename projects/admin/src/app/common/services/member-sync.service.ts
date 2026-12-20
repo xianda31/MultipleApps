@@ -13,12 +13,6 @@ import { MembersService } from './members.service';
 import { SystemDataService } from './system-data.service';
 import { hasSameNormalizedMemberName } from './member-identity.util';
 import { FfbClubIdentity, resolveFfbClubIdentity } from '../../../../../../amplify/functions/shared/ffb-club-identity';
-import { GroupService } from '../authentification/group.service';
-import { Group_priorities } from '../authentification/group.interface';
-import { AccountInvitationService } from './account-invitation.service';
-import { MemberEmailDifferencesService } from './member-email-differences.service';
-import { normalizeMemberEmail } from './member-email.util';
-import { ToastService } from './toast.service';
 
 export interface MemberMergeConflict {
     clubMember: ClubMember;
@@ -31,11 +25,6 @@ export interface MemberSyncProgress {
     label: string;
 }
 
-export interface MemberEmailChange {
-    name: string;
-    accountUpdated: boolean | null;
-}
-
 @Injectable({
     providedIn: 'root'
 })
@@ -43,8 +32,6 @@ export class MemberSyncService {
     private syncInFlight: Promise<Member[]> | null = null;
     private lastSynchronizedSeason: string | null = null;
     private lastSynchronizedClub: string | null = null;
-    private lastEmailSynchronizedSeason: string | null = null;
-    private lastEmailSynchronizedClub: string | null = null;
     private syncingClub: string | null = null;
     private pendingMergeConflicts: MemberMergeConflict[] = [];
     private readonly syncProgressSubject = new BehaviorSubject<MemberSyncProgress>({
@@ -54,8 +41,6 @@ export class MemberSyncService {
     readonly syncProgress$ = this.syncProgressSubject.asObservable();
     private readonly syncMembersSubject = new BehaviorSubject<Member[] | null>(null);
     readonly syncMembers$ = this.syncMembersSubject.asObservable();
-    private readonly emailChangesSubject = new BehaviorSubject<MemberEmailChange[]>([]);
-    readonly emailChanges$ = this.emailChangesSubject.asObservable();
 
     constructor(
         private membersService: MembersService,
@@ -63,10 +48,6 @@ export class MemberSyncService {
         private ffbService: FFB_proxyService,
         private systemDataService: SystemDataService,
         private bookService: BookService,
-        private groupService: GroupService,
-        private emailDifferences: MemberEmailDifferencesService,
-        private accountInvitation: AccountInvitationService,
-        private toast: ToastService,
     ) { }
 
     async ensureMembersSynchronized(force = false): Promise<Member[]> {
@@ -77,7 +58,6 @@ export class MemberSyncService {
 
         const identity = await this.loadClubIdentity();
         const clubKey = `${identity.code}:${identity.organizationId}`;
-        const isAdmin = (await this.groupService.getUserAccreditation()).level >= Group_priorities.Administrateur;
         if (this.syncInFlight) {
             if (this.syncingClub !== clubKey) {
                 throw new Error('Une synchronisation est déjà en cours pour une autre configuration FFB');
@@ -85,16 +65,14 @@ export class MemberSyncService {
             return this.syncInFlight;
         }
 
-        if (!force && this.lastSynchronizedSeason === synchronizationSeason && this.lastSynchronizedClub === clubKey
-            && (!isAdmin || (this.lastEmailSynchronizedSeason === synchronizationSeason && this.lastEmailSynchronizedClub === clubKey))) {
+        if (!force && this.lastSynchronizedSeason === synchronizationSeason && this.lastSynchronizedClub === clubKey) {
             return this.getSortedMembersSnapshot();
         }
 
         this.lastSynchronizedSeason = null;
         this.lastSynchronizedClub = null;
-        if (isAdmin) this.emailChangesSubject.next([]);
         this.syncingClub = clubKey;
-        this.syncInFlight = this.runSynchronization(synchronizationSeason, identity, isAdmin).finally(() => {
+        this.syncInFlight = this.runSynchronization(synchronizationSeason, identity).finally(() => {
             this.syncInFlight = null;
             this.syncingClub = null;
         });
@@ -140,7 +118,7 @@ export class MemberSyncService {
         this.removePendingConflict(conflict.clubMember.id);
     }
 
-    private async runSynchronization(synchronizationSeason: string, identity: FfbClubIdentity, isAdmin: boolean): Promise<Member[]> {
+    private async runSynchronization(synchronizationSeason: string, identity: FfbClubIdentity): Promise<Member[]> {
         this.pendingMergeConflicts = [];
         this.reportProgress(3, 'Chargement des données FFB et comptables...');
         const [operations, licensees, initialMembers] = await Promise.all([
@@ -206,21 +184,6 @@ export class MemberSyncService {
         this.reportProgress(96, 'Finalisation des statuts...');
         members = await this.commitPhase(() => this.ensureMemberStatuses(members));
 
-        if (isAdmin) {
-            this.assertClubIdentityUnchanged(identity);
-            this.reportProgress(98, 'Synchronisation des adresses FFB...');
-            const synchronized = await this.synchronizeEmails(members);
-            members = await this.getMembersSnapshot(true);
-            this.publishMembers(members);
-            if (synchronized) {
-                this.lastEmailSynchronizedSeason = synchronizationSeason;
-                this.lastEmailSynchronizedClub = `${identity.code}:${identity.organizationId}`;
-            } else {
-                this.lastEmailSynchronizedSeason = null;
-                this.lastEmailSynchronizedClub = null;
-            }
-        }
-
         members = await this.getMembersSnapshot();
         if (!this.canSynchronizeSeason(synchronizationSeason)) {
             return this.sortMembers(members);
@@ -232,38 +195,6 @@ export class MemberSyncService {
         this.reportProgress(100, 'Synchronisation terminée');
 
         return this.sortMembers(members);
-    }
-
-    private async synchronizeEmails(members: Member[]): Promise<boolean> {
-        const { differences, failures } = await this.emailDifferences.check(members);
-        const issues = failures.map(member => `${member.lastname} ${member.firstname} : FFB inaccessible ou identité incohérente`);
-        const updated: MemberEmailChange[] = [];
-        for (const { member, ffbEmail } of differences) {
-            try {
-                const person = await this.ffbService.getFFBPerson(member.person_id!);
-                if (!person || normalizeMemberEmail(person.email) !== ffbEmail
-                    || (person.license_number && member.license_number
-                        && person.license_number.replace(/^0+/, '') !== member.license_number.replace(/^0+/, ''))) {
-                    throw new Error('adresse ou identité FFB modifiée ou indisponible');
-                }
-                const result = await this.accountInvitation.changeEmail(member.id, member.email ?? '', ffbEmail);
-                if (result.status === 'updated') {
-                    updated.push({ name: `${member.lastname} ${member.firstname}`, accountUpdated: result.accountUpdated });
-                }
-            } catch (error) {
-                console.error('[MemberSync] FFB email synchronization failed', { memberId: member.id, error });
-                issues.push(`${member.lastname} ${member.firstname} : ${error instanceof Error ? error.message : 'erreur inconnue'}`);
-            }
-        }
-        if (updated.length) {
-            this.emailChangesSubject.next(updated);
-            const title = updated.length === 1 ? '1 adresse actualisée depuis la FFB' : `${updated.length} adresses actualisées depuis la FFB`;
-            this.toast.showSuccess(title, updated.map(change => change.name).join(', '), true);
-        }
-        if (issues.length) {
-            this.toast.showWarning('Adresses FFB non synchronisées', `${issues.join(' ; ')}. Relancez la synchronisation après vérification.`, true);
-        }
-        return issues.length === 0;
     }
 
     private reportProgress(percent: number, label: string): void {

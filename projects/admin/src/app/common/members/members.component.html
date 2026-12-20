@@ -21,13 +21,6 @@
             </div>
           </ng-container>
         </div>
-        <div *ngIf="canDeleteMembers && !loading && updatedEmails.length" class="col-12 small text-danger mb-2 members-email-summary" role="status">
-          {{ updatedEmails.length }}
-          {{ updatedEmails.length === 1 ? 'adresse actualisée depuis la FFB' : 'adresses actualisées depuis la FFB' }} :
-          <span *ngFor="let change of updatedEmails; let last = last">
-            {{ change.name }} ({{ change.accountUpdated === true ? 'compte mis à jour, prévenir l’adhérent' : change.accountUpdated === false ? 'aucun compte identifié' : 'statut du compte inconnu, à vérifier' }}){{ last ? '' : ' ; ' }}
-          </span>
-        </div>
         <div class="col-12 d-flex align-items-center gap-2">
           <span *ngIf="loading && membersLoaded" class="members-sync-notice" role="status">
             Données provisoires en cours de synchronisation

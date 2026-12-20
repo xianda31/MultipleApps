@@ -1,7 +1,7 @@
 import { ClubMember } from '../ffb/interface/club-member.interface';
 import { PersonV2 } from '../ffb/interface/person-v2.interface';
 import { Member, LicenseStatus } from '../interfaces/member.interface';
-import { MemberEmailChange, MemberSyncService } from './member-sync.service';
+import { MemberSyncService } from './member-sync.service';
 import { MembersService } from './members.service';
 import { Revenue } from '../interfaces/accounting.interface';
 import { Subject, filter, firstValueFrom, of, take } from 'rxjs';
@@ -106,10 +106,6 @@ describe('MemberSyncService', () => {
       ffbService,
       systemDataService,
       bookService,
-      groupService,
-      emailDifferences,
-      accountInvitation,
-      toast,
     );
 
     return {
@@ -125,88 +121,6 @@ describe('MemberSyncService', () => {
       toast,
     };
   }
-
-  it('only synchronizes email for administrators, even after a contributor already synchronized', async () => {
-    const { service, groupService, emailDifferences, accountInvitation, ffbService, toast } = createService();
-    let updatedEmails: MemberEmailChange[] = [];
-    service.emailChanges$.subscribe(changes => { updatedEmails = changes; });
-    const current = { ...member, email: '?' };
-    emailDifferences.check.and.resolveTo({ differences: [{ member: current, ffbEmail: person.email }], failures: [] });
-    await service.ensureMembersSynchronized();
-    expect(emailDifferences.check).not.toHaveBeenCalled();
-    expect(toast.showSuccess).not.toHaveBeenCalled();
-    groupService.getUserAccreditation.and.resolveTo({ level: 3 });
-    await service.ensureMembersSynchronized();
-    expect(ffbService.getFFBPerson).toHaveBeenCalledWith(current.person_id);
-    expect(accountInvitation.changeEmail).toHaveBeenCalledOnceWith(current.id, '?', person.email);
-    expect(toast.showSuccess).toHaveBeenCalledOnceWith('1 adresse actualisée depuis la FFB', 'DUSSEUX Dong', true);
-    expect(updatedEmails).toEqual([{ name: 'DUSSEUX Dong', accountUpdated: false }]);
-  });
-
-  it('reports failed or stale email changes and retries them on the next synchronization', async () => {
-    const { service, groupService, emailDifferences, accountInvitation, ffbService, toast } = createService();
-    groupService.getUserAccreditation.and.resolveTo({ level: 3 });
-    emailDifferences.check.and.resolveTo({ differences: [{ member, ffbEmail: person.email }], failures: [] });
-    ffbService.getFFBPerson.and.resolveTo({ ...person, email: 'changed@example.fr' });
-    spyOn(console, 'error');
-    await service.ensureMembersSynchronized();
-    expect(accountInvitation.changeEmail).not.toHaveBeenCalled();
-    expect(toast.showSuccess).not.toHaveBeenCalled();
-    expect(toast.showWarning).toHaveBeenCalled();
-    await service.ensureMembersSynchronized();
-    expect(emailDifferences.check).toHaveBeenCalledTimes(2);
-  });
-
-  it('summarizes only successful changes and reports failures separately', async () => {
-    const { service, groupService, emailDifferences, accountInvitation, toast } = createService();
-    groupService.getUserAccreditation.and.resolveTo({ level: 3 });
-    const first = { ...member, id: 'first', lastname: 'ALPHA' };
-    const second = { ...member, id: 'second', lastname: 'BETA' };
-    const failed = { ...member, id: 'failed', lastname: 'GAMMA' };
-    emailDifferences.check.and.resolveTo({
-      differences: [first, second, failed].map(candidate => ({ member: candidate, ffbEmail: person.email })),
-      failures: [],
-    });
-    accountInvitation.changeEmail.and.callFake(async (id: string) => {
-      if (id === 'failed') throw new Error('adresse déjà utilisée');
-      return { status: 'updated', accountUpdated: id === 'first' };
-    });
-    spyOn(console, 'error');
-
-    await service.ensureMembersSynchronized();
-
-    let changes: MemberEmailChange[] = [];
-    service.emailChanges$.subscribe(value => { changes = value; });
-    expect(changes).toEqual([
-      { name: 'ALPHA Dong', accountUpdated: true },
-      { name: 'BETA Dong', accountUpdated: false },
-    ]);
-    expect(toast.showSuccess).toHaveBeenCalledOnceWith(
-      '2 adresses actualisées depuis la FFB', 'ALPHA Dong, BETA Dong', true,
-    );
-    expect(toast.showWarning).toHaveBeenCalledOnceWith(
-      'Adresses FFB non synchronisées',
-      'GAMMA Dong : adresse déjà utilisée. Relancez la synchronisation après vérification.',
-      true,
-    );
-  });
-
-  it('does not report a concurrent unchanged email as an update', async () => {
-    const { service, groupService, emailDifferences, accountInvitation, toast } = createService();
-    groupService.getUserAccreditation.and.resolveTo({ level: 3 });
-    emailDifferences.check.and.resolveTo({ differences: [{ member, ffbEmail: person.email }], failures: [] });
-    accountInvitation.changeEmail.and.resolveTo({ status: 'unchanged' });
-    await service.ensureMembersSynchronized();
-    expect(toast.showSuccess).not.toHaveBeenCalled();
-  });
-
-  it('does not notify when there is no email change', async () => {
-    const { service, groupService, toast } = createService();
-    groupService.getUserAccreditation.and.resolveTo({ level: 3 });
-    await service.ensureMembersSynchronized();
-    expect(toast.showSuccess).not.toHaveBeenCalled();
-    expect(toast.showWarning).not.toHaveBeenCalled();
-  });
 
   it('publishes AWS members before FFB completes, then only at phase boundaries', async () => {
     const { service, licenseesService, membersService } = createService();
@@ -466,7 +380,7 @@ describe('MemberSyncService', () => {
       );
       const service = new MemberSyncService(
         membersService, licenseesService, ffbService, systemDataService, bookService,
-        groupService, emailDifferences, accountInvitation, toast,
+
       );
       licenseesService.getClubMembers$.and.returnValue(of([
         existingClubMember, clubMember, repeated,
@@ -513,7 +427,7 @@ describe('MemberSyncService', () => {
     dbHandler.listMembers.and.returnValue(of([{ ...member, email: person.email }]));
     const service = new MemberSyncService(
       membersService, licenseesService, ffbService, systemDataService, bookService,
-      groupService, emailDifferences, accountInvitation, toast,
+
     );
 
     const result = await service.ensureMembersSynchronized(true);

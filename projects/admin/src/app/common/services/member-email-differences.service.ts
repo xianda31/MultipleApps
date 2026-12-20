@@ -1,4 +1,5 @@
 import { Injectable } from '@angular/core';
+import { BehaviorSubject } from 'rxjs';
 import { FormControl, Validators } from '@angular/forms';
 import { FFB_proxyService } from '../ffb/services/ffb.service';
 import { Member } from '../interfaces/member.interface';
@@ -11,6 +12,9 @@ export interface MemberEmailDifference {
 
 @Injectable({ providedIn: 'root' })
 export class MemberEmailDifferencesService {
+  private readonly differencesSubject = new BehaviorSubject<MemberEmailDifference[]>([]);
+  readonly differences$ = this.differencesSubject.asObservable();
+
   constructor(private readonly ffb: FFB_proxyService) {}
 
   async check(members: Member[]): Promise<{ differences: MemberEmailDifference[]; failures: Member[] }> {
@@ -47,6 +51,17 @@ export class MemberEmailDifferencesService {
         differences.push({ member, ffbEmail: email });
       });
     }
+    this.differencesSubject.next(differences);
     return { differences, failures };
+  }
+
+  remove(memberId: string): void {
+    this.differencesSubject.next(this.differencesSubject.value.filter(
+      difference => difference.member.id !== memberId
+    ));
+  }
+
+  clear(): void {
+    this.differencesSubject.next([]);
   }
 }

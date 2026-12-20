@@ -29,5 +29,8 @@ describe('MemberEmailDifferencesService', () => {
     expect(result.differences).toEqual([{ member: members[0], ffbEmail: 'new@example.test' }]);
     expect(result.failures).toEqual([members[3], members[5]]);
     expect(ffb.getFFBPerson).not.toHaveBeenCalledWith(5);
+    expect(await new Promise<any[]>(resolve => {
+      service.differences$.subscribe(resolve);
+    })).toEqual(result.differences);
   });
 });
