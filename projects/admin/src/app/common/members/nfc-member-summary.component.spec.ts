@@ -29,13 +29,11 @@ describe('Member NFC summary', () => {
     expect(nfc.summary).not.toHaveBeenCalled();
     expect(fixture.nativeElement.textContent.trim()).toBe('');
   });
-  it('shows a read-only summary and emits the contextual navigation request', async () => {
+  it('shows a read-only NFC summary without a management link', async () => {
     const { fixture, nfc } = await setup(3);
-    const open = spyOn(fixture.componentInstance.open, 'emit');
     expect(nfc.summary).toHaveBeenCalledOnceWith('00123456');
+    expect(fixture.nativeElement.textContent).toContain('Carte NFC');
     expect(fixture.nativeElement.textContent).toContain('Commandée');
-    fixture.nativeElement.querySelector('button').click();
-    expect(open).toHaveBeenCalled();
-    expect(fixture.nativeElement.querySelectorAll('button').length).toBe(1);
+    expect(fixture.nativeElement.querySelectorAll('button').length).toBe(0);
   });
 });

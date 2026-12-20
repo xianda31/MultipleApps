@@ -13,12 +13,14 @@ import { normalizeFrenchPhoneNumber } from '../../pipes/phone.pipe';
 import { getFfbRankingCodeParts } from '../../utils/ffb-ranking.util';
 import { SystemDataService } from '../../services/system-data.service';
 import { NfcMemberSummaryComponent } from '../nfc-member-summary.component';
-import { Router } from '@angular/router';
-import { BACK_ROUTE_ABS_PATHS } from '../../../back/routes/back-route-paths';
 import {
   NotificationSubscriptionService,
   NotificationTopic,
 } from '../../../front/front/pages/home-page/notification-subscription/notification-subscription.service';
+import { generateClient } from 'aws-amplify/data';
+import type { Schema } from '../../../../../../../amplify/data/resource';
+import type { UserInGroup } from '../../authentification/group.interface';
+import { normalizeMemberEmail } from '../../services/member-email.util';
 
 
 @Component({
@@ -42,6 +44,8 @@ export class GetMemberSettingsComponent {
   private notificationService?: NotificationSubscriptionService;
   webPushActive = false;
   saving = false;
+  private readonly client = generateClient<Schema>();
+  private cognitoAccountStatus: 'loading' | 'yes' | 'no' | 'unavailable' = 'loading';
 
   readonly default_ico = 'anybody.png';
   readonly avatar_path = S3_ROOT_FOLDERS.PORTRAITS + '/';
@@ -56,7 +60,6 @@ export class GetMemberSettingsComponent {
     private membersService: MembersService,
     private systemDataService: SystemDataService,
     private injector: Injector,
-    private router: Router,
 
   ) {
 
@@ -78,6 +81,7 @@ export class GetMemberSettingsComponent {
   ngOnInit(): void {
 
     this.full_name = this.membersService.full_name(this.member);
+    void this.loadCognitoAccountStatus();
 
     // Sauvegarder les valeurs initiales
     this.initialSettings = {
@@ -131,6 +135,38 @@ export class GetMemberSettingsComponent {
       ? this.member.iv_code?.trim() || 'NC'
       : this.membersService.iv_code(this.member.iv);
     return getFfbRankingCodeParts(code);
+  }
+
+  get cognitoAccountStatusLabel(): string {
+    switch (this.cognitoAccountStatus) {
+      case 'yes': return 'Oui';
+      case 'no': return 'Non';
+      case 'unavailable': return 'Indisponible';
+      default: return 'Vérification…';
+    }
+  }
+
+  private async loadCognitoAccountStatus(): Promise<void> {
+    const email = normalizeMemberEmail(this.member.email);
+    if (!email) {
+      this.cognitoAccountStatus = 'no';
+      return;
+    }
+    try {
+      const result = await this.client.queries.listUsers();
+      if (result.errors?.length) throw new Error('Impossible de vérifier les comptes Cognito.');
+      const parsed: unknown = typeof result.data === 'string' ? JSON.parse(result.data) : result.data;
+      if (!parsed || typeof parsed !== 'object' || !('Users' in parsed) || !Array.isArray(parsed.Users)) {
+        throw new Error('La liste des comptes Cognito est invalide.');
+      }
+      const accounts = parsed.Users as UserInGroup[];
+      this.cognitoAccountStatus = accounts.some(account =>
+        normalizeMemberEmail(account.Attributes?.find(attribute => attribute.Name === 'email')?.Value) === email
+      ) ? 'yes' : 'no';
+    } catch (error) {
+      console.error('[Préférences] Vérification du compte Cognito impossible', error);
+      this.cognitoAccountStatus = 'unavailable';
+    }
   }
 
   normalizePhoneInput(): void {
@@ -191,22 +227,6 @@ export class GetMemberSettingsComponent {
 
   exit() {
     this.activeModal.close(null);
-  }
-
-  async openNfc(): Promise<void> {
-    if (this.saving) return;
-    if ((this.preferenceForm.dirty || this.base64_ico)
-      && !window.confirm('Quitter les paramètres sans enregistrer les modifications en cours ?')) return;
-    try {
-      if (await this.router.navigate([BACK_ROUTE_ABS_PATHS['Nfc']], { queryParams: { license: this.member.license_number } })) {
-        this.activeModal.close(null);
-      } else {
-        this.toastService.showError('NFC', 'Navigation refusée.');
-      }
-    } catch (error) {
-      console.error('[Navigation NFC]', error);
-      this.toastService.showError('NFC', 'Impossible d’ouvrir l’espace NFC.');
-    }
   }
 
   changeIco(event: Event) {

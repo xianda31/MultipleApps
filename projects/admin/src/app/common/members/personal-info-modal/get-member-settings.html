@@ -84,71 +84,82 @@
         </div>
       </section>
 
-      <app-nfc-member-summary [licenseNumber]="member.license_number" (open)="openNfc()" />
+      <app-nfc-member-summary [licenseNumber]="member.license_number" />
 
-      <section class="settings-section mb-0" aria-labelledby="consents-title">
+      <section class="settings-section mb-0" aria-labelledby="club-communication-title">
         <div class="settings-section__heading">
-          <h6 id="consents-title" class="settings-section__title mb-0">
+          <h6 id="club-communication-title" class="settings-section__title mb-0">
             <i class="bi bi-envelope-check" aria-hidden="true"></i>
-            Consentements communications club
+            Communication club
           </h6>
         </div>
 
-        <div class="consent-list">
+        <div class="communication-subsection" aria-labelledby="club-account-title">
+          <h6 id="club-account-title" class="communication-subsection__title">Compte</h6>
           <div class="consent-item">
-            <label class="fw-semibold" for="accept_mailing">mails du Club</label>
-            <div class="form-check form-switch mb-0">
-              <input class="form-check-input" type="checkbox" role="switch" id="accept_mailing"
-                formControlName="accept_mailing">
-              <label class="form-check-label" for="accept_mailing">
-                {{ preferenceForm.get('accept_mailing')?.value ? 'Accepté' : 'Refusé' }}
-              </label>
-            </div>
+            <span class="fw-semibold">Possède un compte</span>
+            <span aria-live="polite">{{ cognitoAccountStatusLabel }}</span>
           </div>
-          @if (webPushActive) {
+        </div>
+
+        <div class="communication-subsection" aria-labelledby="club-consents-title">
+          <h6 id="club-consents-title" class="communication-subsection__title">Consentements</h6>
+          <div class="consent-list">
             <div class="consent-item">
-              <label class="consent-copy" for="pushNews">
-                <strong>Actualités du club</strong>
-                <small>Nouvelles publications ajoutées à la page d’accueil.</small>
-              </label>
+              <label class="fw-semibold" for="accept_mailing">mails du Club</label>
               <div class="form-check form-switch mb-0">
-                <input class="form-check-input" type="checkbox" role="switch" id="pushNews"
-                  formControlName="pushNews">
-                <label class="form-check-label" for="pushNews">
-                  {{ preferenceForm.get('pushNews')?.value ? 'Accepté' : 'Refusé' }}
+                <input class="form-check-input" type="checkbox" role="switch" id="accept_mailing"
+                  formControlName="accept_mailing">
+                <label class="form-check-label" for="accept_mailing">
+                  {{ preferenceForm.get('accept_mailing')?.value ? 'Accepté' : 'Refusé' }}
                 </label>
               </div>
             </div>
-            <div class="consent-item">
-              <label class="consent-copy" for="pushPartner">
-                <strong>Recherches de partenaire</strong>
-                <small>Un joueur cherche un partenaire pour un tournoi.</small>
-              </label>
-              <div class="form-check form-switch mb-0">
-                <input class="form-check-input" type="checkbox" role="switch" id="pushPartner"
-                  formControlName="pushPartner">
-                <label class="form-check-label" for="pushPartner">
-                  {{ preferenceForm.get('pushPartner')?.value ? 'Accepté' : 'Refusé' }}
+            @if (webPushActive) {
+              <div class="consent-item">
+                <label class="consent-copy" for="pushNews">
+                  <strong>Actualités du club</strong>
+                  <small>Nouvelles publications ajoutées à la page d’accueil.</small>
                 </label>
+                <div class="form-check form-switch mb-0">
+                  <input class="form-check-input" type="checkbox" role="switch" id="pushNews"
+                    formControlName="pushNews">
+                  <label class="form-check-label" for="pushNews">
+                    {{ preferenceForm.get('pushNews')?.value ? 'Accepté' : 'Refusé' }}
+                  </label>
+                </div>
               </div>
-            </div>
-            <div class="consent-item">
-              <label class="consent-copy" for="pushAlerts">
-                <strong>
-                  Alertes importantes
-                  <span class="badge text-bg-light ms-1">Recommandé</span>
-                </strong>
-                <small>Report, annulation ou changement exceptionnel.</small>
-              </label>
-              <div class="form-check form-switch mb-0">
-                <input class="form-check-input" type="checkbox" role="switch" id="pushAlerts"
-                  formControlName="pushAlerts">
-                <label class="form-check-label" for="pushAlerts">
-                  {{ preferenceForm.get('pushAlerts')?.value ? 'Accepté' : 'Refusé' }}
+              <div class="consent-item">
+                <label class="consent-copy" for="pushPartner">
+                  <strong>Recherches de partenaire</strong>
+                  <small>Un joueur cherche un partenaire pour un tournoi.</small>
                 </label>
+                <div class="form-check form-switch mb-0">
+                  <input class="form-check-input" type="checkbox" role="switch" id="pushPartner"
+                    formControlName="pushPartner">
+                  <label class="form-check-label" for="pushPartner">
+                    {{ preferenceForm.get('pushPartner')?.value ? 'Accepté' : 'Refusé' }}
+                  </label>
+                </div>
               </div>
-            </div>
-          }
+              <div class="consent-item">
+                <label class="consent-copy" for="pushAlerts">
+                  <strong>
+                    Alertes importantes
+                    <span class="badge text-bg-light ms-1">Recommandé</span>
+                  </strong>
+                  <small>Report, annulation ou changement exceptionnel.</small>
+                </label>
+                <div class="form-check form-switch mb-0">
+                  <input class="form-check-input" type="checkbox" role="switch" id="pushAlerts"
+                    formControlName="pushAlerts">
+                  <label class="form-check-label" for="pushAlerts">
+                    {{ preferenceForm.get('pushAlerts')?.value ? 'Accepté' : 'Refusé' }}
+                  </label>
+                </div>
+              </div>
+            }
+          </div>
         </div>
       </section>
     </div>

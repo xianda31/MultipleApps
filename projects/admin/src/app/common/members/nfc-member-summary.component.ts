@@ -1,5 +1,5 @@
 import { CommonModule } from '@angular/common';
-import { Component, EventEmitter, Input, OnInit, Output } from '@angular/core';
+import { Component, Input, OnInit } from '@angular/core';
 import { GroupService } from '../authentification/group.service';
 import { Group_priorities } from '../authentification/group.interface';
 import { NfcWorkspaceService } from '../services/nfc-workspace.service';
@@ -10,10 +10,14 @@ import type { CardRequest, NfcCard } from '../../back/nfc/nfc-domain';
   selector: 'app-nfc-member-summary',
   standalone: true,
   imports: [CommonModule],
+  styleUrl: './nfc-member-summary.component.scss',
   template: `
     @if (allowed || error) {
       <section class="settings-section my-3" aria-labelledby="member-nfc-title">
-        <h6 id="member-nfc-title">Cartes NFC</h6>
+        <h6 id="member-nfc-title" class="settings-section__title">
+          <i class="bi bi-credit-card-2-front" aria-hidden="true"></i>
+          Carte NFC
+        </h6>
         @if (error) { <p class="text-danger" role="alert">{{ error }}</p> }
         @if (loading) { <p role="status">Chargement du résumé NFC…</p> }
         @if (loaded) {
@@ -21,16 +25,12 @@ import type { CardRequest, NfcCard } from '../../back/nfc/nfc-domain';
           @empty { <p>Aucune carte attribuée.</p> }
           @if (request) { <p>Carte nominative : {{ labels[request.stage] }}</p> }
         }
-        @if (allowed) {
-          <button type="button" class="btn btn-sm btn-outline-primary" (click)="open.emit()">Gérer dans l’espace NFC</button>
-        }
       </section>
     }
   `,
 })
 export class NfcMemberSummaryComponent implements OnInit {
   @Input({ required: true }) licenseNumber!: string;
-  @Output() open = new EventEmitter<void>();
   readonly cardLabel = cardLabel;
   readonly labels = REQUEST_LABELS;
   allowed = false;

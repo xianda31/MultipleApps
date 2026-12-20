@@ -84,6 +84,19 @@
   display: grid;
 }
 
+.communication-subsection + .communication-subsection {
+  margin-top: 0.4rem;
+  padding-top: 0.4rem;
+  border-top: 1px solid var(--bs-border-color);
+}
+
+.communication-subsection__title {
+  margin-bottom: 0.25rem;
+  color: var(--bs-secondary-color);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
 .consent-item {
   display: flex;
   align-items: center;
