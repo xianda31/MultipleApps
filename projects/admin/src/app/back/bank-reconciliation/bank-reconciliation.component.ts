@@ -47,7 +47,7 @@ export class BankReconciliationComponent {
 
   get unreconciledCount(): number {
     return (this.selectedAccount === 'bank' ? this.pending_transfer_entries.length : 0)
-      + this.visibleBookEntries.filter((entry) => entry.bank_report === null).length;
+      + this.visibleBookEntries.filter((entry) => this.isUnreconciled(entry)).length;
   }
 
   get visibleBookEntries(): BookEntry[] {
@@ -55,6 +55,14 @@ export class BankReconciliationComponent {
       ? [FINANCIAL_ACCOUNT.BANK_debit, FINANCIAL_ACCOUNT.BANK_credit]
       : [FINANCIAL_ACCOUNT.SAVING_debit, FINANCIAL_ACCOUNT.SAVING_credit];
     return this.bank_book_entries.filter(entry => accounts.some(account => entry.amounts[account] !== undefined));
+  }
+
+  isUnreconciled(entry: BookEntry): boolean {
+    return entry.bank_report == null;
+  }
+
+  matchesReport(entry: BookEntry, report: string | null): boolean {
+    return report === null ? this.isUnreconciled(entry) : entry.bank_report === report;
   }
 
   entry_in(entry: BookEntry): number {
@@ -237,7 +245,7 @@ highlight(book_entry: BookEntry) {
   }
 
   set_bank_report(book_entry: BookEntry, report: string) {
-    if (book_entry.bank_report === null) {
+    if (this.isUnreconciled(book_entry)) {
       book_entry.bank_report = report;
     } else {
       book_entry.bank_report = null;
@@ -257,7 +265,7 @@ highlight(book_entry: BookEntry) {
 
 
   movement_in(report: string | null): { bank: number, savings: number } {
-    let book_entries = this.bank_book_entries.filter(book_entry => book_entry.bank_report === report);
+    let book_entries = this.bank_book_entries.filter(book_entry => this.matchesReport(book_entry, report));
     let bank = book_entries.reduce((acc, book_entry) => {
       return acc + (book_entry.amounts[FINANCIAL_ACCOUNT.BANK_debit] ?? 0);
     }, 0);
@@ -268,7 +276,7 @@ highlight(book_entry: BookEntry) {
   }
 
   movement_out(report: string | null): { bank: number, savings: number } {
-    let book_entries = this.bank_book_entries.filter(book_entry => book_entry.bank_report === report);
+    let book_entries = this.bank_book_entries.filter(book_entry => this.matchesReport(book_entry, report));
     let bank = book_entries.reduce((acc, book_entry) => {
       return acc + (book_entry.amounts[FINANCIAL_ACCOUNT.BANK_credit] ?? 0);
     }, 0);

@@ -151,7 +151,7 @@
       </ng-container>
       <ng-container *ngFor="let book_entry of visibleBookEntries">
 
-        <tr [class]="highlight_class(book_entry)" *ngIf="book_entry.bank_report === bank_report">
+        <tr [class]="highlight_class(book_entry)" *ngIf="matchesReport(book_entry, bank_report)">
           <td class="entry-report">
             <button *ngIf="bank_report !== null" type="button" class="btn btn-sm btn-link text-warning p-0"
               [ngbTooltip]="'Retirer du relevé ' + bank_report"

@@ -208,4 +208,23 @@ describe('BankReconciliationComponent', () => {
     expect(page.textContent).toContain('virement annoncé');
     expect(page.querySelector('.report-summary--initial .report-balance')!.textContent).toContain('100,00');
   });
+
+  it('treats a bank report removed by GraphQL as an unreconciled entry', () => {
+    const entry: BookEntry = {
+      id: 'missing-report',
+      season: '2026/2027',
+      date: '2026-12-20',
+      transaction_id: TRANSACTION_ID.dépôt_collecte_chèques,
+      amounts: { [FINANCIAL_ACCOUNT.BANK_debit]: 38 },
+      operations: [{ label: 'Billetterie : dépôt chèques', values: { DdT: 8, PAF: 30 } }],
+    };
+    component.bank_book_entries = [entry];
+    fixture.detectChanges();
+
+    expect(component.matchesReport(entry, null)).toBeTrue();
+    expect(component.unreconciledCount).toBe(1);
+    expect(component.movement_in(null).bank).toBe(38);
+    expect(fixture.nativeElement.querySelector('.report-summary--pending').closest('.accordion-item').textContent)
+      .toContain('Billetterie : dépôt chèques');
+  });
 });

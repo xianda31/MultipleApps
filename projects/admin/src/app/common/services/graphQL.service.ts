@@ -1799,14 +1799,16 @@ export class DBhandler {
 
   private parsed_entry(entry: BookEntry): BookEntry {
     const replacer = (key: string, value: any) => {
-      if (key === 'amounts' || key === 'values') {
+      if ((key === 'amounts' || key === 'values') && typeof value === 'string') {
         return JSON.parse(value);
       }
       return value
     }
 
     let destringified = JSON.stringify(entry, replacer);
-    return JSON.parse(destringified) as BookEntry;
+    const parsed = JSON.parse(destringified) as BookEntry;
+    if (parsed && parsed.bank_report === undefined) parsed.bank_report = null;
+    return parsed;
 
   }
   // CREATE PROMISE    !validated
