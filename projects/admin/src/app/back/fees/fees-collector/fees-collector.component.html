@@ -82,6 +82,15 @@
         </div>
 
         <div *ngIf="game" class="row align-items-center justify-content-between g-2 fee-selected-tournament">
+            <div *ngIf="!cashierView" class="col-auto order-last ms-auto">
+                <button type="button" class="btn btn-sm btn-outline-secondary" (click)="closePointerTournament()"
+                    [disabled]="quickSaleModalOpen || quickSaleSaving || quickSalePaidEntryId || changingOperationalMode
+                        || pairChangePending || pairsModalOpen || pendingCheckIns.size > 0 || openingTournament
+                        || recoveryDecisionPending || settlementInProgress"
+                    ngbTooltip="Fermer le pointage" container="body" placement="bottom" aria-label="Fermer le pointage">
+                    <i class="bi bi-x-lg" aria-hidden="true"></i>
+                </button>
+            </div>
             <div *ngIf="game && game.tournament"
                 class="col-12 col-md-auto">
                 <div class="fee-tournament-title">{{ game.tournament.name }}</div>

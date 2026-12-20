@@ -1,5 +1,5 @@
 import { Gamer } from '../fees.interface';
-import { changePairPlayers, decodeGamePlayers, gamerPairs, rosterSignature } from './fees-pairs.util';
+import { changePairPlayers, decodeGamePlayers, gamerPairs, isStoredGamer, persistableGamer, rosterSignature } from './fees-pairs.util';
 
 describe('persisted tournament pairs', () => {
   function player(index: number, overrides: Partial<Gamer> = {}): Gamer {
@@ -16,6 +16,13 @@ describe('persisted tournament pairs', () => {
     for (const payload of [players, JSON.stringify(players), JSON.stringify(JSON.stringify(players))]) {
       expect(decodeGamePlayers(payload)).toEqual(players);
     }
+  });
+
+  it('serializes runtime player avatars for the shared roster mutation', () => {
+    const candidate = player(0, { photo_url$: undefined as unknown as Gamer['photo_url$'] });
+
+    expect(persistableGamer(candidate).photo_url$).toBeNull();
+    expect(isStoredGamer(persistableGamer(candidate))).toBeTrue();
   });
 
   it('rejects malformed lists rather than silently dropping players', () => {

@@ -442,13 +442,13 @@ export class FeesCollectorComponent implements OnDestroy, AfterViewInit, AfterVi
       this.toastService.showError('Gestion tournoi', 'Impossible de vérifier ou d’ouvrir ce tournoi. Vérifiez la connexion et réessayez.');
       return;
     }
-    if (this.cashierView && tournament.status === this.GAME_STATUS.COMPLETED) {
+    if (this.cashierView && this.selected_tournament?.status === this.GAME_STATUS.COMPLETED) {
       this.clear_session();
       this.toastService.showWarning('Encaissement tournoi', 'Ce tournoi est déjà clôturé.');
       return;
     }
     if (!this.cashierView) this.saveOperationalSession();
-    if (!this.cashierView && tournament.status === this.GAME_STATUS.RECOVERED) {
+    if (!this.cashierView && this.selected_tournament?.status === this.GAME_STATUS.RECOVERED) {
       const modalRef = this.modalService.open(GetConfirmationComponent, { centered: true });
       modalRef.componentInstance.title = 'Pointage existant';
       modalRef.componentInstance.subtitle = 'Un pointage a été retrouvé pour ce tournoi.';

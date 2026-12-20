@@ -69,10 +69,16 @@ describe('FeesCollectorService tournament status', () => {
     expect(dbHandler.listGameCheckIns).toHaveBeenCalledOnceWith('2026_1');
   });
 
-  it('marks a tournament recovered after the player roster was changed', async () => {
+  it('refreshes an unpointed roster previously marked as manual', async () => {
+    const { service } = setup({ game: { playersVersion: 1, rosterSource: 'manual' } });
+
+    expect(await service.check_tournament_status(tournament())).toBe(Game_status.INITIAL);
+  });
+
+  it('keeps an untouched legacy persisted roster eligible for refresh when no check-in exists', async () => {
     const { service } = setup({ game: { playersVersion: 1 } });
 
-    expect(await service.check_tournament_status(tournament())).toBe(Game_status.RECOVERED);
+    expect(await service.check_tournament_status(tournament())).toBe(Game_status.INITIAL);
   });
 
   it('keeps an automatically refreshed FFB roster eligible for later refreshes', async () => {
@@ -83,7 +89,7 @@ describe('FeesCollectorService tournament status', () => {
 
   it('marks a tournament recovered when check-ins or changed fee configuration were saved', async () => {
     const checkIn: GameCheckIn = {
-      gameId: '2026_1', license: '00000001', mode: 'unpointed', source: 'manual', updatedBy: 'operator',
+      gameId: '2026_1', license: '00000001', mode: 'euro', source: 'manual', updatedBy: 'operator',
     };
     const { service } = setup({ checkIns: [checkIn] });
 
@@ -95,6 +101,16 @@ describe('FeesCollectorService tournament status', () => {
     };
     const configured = setup({ feeConfiguration: configuration });
     expect(await configured.service.check_tournament_status(tournament())).toBe(Game_status.RECOVERED);
+  });
+
+  it('ignores cancelled check-ins when determining whether the roster is active', async () => {
+    const checkIn: GameCheckIn = {
+      gameId: '2026_1', license: '00000001', mode: 'unpointed', source: 'manual', updatedBy: 'operator',
+      updatedAt: '2026-12-01T10:00:00Z',
+    };
+
+    expect(await setup({ checkIns: [checkIn] }).service.check_tournament_status(tournament()))
+      .toBe(Game_status.INITIAL);
   });
 
   it('does not treat automatically initialized default fees as changes', async () => {

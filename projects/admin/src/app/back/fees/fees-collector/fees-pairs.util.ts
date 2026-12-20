@@ -37,6 +37,10 @@ export function decodeGamePlayers(value: unknown): Gamer[] {
   return players;
 }
 
+export function persistableGamer(player: Gamer): Gamer {
+  return { ...player, photo_url$: null };
+}
+
 export function gamerPairs(gamers: Gamer[]): GamerPair[] {
   const pairs = new Map<string, GamerPair>();
   const indexes = new Set<number>();

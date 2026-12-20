@@ -34,7 +34,7 @@ import { canSelectGameCard, checkInState, feeModeConfiguration, gamerFeePrice, r
 import { environment } from '../../../../environments/environment';
 import { ClubMember } from '../../../common/ffb/interface/club-member.interface';
 import { GameCardAdvanceRequest, GameCardAdvanceResult, PreviousGameCardAdvance } from '../../../../../../common/game-card-advance';
-import { expectedPlayerCheckIn, GamerPair, rosterSignature } from './fees-pairs.util';
+import { expectedPlayerCheckIn, GamerPair, persistableGamer, rosterSignature } from './fees-pairs.util';
 
 export interface SettlementProgress {
   message: string;
@@ -879,8 +879,15 @@ export class FeesCollectorService {
         this.update_members_debts();
         this.update_members_credits();
         this.update_members_assets();
-        if (this.tournament.status === Game_status.INITIAL) {
+        try {
           await this.refreshInitialTournamentPlayers(tournament);
+        } catch (error) {
+          console.error('[FeesCollector] Unable to refresh initial tournament players:', error);
+          this.toastService.showWarning(
+            'Liste des joueurs',
+            'La liste FFB n’a pas pu être actualisée. La liste enregistrée est conservée.',
+            true,
+          );
         }
         this._game$.next(this.game);
         this.startSharedSync();
@@ -915,7 +922,7 @@ export class FeesCollectorService {
       }
 
       const hasLegacyCheckIns = game.gamers.some(gamer => gamer.validated || gamer.enabled === false);
-      if (((game.playersVersion ?? 0) > 0 && game.rosterSource !== 'ffb') || hasLegacyCheckIns) {
+      if (hasLegacyCheckIns) {
         return Game_status.RECOVERED;
       }
 
@@ -927,7 +934,8 @@ export class FeesCollectorService {
         !feeConfiguration.createdAt || !feeConfiguration.updatedAt
         || feeConfiguration.createdAt !== feeConfiguration.updatedAt
       );
-      return checkIns.length > 0 || feeChanged
+      const hasActiveCheckIns = checkIns.some(checkIn => checkIn.mode !== 'unpointed');
+      return hasActiveCheckIns || feeChanged
         ? Game_status.RECOVERED
         : Game_status.INITIAL;
     } catch (error) {
@@ -1106,8 +1114,10 @@ export class FeesCollectorService {
   private async refreshInitialTournamentPlayers(tournament: club_tournament_extended): Promise<void> {
     const gameId = this.gameId;
     if (!gameId) throw new Error('Aucun tournoi sélectionné.');
+    const checkIns = await this.DBhandler.listGameCheckIns(gameId);
+    if (checkIns.some(checkIn => checkIn.mode !== 'unpointed')) return;
     const playerData = await this.loadFfbPlayerData(tournament);
-    const freshPlayers = this.gamersFromFfb(playerData);
+    const freshPlayers = this.gamersFromFfb(playerData).map(persistableGamer);
     const saved = await this.DBhandler.mutateGamePlayers(gameId, { type: 'sync', players: freshPlayers },
       rosterSignature(this.game.gamers));
     if (this.gameId === gameId) this.applyGamePlayers(saved);
