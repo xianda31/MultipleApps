@@ -11,6 +11,7 @@ export interface ClosureTables {
 export interface ClosureRequest {
   eventId: string;
   eventTitle: string;
+  productCode?: string;
   season: string;
   date: string;
   productUpdatedAt: string;
@@ -109,7 +110,7 @@ export async function commitClosure(
     || !Number.isFinite(now.getTime())) {
     throw new Error('Demande de clôture invalide.');
   }
-  const entries = physicalDepositEntries(input.reconciliation, input.eventTitle, input.season, input.date);
+  const entries = physicalDepositEntries(input.reconciliation, input.eventTitle, input.season, input.date, input.productCode);
   const sequence = input.sequence ?? 1;
   if (!Number.isSafeInteger(sequence) || sequence < 1) throw new Error('Numéro de clôture invalide.');
   const closureId = closureIdForSequence(input.eventId, sequence);

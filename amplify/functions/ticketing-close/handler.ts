@@ -162,6 +162,7 @@ export async function handler(event: { arguments: { input: unknown } }): Promise
   }
   return JSON.stringify(await commitClosure(client, names, {
     eventId: input.eventId, eventTitle: product['name'], productUpdatedAt: product['updatedAt'],
+    productCode: z.string().nullish().parse(product['productCode']) ?? undefined,
     season, date: input.date, sequence,
     reconciliation,
     unpaidReservations,

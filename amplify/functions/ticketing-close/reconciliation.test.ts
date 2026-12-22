@@ -71,3 +71,15 @@ test('does not prepare a zero-value deposit while retaining its discrepancy in t
   assert.equal(entries.length, 1);
   assert.equal(entries[0].transaction_id, 'dépôt_collecte_chèques');
 });
+
+test('includes the event product code in both cash and cheque deposit operations', () => {
+  const reconciliation = reconcilePhysicalPayments(payments, reservations, { cash: 3000, cheque: 1500 }, '', 'EVENT');
+  const entries = physicalDepositEntries(reconciliation, 'Repas', '2026/2027', '2026-11-26', ' Noel26 ');
+  assert.deepEqual(entries.map(entry => entry.operations[0].productCodes), ['#Noel26', '#Noel26']);
+});
+
+test('does not invent a product code when the event has none', () => {
+  const reconciliation = reconcilePhysicalPayments(payments, reservations, { cash: 3000, cheque: 1500 }, '', 'EVENT');
+  const entries = physicalDepositEntries(reconciliation, 'Repas', '2026/2027', '2026-11-26', ' ');
+  assert.equal(entries.some(entry => 'productCodes' in entry.operations[0]), false);
+});

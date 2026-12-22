@@ -39,7 +39,7 @@ export interface PhysicalDepositEntry {
   tag: string;
   transaction_id: 'dépôt_collecte_espèces' | 'dépôt_collecte_chèques';
   amounts: { bank_in: number };
-  operations: Array<{ label: string; values: Record<string, number> }>;
+  operations: Array<{ label: string; values: Record<string, number>; productCodes?: string }>;
 }
 
 function assertCents(amount: number, label: string): void {
@@ -126,6 +126,7 @@ export function physicalDepositEntries(
   eventTitle: string,
   season: string,
   date: string,
+  productCode?: string,
 ): PhysicalDepositEntry[] {
   if (!eventTitle.trim() || !season.trim() || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
     throw new Error('Événement, saison ou date comptable invalide.');
@@ -141,7 +142,11 @@ export function physicalDepositEntries(
       tag: difference === 0 ? eventTitle.trim() : `${eventTitle.trim()} — écart de caisse ${label} ${differenceText}`,
       transaction_id: mode.mode === 'cash' ? 'dépôt_collecte_espèces' : 'dépôt_collecte_chèques',
       amounts: { bank_in: amount },
-      operations: [{ label: `Billetterie : dépôt ${label}`, values: { [mode.revenueAccount]: amount } }],
+      operations: [{
+        label: `Billetterie : dépôt ${label}`,
+        values: { [mode.revenueAccount]: amount },
+        ...(productCode?.trim() ? { productCodes: `#${productCode.trim()}` } : {}),
+      }],
     };
   });
 }

@@ -8,7 +8,7 @@ import { ClosureTables, ClosureRequest, commitClosure, readClosureHistory, reope
 const tables: ClosureTables = { closures: 'closures', entries: 'entries', products: 'products' };
 const input: ClosureRequest = {
   eventId: 'event', eventTitle: 'Repas', season: '2026/2027', date: '2026-11-26',
-  productUpdatedAt: 'v1',
+  productUpdatedAt: 'v1', productCode: 'Noel26',
   unpaidReservations: [{ id: 'unpaid', memberName: 'Camille', isMember: true, amountCents: 1500 }],
   reconciliation: reconcilePhysicalPayments(
     [{ id: 'payment', mode: 'cash', amountCents: 3000, reservationCount: 1 }],
@@ -72,6 +72,9 @@ test('commits a report and deposits atomically, and replays after a lost respons
   assert.equal(f.data.get(tables.entries)!.size, 1);
   assert.equal(f.data.get(tables.entries)!.get(first.entryIds[0])?.['ticketingClosureId'], first.closureId);
   assert.equal(f.data.get(tables.entries)!.get(first.entryIds[0])?.['bank_report'], null);
+  assert.deepEqual(f.data.get(tables.entries)!.get(first.entryIds[0])?.['operations'], [
+    { label: 'Billetterie : dépôt espèces', values: { EVENT: 28 }, productCodes: '#Noel26' },
+  ]);
   assert.deepEqual(f.data.get(tables.closures)!.get(first.closureId)?.['unpaidReservations'], input.unpaidReservations);
   const second = await commitClosure(f.client, tables, input, now);
   assert.deepEqual(second, first);
