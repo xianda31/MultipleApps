@@ -363,6 +363,37 @@ describe('ShopComponent buyer list', () => {
     component.ngOnDestroy();
   });
 
+  it('groups products with different product codes into the same accounting category', () => {
+    const { component } = createComponent();
+    component.products_array = new Map([
+      ['PAF', [
+        {
+          id: 'paf-christmas',
+          name: 'Noël 2026',
+          productCode: 'NOEL2026',
+          account: 'PAF',
+          active: true,
+          stripeEnabled: true,
+        } as Product,
+        {
+          id: 'paf-kings',
+          name: 'Fête 3 Rois 2027',
+          productCode: 'FETE3ROIS2027',
+          account: 'PAF',
+          active: true,
+          stripeEnabled: true,
+        } as Product,
+      ]],
+    ]);
+
+    (component as unknown as { buildProductTypes(): void }).buildProductTypes();
+
+    expect(component.productTypes.map(type => type.code)).toEqual(['PAF']);
+    expect(component.productTypes[0].products.map(product => product.id))
+      .toEqual(['paf-christmas', 'paf-kings']);
+    expect(component.selectedProducts).toEqual(component.productTypes[0].products);
+  });
+
   for (const onlineMode of [false, true]) {
     it(`loads local buyers without an FFB dependency (online=${onlineMode})`, async () => {
       const { component, members$, membersService } = createComponent(onlineMode);

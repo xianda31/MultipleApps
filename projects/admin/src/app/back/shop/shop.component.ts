@@ -892,9 +892,7 @@ export class ShopComponent implements OnInit, OnDestroy, AfterViewInit {
   }
 
   private getProductTypeCode(product: Product): string {
-    const code = product.productCode?.trim().toUpperCase();
-    if (!code) return (product.account || 'AUTRES').trim().toUpperCase();
-    return code.replace(/(?:[-_.]?\d.*)$/, '') || code;
+    return (product.account || 'AUTRES').trim().toUpperCase();
   }
 
   dismissSuccessBanner(): void {
