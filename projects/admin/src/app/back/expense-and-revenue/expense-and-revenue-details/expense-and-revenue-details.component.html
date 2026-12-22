@@ -3,21 +3,37 @@
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
       <div>
         <h5 class="mb-0">{{ key }} · {{ title }}</h5>
-        <small class="text-muted">{{ rows.length }} écriture(s)</small>
+        <small class="text-muted">
+          {{ visibleRows.length }} écriture(s)<span *ngIf="visibleRows.length !== rows.length"> sur {{ rows.length }}</span>
+        </small>
       </div>
-      <div class="text-end">
-        <div class="text-muted small">Total du compte</div>
-        <strong class="fs-5">{{ total_amount | number:truncature:'fr' }} €</strong>
+      <div class="d-flex flex-wrap align-items-end gap-3">
+        <button class="btn btn-sm btn-outline-success" type="button" [disabled]="visibleRows.length === 0"
+          (click)="exportVisibleRows()">
+          <i class="bi bi-file-earmark-excel me-1"></i>
+          Exporter XLSX
+        </button>
+        <div class="text-end">
+          <div class="text-muted small">Total du compte</div>
+          <strong class="fs-5">{{ total_amount | number:truncature:'fr' }} €</strong>
+        </div>
       </div>
     </div>
   </div>
 
   <div class="card-body pb-2">
-    <label class="mobile-select-all form-check mb-2">
-      <input class="form-check-input" type="checkbox" [checked]="allVisibleSelected"
-        [disabled]="rows.length === 0" (change)="toggleVisibleRows()">
-      <span class="form-check-label">Tout sélectionner</span>
-    </label>
+    <div class="mobile-toolbar mb-2">
+      <div class="input-group input-group-sm">
+        <span class="input-group-text"><i class="bi bi-search"></i></span>
+        <input type="search" class="form-control" placeholder="Filtrer les lignes"
+          aria-label="Filtrer les lignes" [(ngModel)]="mobileFilter">
+      </div>
+      <label class="form-check mb-0">
+        <input class="form-check-input" type="checkbox" [checked]="allVisibleSelected"
+          [disabled]="visibleRows.length === 0" (change)="toggleVisibleRows()">
+        <span class="form-check-label">Tout sélectionner</span>
+      </label>
+    </div>
 
     <div class="table-responsive detail-table">
       <table class="table table-sm table-hover align-middle mb-0">
@@ -25,28 +41,63 @@
           <tr>
             <th class="selection-column text-center">
               <input class="form-check-input" type="checkbox" [checked]="allVisibleSelected"
-                [disabled]="rows.length === 0" aria-label="Sélectionner toutes les lignes"
+                [disabled]="visibleRows.length === 0" aria-label="Sélectionner toutes les lignes"
                 (change)="toggleVisibleRows()">
             </th>
-            <th class="date-column">Date</th>
-            <th>Libellé</th>
-            <th class="comment-column">Commentaire</th>
-            <th class="amount-column text-end">Montant {{ key }}</th>
+            <th class="date-column">
+              <button class="table-sort-button" type="button" (click)="sortBy('date')">
+                Date <i class="bi ms-1" [class]="sortIcon('date')"></i>
+              </button>
+              <input class="form-control form-control-sm header-filter" type="search" placeholder="Filtrer"
+                aria-label="Filtrer par date" [(ngModel)]="filters.date">
+            </th>
+            <th>
+              <button class="table-sort-button" type="button" (click)="sortBy('label')">
+                Bénéficiaire / Libellé <i class="bi ms-1" [class]="sortIcon('label')"></i>
+              </button>
+              <input class="form-control form-control-sm header-filter" type="search" placeholder="Filtrer"
+                aria-label="Filtrer par bénéficiaire ou libellé" [(ngModel)]="filters.label">
+            </th>
+            <th class="product-code-column">
+              <button class="table-sort-button" type="button" (click)="sortBy('productCodes')">
+                Codes produit <i class="bi ms-1" [class]="sortIcon('productCodes')"></i>
+              </button>
+              <input class="form-control form-control-sm header-filter" type="search" placeholder="Filtrer"
+                aria-label="Filtrer par code produit" [(ngModel)]="filters.productCodes">
+            </th>
+            <th class="comment-column">
+              <button class="table-sort-button" type="button" (click)="sortBy('tag')">
+                Commentaire <i class="bi ms-1" [class]="sortIcon('tag')"></i>
+              </button>
+              <input class="form-control form-control-sm header-filter" type="search" placeholder="Filtrer"
+                aria-label="Filtrer par commentaire" [(ngModel)]="filters.tag">
+            </th>
+            <th class="amount-column">
+              <button class="table-sort-button justify-content-end w-100" type="button" (click)="sortBy('amount')">
+                Montant {{ key }} <i class="bi ms-1" [class]="sortIcon('amount')"></i>
+              </button>
+              <input class="form-control form-control-sm header-filter text-end" type="search" placeholder="Filtrer"
+                aria-label="Filtrer par montant" [(ngModel)]="filters.amount">
+            </th>
             <th class="action-column"><span class="visually-hidden">Actions</span></th>
           </tr>
         </thead>
         <tbody>
-          <tr *ngFor="let row of rows" [class.table-primary]="selectedRowIds.has(row.id)">
+          <tr *ngFor="let row of visibleRows" [class.table-primary]="selectedRowIds.has(row.id)">
             <td class="selection-cell text-center">
               <input class="form-check-input" type="checkbox" [checked]="selectedRowIds.has(row.id)"
-                [attr.aria-label]="'Sélectionner ' + row.label" (change)="toggleRow(row.id)">
+                [attr.aria-label]="'Sélectionner ' + displayLabel(row)" (change)="toggleRow(row.id)">
             </td>
             <td class="date-cell text-nowrap">{{ row.date | date:'dd/MM/yyyy' }}</td>
             <td class="label-cell">
-              <span class="entry-label">{{ row.label || '—' }}</span>
-              <small *ngIf="row.member" class="d-block text-muted">{{ row.member }}</small>
-              <small *ngIf="row.tag" class="mobile-comment d-block text-body-secondary">{{ row.tag }}</small>
+              <span class="entry-label">{{ displayLabel(row) }}</span>
+              <small class="mobile-secondary">
+                <span *ngIf="row.productCodes">{{ row.productCodes }}</span>
+                <span *ngIf="row.productCodes && row.tag"> · </span>
+                <span *ngIf="row.tag">{{ row.tag }}</span>
+              </small>
             </td>
+            <td class="product-code-cell text-nowrap">{{ row.productCodes || '—' }}</td>
             <td class="comment-column">{{ row.tag || '—' }}</td>
             <td class="amount-cell text-end text-nowrap fw-semibold">
               {{ row.amount | number:truncature:'fr' }} €
@@ -59,18 +110,33 @@
               </button>
             </td>
           </tr>
-          <tr *ngIf="rows.length === 0" class="empty-row">
-            <td colspan="6" class="text-center text-muted py-4">Aucune écriture pour ce compte.</td>
+          <tr *ngIf="visibleRows.length === 0" class="empty-row">
+            <td colspan="7" class="text-center text-muted py-4">
+              <span *ngIf="hasFilters">Aucune écriture ne correspond aux filtres.</span>
+              <span *ngIf="!hasFilters">Aucune écriture pour ce compte.</span>
+              <button *ngIf="hasFilters" class="btn btn-sm btn-link" type="button" (click)="clearFilters()">
+                Réinitialiser les filtres
+              </button>
+            </td>
           </tr>
         </tbody>
       </table>
     </div>
   </div>
 
-  <div class="card-footer detail-card-footer d-flex justify-content-between align-items-center gap-4">
-    <div *ngIf="selectedAmount !== 0" class="selected-total d-flex align-items-center gap-2">
-      <span class="text-muted small">montant total des ligne(s) sélectionnée(s) :</span>
-      <strong>{{ selectedAmount | number:truncature:'fr' }} €</strong>
+  <div class="card-footer detail-card-footer d-flex flex-wrap justify-content-between align-items-center gap-4">
+    <div class="d-flex flex-wrap align-items-center gap-4" role="status" aria-live="polite">
+      <div class="d-flex align-items-center gap-2 text-nowrap">
+        <span class="text-muted small">Lignes affichées : {{ visibleRows.length }} / {{ rows.length }} —</span>
+        <strong>{{ visibleAmount | number:truncature:'fr' }} €</strong>
+      </div>
+      <div class="d-flex align-items-center gap-2 text-nowrap">
+        <span class="text-muted small">Lignes sélectionnées visibles : {{ visibleSelectedCount }} —</span>
+        <strong class="text-primary">{{ selectedAmount | number:truncature:'fr' }} €</strong>
+        <button *ngIf="selectedRowIds.size > 0" class="btn btn-sm btn-link" type="button" (click)="clearSelection()">
+          Effacer la sélection
+        </button>
+      </div>
     </div>
     <div class="ms-auto">
       <loc-back></loc-back>

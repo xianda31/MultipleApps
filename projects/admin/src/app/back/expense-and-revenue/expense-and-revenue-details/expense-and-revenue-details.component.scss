@@ -1,5 +1,5 @@
 .detail-card {
-  max-width: 72rem;
+  max-width: 84rem;
   margin-left: auto;
   margin-right: auto;
 }
@@ -17,11 +17,40 @@
   width: 3.25rem;
 }
 
-.mobile-comment {
+.table-sort-button {
+  display: inline-flex;
+  align-items: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-weight: 600;
+  text-align: left;
+}
+
+.header-filter {
+  min-width: 6rem;
+  margin-top: 0.25rem;
+  font-weight: 400;
+}
+
+.date-column {
+  width: 8rem;
+}
+
+.product-code-column {
+  width: 11rem;
+}
+
+.amount-column {
+  width: 10rem;
+}
+
+.mobile-secondary {
   display: none !important;
 }
 
-.mobile-select-all {
+.mobile-toolbar {
   display: none;
 }
 
@@ -38,8 +67,14 @@
     max-height: none;
   }
 
-  .mobile-select-all {
-    display: block;
+  .mobile-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+  }
+
+  .mobile-toolbar .input-group {
+    min-width: 0;
   }
 
   .detail-table table,
@@ -48,7 +83,8 @@
   }
 
   .detail-table thead,
-  .detail-table .comment-column {
+  .detail-table .comment-column,
+  .detail-table .product-code-cell {
     display: none;
   }
 
@@ -101,7 +137,9 @@
     line-height: 1.2;
   }
 
-  .label-cell small {
+  .label-cell .mobile-secondary {
+    display: block !important;
+    color: var(--bs-secondary-color);
     line-height: 1.1;
   }
 
@@ -113,18 +151,9 @@
     overflow-wrap: anywhere;
   }
 
-  .mobile-comment {
-    display: block !important;
-  }
-
   .detail-card-footer {
     gap: 0.75rem !important;
     padding-right: var(--bs-card-cap-padding-x);
   }
 
-  .selected-total {
-    align-items: flex-start !important;
-    flex-direction: column;
-    gap: 0.1rem !important;
-  }
 }
