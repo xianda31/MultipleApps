@@ -355,13 +355,34 @@
     </div>
   }
 
-  <!-- Section 1quater: Checkouts abandonnés (BookEntry stripeTag sans StripeTransaction) -->
+  <!-- Une absence de StripeTransaction n'autorise jamais une suppression. -->
+  @if (untrackedCheckouts.length > 0) {
+    <div class="alert alert-warning d-flex align-items-start gap-3 mb-3">
+      <i class="bi bi-question-octagon-fill fs-5 mt-1"></i>
+      <div class="flex-grow-1">
+        <strong>{{ untrackedCheckouts.length }} paiement(s) Stripe non traçable(s) localement</strong>
+        — la transaction Stripe locale est absente ou son webhook n'a pas encore été enregistré.
+        L'écriture est conservée jusqu'à vérification manuelle dans Stripe ; elle ne peut pas être supprimée depuis cet écran.
+        <ul class="mb-0 mt-1 small">
+          @for (be of untrackedCheckouts; track be.id) {
+            <li>
+              {{ formatDate(be.date) }} — {{ be.operations[0]?.member || '(inconnu)' }}
+              ({{ formatAmount(((be.amounts)['stripe_in'] || 0) * 100) }})
+              <span class="font-monospace text-muted">{{ be.stripeTag }}</span>
+            </li>
+          }
+        </ul>
+      </div>
+    </div>
+  }
+
+  <!-- Seuls les abandons explicitement connus sont proposés au nettoyage, après 24 h et contrôle Stripe. -->
   @if (abandonedCheckouts.length > 0) {
     <div class="alert alert-danger d-flex align-items-start gap-3 mb-3">
       <i class="bi bi-exclamation-octagon-fill fs-5 mt-1"></i>
       <div class="flex-grow-1">
         <strong>{{ abandonedCheckouts.length }} checkout(s) abandonné(s)</strong>
-        — BookEntry créé mais paiement Stripe jamais confirmé. Ces écritures ne seront jamais réconciliées et faussent la comptabilité.
+        — StripeTransaction marquée comme abandonnée. Le statut Stripe sera contrôlé une dernière fois avant suppression.
         <table class="table table-sm mb-0 mt-2 bg-white">
           <thead class="table-light">
             <tr>
@@ -382,13 +403,13 @@
                 <td class="text-end">
                   <button class="btn btn-sm btn-danger"
                           (click)="deleteAbandonedCheckout(be)"
-                          [disabled]="deletingAbandonedId !== null || isProductionReadOnlyMode">
+                          [disabled]="deletingAbandonedId !== null || isProductionReadOnlyMode || !isStaleAbandonedCheckout(be)">
                     @if (deletingAbandonedId === be.id) {
                       <span class="spinner-border spinner-border-sm me-1"></span>
                     } @else {
                       <i class="bi bi-trash me-1"></i>
                     }
-                    Supprimer
+                    {{ isStaleAbandonedCheckout(be) ? 'Supprimer' : 'Attendre 24 h' }}
                   </button>
                 </td>
               </tr>

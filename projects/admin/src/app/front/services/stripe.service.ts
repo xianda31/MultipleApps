@@ -203,6 +203,33 @@ export class StripeService {
     }
   }
 
+  async inspectPaymentDisposition(
+    paymentReferenceId: string,
+    stripeEnvironment: 'test' | 'live' = 'test',
+  ): Promise<{
+    paymentReferenceId: string;
+    stripeStatus: string;
+    paymentStatus: string | null;
+    safeToDelete: boolean;
+  }> {
+    const headers = await this.buildAuthenticatedHeaders({
+      'Content-Type': 'application/json',
+      'X-Stripe-Environment': stripeEnvironment,
+    });
+    const restOperation = post({
+      apiName: this.API_NAME,
+      path: '/api/stripe/payment-disposition',
+      options: {
+        body: { paymentReferenceId } as any,
+        headers,
+      },
+    });
+    const { body } = await restOperation.response;
+    const response = JSON.parse(await body.text());
+    if (response.error) throw new Error(response.error);
+    return response;
+  }
+
   /**
    * Force l'abandon d'une session de paiement en attente (timeout 3D Secure).
    * Annule le PaymentIntent et marque la StripeTransaction comme 'abandoned'.

@@ -11,6 +11,7 @@ export interface StripeReconciliationHealthSnapshot {
   allStripeTransactions: any[];
   abandonedCheckouts: BookEntry[];
   staleAbandonedCheckouts: BookEntry[];
+  untrackedCheckouts: BookEntry[];
 }
 
 const EMPTY_SNAPSHOT: StripeReconciliationHealthSnapshot = {
@@ -20,6 +21,7 @@ const EMPTY_SNAPSHOT: StripeReconciliationHealthSnapshot = {
   allStripeTransactions: [],
   abandonedCheckouts: [],
   staleAbandonedCheckouts: [],
+  untrackedCheckouts: [],
 };
 
 @Injectable({ providedIn: 'root' })
@@ -60,8 +62,14 @@ export class StripeReconciliationHealthService {
     // A payout may have reconciled book entries while the Stripe requests were pending.
     const candidateBookEntries = this.findCandidateBookEntries(this.bookService.get_book_entries());
     const allStripeTransactions = [...stripeTransactions, ...abandonedTransactions];
-    const abandonedCheckouts = candidateBookEntries.filter(bookEntry =>
+    const untrackedCheckouts = candidateBookEntries.filter(bookEntry =>
       !allStripeTransactions.some((transaction: any) =>
+        transaction.bookEntryId === bookEntry.id ||
+        (bookEntry.stripeTag && transaction.stripeTag === bookEntry.stripeTag)
+      )
+    );
+    const abandonedCheckouts = candidateBookEntries.filter(bookEntry =>
+      abandonedTransactions.some((transaction: any) =>
         transaction.bookEntryId === bookEntry.id ||
         (bookEntry.stripeTag && transaction.stripeTag === bookEntry.stripeTag)
       )
@@ -78,6 +86,7 @@ export class StripeReconciliationHealthService {
       allStripeTransactions,
       abandonedCheckouts,
       staleAbandonedCheckouts,
+      untrackedCheckouts,
     };
     this.snapshotSubject.next(snapshot);
     return snapshot;

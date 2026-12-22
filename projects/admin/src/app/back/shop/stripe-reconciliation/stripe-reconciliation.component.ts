@@ -143,6 +143,8 @@ export class StripeReconciliationComponent {
 
   // Checkouts abandonnés : BookEntry achat_carte avec stripeTag mais aucune StripeTransaction confirmée
   abandonedCheckouts: BookEntry[] = [];
+  staleAbandonedCheckouts: BookEntry[] = [];
+  untrackedCheckouts: BookEntry[] = [];
   deletingAbandonedId: string | null = null;
 
   // Liste des payouts Stripe
@@ -389,6 +391,10 @@ export class StripeReconciliationComponent {
     return !this.isDevMode && this.isPayoutBankReconciled(bookEntries);
   }
 
+  isStaleAbandonedCheckout(bookEntry: BookEntry): boolean {
+    return this.staleAbandonedCheckouts.some(candidate => candidate.id === bookEntry.id);
+  }
+
   async copyPayoutId(payoutId: string): Promise<void> {
     await this.copyStripeIdentifier(payoutId, 'Identifiant Stripe');
   }
@@ -477,6 +483,8 @@ export class StripeReconciliationComponent {
       });
 
       this.abandonedCheckouts = healthSnapshot.abandonedCheckouts;
+      this.staleAbandonedCheckouts = healthSnapshot.staleAbandonedCheckouts;
+      this.untrackedCheckouts = healthSnapshot.untrackedCheckouts;
       this.lines = mappedLines.filter((line): line is PayoutLine => line !== null);
 
       // Ajouter les transactions abandonnées sans BookEntry correspondante
@@ -854,13 +862,34 @@ export class StripeReconciliationComponent {
 
   async deleteAbandonedCheckout(be: BookEntry): Promise<void> {
     if (this.isProductionReadOnlyMode) return;
+    if (!this.isStaleAbandonedCheckout(be)) {
+      this.toastService.showWarning('Nettoyage', 'Attendez 24 h avant de supprimer un paiement abandonné.');
+      return;
+    }
+    if (!be.stripeSessionId) {
+      this.toastService.showError('Nettoyage', 'Référence Stripe absente : aucune suppression autorisée.');
+      return;
+    }
     this.deletingAbandonedId = be.id;
     try {
+      const disposition = await this.stripeService.inspectPaymentDisposition(
+        be.stripeSessionId,
+        this.effectiveStripeSource,
+      );
+      if (!disposition.safeToDelete) {
+        this.toastService.showWarning(
+          'Suppression refusée par Stripe',
+          `Statut Stripe actuel : ${disposition.stripeStatus}. L’écriture a été conservée.`
+        );
+        await this.loadLines();
+        return;
+      }
       await this.bookService.delete_book_entry(be);
-      this.toastService.showSuccess('Nettoyage', `BookEntry orphelin supprimé (${be.stripeTag})`);
+      this.toastService.showSuccess('Nettoyage', `BookEntry abandonné supprimé (${be.stripeTag})`);
       await this.loadLines();
     } catch (error: any) {
-      this.toastService.showError('Nettoyage', 'Impossible de supprimer le BookEntry');
+      console.error('Erreur suppression checkout abandonné:', error);
+      this.toastService.showError('Nettoyage', error?.message || 'Impossible de vérifier ou supprimer le BookEntry');
     } finally {
       this.deletingAbandonedId = null;
     }

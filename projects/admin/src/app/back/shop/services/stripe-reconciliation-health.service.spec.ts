@@ -48,11 +48,12 @@ describe('StripeReconciliationHealthService', () => {
 
     const snapshot = await refresh;
     expect(snapshot.candidateBookEntries).toEqual([abandoned]);
-    expect(snapshot.abandonedCheckouts).toEqual([abandoned]);
-    expect(snapshot.staleAbandonedCheckouts).toEqual([abandoned]);
+    expect(snapshot.abandonedCheckouts).toEqual([]);
+    expect(snapshot.staleAbandonedCheckouts).toEqual([]);
+    expect(snapshot.untrackedCheckouts).toEqual([abandoned]);
   });
 
-  it('keeps genuine abandoned checkouts without flagging a confirmed payment', async () => {
+  it('does not classify a missing Stripe transaction as abandoned', async () => {
     const { service, dbHandler } = setup();
     dbHandler.listUnpayoutedStripeTransactions.and.resolveTo([{
       id: 'transaction',
@@ -64,6 +65,23 @@ describe('StripeReconciliationHealthService', () => {
     const snapshot = await service.refresh();
 
     expect(snapshot.candidateBookEntries).toEqual([payment, abandoned]);
+    expect(snapshot.abandonedCheckouts).toEqual([]);
+    expect(snapshot.untrackedCheckouts).toEqual([abandoned]);
+  });
+
+  it('only marks entries with an explicit abandoned Stripe transaction as abandoned', async () => {
+    const { service, dbHandler } = setup();
+    dbHandler.listAbandonedStripeTransactions.and.resolveTo([{
+      id: 'transaction',
+      status: 'abandoned',
+      bookEntryId: abandoned.id,
+      stripeTag: abandoned.stripeTag,
+    }]);
+
+    const snapshot = await service.refresh();
+
     expect(snapshot.abandonedCheckouts).toEqual([abandoned]);
+    expect(snapshot.staleAbandonedCheckouts).toEqual([abandoned]);
+    expect(snapshot.untrackedCheckouts).toEqual([payment]);
   });
 });

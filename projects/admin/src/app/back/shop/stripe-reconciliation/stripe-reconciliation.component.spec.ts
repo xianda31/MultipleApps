@@ -137,6 +137,72 @@ describe('Stripe payout reconciliation refresh', () => {
     bookEntries$.next([]);
     expect(loadLines).toHaveBeenCalledTimes(1);
   });
+
+  it('does not inspect or delete an abandoned entry before the 24 hour delay', async () => {
+    const component = Object.create(StripeReconciliationComponent.prototype) as StripeReconciliationComponent;
+    const stripeService = jasmine.createSpyObj<StripeService>('StripeService', ['inspectPaymentDisposition']);
+    const bookService = jasmine.createSpyObj<BookService>('BookService', ['delete_book_entry']);
+    const toastService = jasmine.createSpyObj<ToastService>('ToastService', ['showWarning']);
+    const entry = {
+      id: 'recent',
+      season: '2026/2027',
+      date: '2026-12-22',
+      transaction_id: TRANSACTION_ID.achat_adhérent_par_carte,
+      stripeSessionId: 'cs_recent',
+      amounts: {},
+      operations: [],
+    } satisfies BookEntry;
+    Object.assign(component, {
+      staleAbandonedCheckouts: [],
+      stripeService,
+      bookService,
+      toastService,
+    });
+
+    await component.deleteAbandonedCheckout(entry);
+
+    expect(stripeService.inspectPaymentDisposition).not.toHaveBeenCalled();
+    expect(bookService.delete_book_entry).not.toHaveBeenCalled();
+    expect(toastService.showWarning).toHaveBeenCalled();
+  });
+
+  it('keeps a stale abandoned entry when Stripe reports that it was paid', async () => {
+    const component = Object.create(StripeReconciliationComponent.prototype) as StripeReconciliationComponent;
+    const stripeService = jasmine.createSpyObj<StripeService>('StripeService', ['inspectPaymentDisposition']);
+    const bookService = jasmine.createSpyObj<BookService>('BookService', ['delete_book_entry']);
+    const toastService = jasmine.createSpyObj<ToastService>('ToastService', ['showWarning']);
+    const entry = {
+      id: 'paid',
+      season: '2026/2027',
+      date: '2026-12-20',
+      transaction_id: TRANSACTION_ID.achat_adhérent_par_carte,
+      stripeSessionId: 'cs_paid',
+      amounts: {},
+      operations: [],
+    } satisfies BookEntry;
+    stripeService.inspectPaymentDisposition.and.resolveTo({
+      paymentReferenceId: 'cs_paid',
+      stripeStatus: 'complete',
+      paymentStatus: 'paid',
+      safeToDelete: false,
+    });
+    Object.assign(component, {
+      staleAbandonedCheckouts: [entry],
+      stripeSource: 'live',
+      stripeService,
+      bookService,
+      toastService,
+      isDevMode: false,
+      portableTraining: false,
+    });
+    spyOn(component, 'loadLines').and.resolveTo();
+
+    await component.deleteAbandonedCheckout(entry);
+
+    expect(bookService.delete_book_entry).not.toHaveBeenCalled();
+    expect(toastService.showWarning).toHaveBeenCalled();
+    expect(component.loadLines).toHaveBeenCalled();
+  });
 });
 
 describe('Stripe reconciliation environment', () => {

@@ -442,6 +442,14 @@ httpApi.addRoutes({
   authorizer: userPoolAuthorizer,
 });
 
+// 🔒 Stripe Payment Disposition - vérification finale avant nettoyage comptable
+httpApi.addRoutes({
+  path: "/api/stripe/payment-disposition",
+  methods: [HttpMethod.POST],
+  integration: stripeCheckoutIntegration,
+  authorizer: userPoolAuthorizer,
+});
+
 // 🔒 Stripe Payout List - liste les virements récents (Admin)
 httpApi.addRoutes({
   path: "/api/stripe/payout-list",

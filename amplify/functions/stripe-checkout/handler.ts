@@ -216,6 +216,9 @@ export async function handler(event: any): Promise<any> {
   if (path.endsWith('/payout-lookup')) {
     return handlePayoutLookup(event);
   }
+  if (path.endsWith('/payment-disposition')) {
+    return handlePaymentDisposition(event);
+  }
   if (path.endsWith('/payout-list')) {
     return handlePayoutList(event);
   }
@@ -1081,6 +1084,75 @@ async function handlePayoutList(_event: any): Promise<any> {
       statusCode: 500,
       headers: CORS,
       body: JSON.stringify({ error: 'Failed to list payouts: ' + (error?.message || 'unknown') }),
+    };
+  }
+}
+
+/**
+ * Contrôle Stripe final avant suppression d'une écriture locale.
+ * L'absence d'une StripeTransaction locale n'est volontairement jamais assimilée
+ * à un abandon : Stripe reste l'autorité sur le statut du paiement.
+ */
+async function handlePaymentDisposition(event: any): Promise<any> {
+  const CORS = { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' };
+  if (!isStaffCaller(event)) {
+    return { statusCode: 403, headers: CORS, body: JSON.stringify({ error: 'Admin required' }) };
+  }
+
+  let body: any;
+  try {
+    body = typeof event.body === 'string' ? JSON.parse(event.body) : (event.body || {});
+  } catch {
+    return { statusCode: 400, headers: CORS, body: JSON.stringify({ error: 'Invalid JSON body' }) };
+  }
+
+  const paymentReferenceId = body.paymentReferenceId;
+  if (
+    typeof paymentReferenceId !== 'string' ||
+    (!paymentReferenceId.startsWith('cs_') && !paymentReferenceId.startsWith('pi_'))
+  ) {
+    return {
+      statusCode: 400,
+      headers: CORS,
+      body: JSON.stringify({ error: 'Valid paymentReferenceId is required' }),
+    };
+  }
+
+  try {
+    const { client } = getStripeForReadOnly(event);
+    if (paymentReferenceId.startsWith('cs_')) {
+      const session = await client.checkout.sessions.retrieve(paymentReferenceId);
+      const safeToDelete = session.status === 'expired' && session.payment_status !== 'paid';
+      return {
+        statusCode: 200,
+        headers: CORS,
+        body: JSON.stringify({
+          paymentReferenceId,
+          stripeStatus: session.status || 'unknown',
+          paymentStatus: session.payment_status || null,
+          safeToDelete,
+        }),
+      };
+    }
+
+    const paymentIntent = await client.paymentIntents.retrieve(paymentReferenceId);
+    const safeToDelete = paymentIntent.status === 'canceled';
+    return {
+      statusCode: 200,
+      headers: CORS,
+      body: JSON.stringify({
+        paymentReferenceId,
+        stripeStatus: paymentIntent.status,
+        paymentStatus: null,
+        safeToDelete,
+      }),
+    };
+  } catch (error: any) {
+    console.error('[payment-disposition] Stripe verification failed:', error?.message || error);
+    return {
+      statusCode: 502,
+      headers: CORS,
+      body: JSON.stringify({ error: 'Stripe status could not be verified; deletion denied' }),
     };
   }
 }
