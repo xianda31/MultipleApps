@@ -1,10 +1,42 @@
 import { Member } from '../../../common/interfaces/member.interface';
-import { CUSTOMER_ACCOUNT, FINANCIAL_ACCOUNT, TRANSACTION_ID } from '../../../common/interfaces/accounting.interface';
+import { BookEntry, CUSTOMER_ACCOUNT, FINANCIAL_ACCOUNT, TRANSACTION_ID } from '../../../common/interfaces/accounting.interface';
 import { CartService } from './cart.service';
 import { PaymentMode } from './cart.interface';
 import { FulfillmentError } from '../../services/book.service';
 
 describe('CartService', () => {
+  for (const fulfillmentMode of ['backend', 'deferred'] as const) {
+    it(`records product codes for both beneficiaries of a grouped sale (${fulfillmentMode})`, async () => {
+      const books = jasmine.createSpyObj('BookService', ['create_book_entry', 'process_book_entry_actions']);
+      books.create_book_entry.and.callFake(async (entry: BookEntry) => ({ ...entry, id: 'grouped-sale' }));
+      books.process_book_entry_actions.and.resolveTo({ failed: 0 });
+      const products = jasmine.createSpyObj('ProductService', ['getProduct']);
+      products.getProduct.and.returnValue({ productCode: 'Noel26' });
+      const cards = jasmine.createSpyObj('GameCardService', ['refreshCards']);
+      cards.refreshCards.and.resolveTo();
+      const service = new CartService(books, products, cards);
+      service.setSeller(fulfillmentMode === 'backend' ? 'accueil' : 'en ligne');
+      service.payment = {
+        mode: fulfillmentMode === 'backend' ? PaymentMode.CASH : PaymentMode.CARD,
+        amount: 30, payer_id: 'member-1', bank: '', cheque_no: '',
+      };
+      for (const [id, firstname] of [['member-1', 'Jean'], ['member-2', 'Anne']]) {
+        const member = { id, firstname, lastname: 'TEST' } as Member;
+        service.addToCart({
+          product_id: 'event-product', product_account: 'PAF',
+          payee: member, payee_name: `TEST ${firstname}`, paied: 15,
+        });
+      }
+
+      const sale = await service.save_sale({ season: '2026/2027', date: '2026-11-26' }, undefined, fulfillmentMode);
+
+      expect(sale.operations).toEqual([
+        jasmine.objectContaining({ member: 'TEST Jean', productCodes: '#Noel26', values: { PAF: 15 } }),
+        jasmine.objectContaining({ member: 'TEST Anne', productCodes: '#Noel26', values: { PAF: 15 } }),
+      ]);
+    });
+  }
+
   it('does not retain an asset debit after a refreshed balance removes the available asset', () => {
     const service = new CartService(
       jasmine.createSpyObj('BookService', ['create_book_entry']),
