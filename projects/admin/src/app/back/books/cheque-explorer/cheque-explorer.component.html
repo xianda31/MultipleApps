@@ -137,7 +137,8 @@
             {{deposit.chequeCount === null ? '—' : deposit.chequeCount}}
           </span>
           <span>{{deposit.bankReport || '—'}}</span>
-          <span class="deposit-status" [attr.data-status]="deposit.status">{{statusLabels[deposit.status]}}</span>
+          <span class="deposit-status" [attr.data-status]="deposit.status"
+            [title]="statusLabels[deposit.status]">{{statusLabels[deposit.status]}}</span>
         </summary>
 
         <div class="deposit-detail">

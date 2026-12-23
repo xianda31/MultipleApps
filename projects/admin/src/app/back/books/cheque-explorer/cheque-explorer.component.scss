@@ -232,7 +232,23 @@
   }
 
   .deposit-row summary {
-    grid-template-columns: minmax(150px, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+    gap: 0.5rem;
+  }
+
+  .deposit-row summary > :nth-child(3) {
+    grid-column: 3;
+    grid-row: 1;
+    white-space: nowrap;
+  }
+
+  .deposit-row summary .deposit-status {
+    grid-column: 2;
+    grid-row: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 0.8rem;
   }
 
   .deposit-row summary > :nth-child(2),
