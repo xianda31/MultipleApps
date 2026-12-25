@@ -13,6 +13,7 @@ import { InputPlayerComponent } from '../../ffb/input-licensee/input-player.comp
 import { NgbTooltipModule } from '@ng-bootstrap/ng-bootstrap';
 import { firstValueFrom, Observable } from 'rxjs';
 import { map } from 'rxjs/operators';
+import { TitleService } from '../../../front/title/title.service';
 
 @Component({
   selector: 'app-tournament',
@@ -43,17 +44,24 @@ export class TournamentComponent implements OnInit {
     private auth: AuthentificationService,
     private fb: FormBuilder,
     private route: ActivatedRoute,
-    private location: Location) { }
+    private location: Location,
+    private titleService: TitleService) { }
   ngOnInit(): void {
     this.player2 = this.fb.control<ClubMember | null>(null, [Validators.required, this.player2_validator]);
 
     this.route.paramMap.subscribe(params => {
+      const snapshot = this.route.snapshot;
       this.tteam_tournament_id = params.get('tournament_id') || '';
-      this.TournamentService.getTournamentTeams(this.tteam_tournament_id)
+      const tournamentId = this.tteam_tournament_id;
+      this.TournamentService.getTournamentTeams(tournamentId)
         .subscribe((tteams) => {
+          if (this.tteam_tournament_id !== tournamentId) return;
           this.teams = Array.isArray(tteams.items) ? tteams.items : [];
           this.tournament_date = tteams.tournament.date;
           this.tournament_name = tteams.tournament.title;
+          if (this.tournament_name.trim()) {
+            this.titleService.setBreadcrumbLabel(this.route, snapshot, this.tournament_name);
+          }
           this.already_subscribed = this.has_subscribed(this.whoAmI?.person_id);
           this.player2.updateValueAndValidity();
         });

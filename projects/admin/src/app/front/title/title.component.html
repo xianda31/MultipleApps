@@ -4,8 +4,9 @@
     <nav aria-label="breadcrumb">
         <div class="fw-bolder text-success d-flex align-items-center">
             <ol class="breadcrumb " style="margin-bottom: 0;">
-                <li *ngFor="let crumb of breadcrumb" class="breadcrumb-item">
-                    <a *ngIf="crumb.path" >{{ crumb.label }}</a>
+                <li *ngFor="let crumb of breadcrumb; let last = last" class="breadcrumb-item"
+                    [attr.aria-current]="last ? 'page' : null">
+                    <a *ngIf="crumb.path" [routerLink]="crumb.path">{{ crumb.label }}</a>
                     <span *ngIf="!crumb.path">{{ crumb.label  }}</span>
                 </li>
             </ol>

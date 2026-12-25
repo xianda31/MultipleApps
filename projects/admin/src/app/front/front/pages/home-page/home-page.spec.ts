@@ -2,6 +2,7 @@ import { Component, Input } from '@angular/core';
 import { registerLocaleData } from '@angular/common';
 import localeFr from '@angular/common/locales/fr';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { BreakpointObserver } from '@angular/cdk/layout';
 import { of, Subject } from 'rxjs';
 import { TitleService } from '../../../title/title.service';
@@ -21,6 +22,7 @@ import { HomePage } from './home-page';
 class TournamentsStub {
   @Input() displayTitle = false;
   @Input() showWeekNumbers = false;
+  @Input() detailRoutePrefix = '';
 }
 
 @Component({ selector: 'app-a-la-une-render', standalone: true, template: '' })
@@ -102,5 +104,10 @@ describe('HomePage birthday avatars', () => {
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('.birthday-member')).toBeNull();
     expect(fixture.nativeElement.textContent).not.toContain('PHOTO');
+  });
+
+  it('uses the tournament detail route from the home page', () => {
+    const tournaments = fixture.debugElement.query(By.directive(TournamentsStub)).componentInstance as TournamentsStub;
+    expect(tournaments.detailRoutePrefix).toBe('tournoi');
   });
 });

@@ -32,6 +32,13 @@ describe('usagePagePath', () => {
       firstChild: { routeConfig: { path: 'members/:id' }, firstChild: null },
     })).toBe('/back/members/:param');
   });
+
+  it('keeps the tournament route readable while hiding its identifier in page statistics', () => {
+    expect(usagePagePath({
+      routeConfig: { path: 'front' },
+      firstChild: { routeConfig: { path: 'accueil/tournoi/:tournament_id' }, firstChild: null },
+    })).toBe('/front/accueil/tournoi/:param');
+  });
 });
 
 describe('Page usage navigation', () => {

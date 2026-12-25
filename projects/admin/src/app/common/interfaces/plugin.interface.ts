@@ -89,7 +89,7 @@ export const PLUGINS_META: Record<string, PluginMeta> = {
   },
   [NAVITEM_PLUGIN.HOME]: { 
     providesBrand: true,
-    extraRoutes: [{ suffix: '/:tournament_id', when: 'always', component: TournamentComponent }],
+    extraRoutes: [{ suffix: '/tournoi/:tournament_id', when: 'always', component: TournamentComponent }],
   },
   [NAVITEM_PLUGIN.ALBUM]: { 
     extraRoutes: [{ suffix: '/:snippet_id', when: 'always' }],

@@ -118,6 +118,7 @@ export function buildTournamentCalendar(tournaments: TournamentTeams[]): Tournam
 })
 export class TournamentsComponent {
   @Input() displayTitle: boolean = true;
+  @Input() detailRoutePrefix = '';
   private _showWeekNumbers = true;
 
   @Input()
@@ -400,7 +401,9 @@ export class TournamentsComponent {
   }
 
   selectTournament(tournamentId: number) {
-    this.router.navigate(['.', tournamentId],
-      { relativeTo: this.route });
+    const path = this.detailRoutePrefix
+      ? ['.', this.detailRoutePrefix, tournamentId]
+      : ['.', tournamentId];
+    this.router.navigate(path, { relativeTo: this.route });
   }
 }

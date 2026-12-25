@@ -1,5 +1,21 @@
 import { TournamentTeams } from '../../ffb/interface/tournament.interface';
-import { buildTournamentCalendar, compactTournamentName, tournamentCalendarRange } from './tournaments.component';
+import { ActivatedRoute, Router } from '@angular/router';
+import { buildTournamentCalendar, compactTournamentName, tournamentCalendarRange, TournamentsComponent } from './tournaments.component';
+
+describe('tournament detail navigation', () => {
+  it('uses the home-page prefix without changing the standalone tournament route', () => {
+    const router = jasmine.createSpyObj<Router>('Router', ['navigate']);
+    const route = {} as ActivatedRoute;
+    const component = new TournamentsComponent(null!, null!, router, route, null!, null!);
+
+    component.selectTournament(123);
+    expect(router.navigate).toHaveBeenCalledWith(['.', 123], { relativeTo: route });
+
+    component.detailRoutePrefix = 'tournoi';
+    component.selectTournament(123);
+    expect(router.navigate).toHaveBeenCalledWith(['.', 'tournoi', 123], { relativeTo: route });
+  });
+});
 
 describe('buildTournamentCalendar', () => {
   it('groups tournaments by month, week and Monday-Wednesday-Friday columns', () => {

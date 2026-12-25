@@ -1,6 +1,6 @@
 import { Location } from '@angular/common';
 import { ComponentFixture, fakeAsync, flushMicrotasks, TestBed } from '@angular/core/testing';
-import { ActivatedRoute, convertToParamMap } from '@angular/router';
+import { ActivatedRoute, ActivatedRouteSnapshot, convertToParamMap, ParamMap } from '@angular/router';
 import { BehaviorSubject, of, Subject } from 'rxjs';
 import { AuthentificationService } from '../../authentification/authentification.service';
 import { CustomDropdownComponent } from '../../components/custom-dropdown/custom-dropdown.component';
@@ -13,6 +13,7 @@ import { ToastService } from '../../services/toast.service';
 import { TournamentService } from '../../services/tournament.service';
 import { TournamentComponent } from './tournament.component';
 import { By } from '@angular/platform-browser';
+import { TitleService } from '../../../front/title/title.service';
 
 describe('TournamentComponent team registration', () => {
   let fixture: ComponentFixture<TournamentComponent>;
@@ -20,6 +21,10 @@ describe('TournamentComponent team registration', () => {
   let toastService: jasmine.SpyObj<ToastService>;
   let loggedMember: BehaviorSubject<Member | null>;
   let teams: Subject<TournamentTeams>;
+  let titleService: jasmine.SpyObj<TitleService>;
+  let routeSnapshot: jasmine.SpyObj<ActivatedRouteSnapshot>;
+  let route: jasmine.SpyObj<ActivatedRoute>;
+  let routeParams: BehaviorSubject<ParamMap>;
   const member: Member = {
     id: 'member',
     lifecycleStatus: 'ACTIVE',
@@ -55,6 +60,11 @@ describe('TournamentComponent team registration', () => {
 
   beforeEach(async () => {
     teams = new Subject<TournamentTeams>();
+    routeParams = new BehaviorSubject(convertToParamMap({ tournament_id: '123' }));
+    routeSnapshot = jasmine.createSpyObj<ActivatedRouteSnapshot>('ActivatedRouteSnapshot', [], { pathFromRoot: [] });
+    route = jasmine.createSpyObj<ActivatedRoute>('ActivatedRoute', [], {
+      snapshot: routeSnapshot, paramMap: routeParams,
+    });
     loggedMember = new BehaviorSubject<Member | null>({ ...member });
     tournamentService = jasmine.createSpyObj<TournamentService>('TournamentService', [
       'getTournamentTeams', 'getIsolatedPlayers', 'createTeam',
@@ -71,6 +81,7 @@ describe('TournamentComponent team registration', () => {
     toastService = jasmine.createSpyObj<ToastService>('ToastService', [
       'showError', 'showSuccess', 'showWarning',
     ]);
+    titleService = jasmine.createSpyObj<TitleService>('TitleService', ['setBreadcrumbLabel']);
     await TestBed.configureTestingModule({
       imports: [TournamentComponent],
       providers: [
@@ -79,8 +90,9 @@ describe('TournamentComponent team registration', () => {
         { provide: AuthentificationService, useValue: { logged_member$: loggedMember } },
         { provide: MembersService, useValue: { listMembers: () => of([]) } },
         { provide: FFB_proxyService, useValue: {} },
-        { provide: ActivatedRoute, useValue: { paramMap: of(convertToParamMap({ tournament_id: '123' })) } },
+        { provide: ActivatedRoute, useValue: route },
         { provide: Location, useValue: {} },
+        { provide: TitleService, useValue: titleService },
       ],
     }).compileComponents();
     fixture = TestBed.createComponent(TournamentComponent);
@@ -90,6 +102,23 @@ describe('TournamentComponent team registration', () => {
   function registrationButton(): HTMLButtonElement {
     return fixture.nativeElement.querySelector('button.btn-primary');
   }
+
+  it('publishes the loaded tournament name for its route', () => {
+    teams.next({ tournament: { id: 123, date: '', title: 'Régularité', entryCount: 0 }, items: [] });
+
+    expect(titleService.setBreadcrumbLabel).toHaveBeenCalledOnceWith(route, routeSnapshot, 'Régularité');
+  });
+
+  it('ignores a late response for a previously selected tournament', () => {
+    const newTeams = new Subject<TournamentTeams>();
+    tournamentService.getTournamentTeams.and.returnValue(newTeams);
+    routeParams.next(convertToParamMap({ tournament_id: '456' }));
+    newTeams.next({ tournament: { id: 456, date: '', title: 'Mercredi', entryCount: 0 }, items: [] });
+    teams.next({ tournament: { id: 123, date: '', title: 'Lundi', entryCount: 0 }, items: [] });
+
+    expect(fixture.componentInstance.tournament_name).toBe('Mercredi');
+    expect(titleService.setBreadcrumbLabel).toHaveBeenCalledOnceWith(route, routeSnapshot, 'Mercredi');
+  });
 
   function selectPartner(): void {
     const dropdown = fixture.debugElement.query(By.directive(CustomDropdownComponent));
