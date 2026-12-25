@@ -2,11 +2,35 @@ import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { BarElement, CategoryScale, type Scale } from 'chart.js';
 import { BaseChartDirective, provideCharts, withDefaultRegisterables } from 'ng2-charts';
-import { MemberUsageComponent } from './member-usage.component';
+import { of, throwError } from 'rxjs';
+import { MemberUsageComponent, formatMonthlyAverage } from './member-usage.component';
 import { MemberUsageService, summarizeMemberUsage } from '../../common/services/member-usage.service';
+import { MembersService } from '../../common/services/members.service';
+import { GroupService } from '../../common/authentification/group.service';
+import { Group_names, UserInGroup } from '../../common/authentification/group.interface';
+import { Member } from '../../common/interfaces/member.interface';
 
 describe('Member usage charts', () => {
+  function referenceServices() {
+    const groups = jasmine.createSpyObj<GroupService>('GroupService', ['getCurrentUserGroups', 'listUsers']);
+    groups.getCurrentUserGroups.and.resolveTo([Group_names.Admin]);
+    groups.listUsers.and.resolveTo([
+      { Username: 'one', Attributes: [], Enabled: true, UserStatus: 'CONFIRMED' },
+      { Username: 'two', Attributes: [], Enabled: true, UserStatus: 'CONFIRMED' },
+      { Username: 'waiting', Attributes: [], Enabled: true, UserStatus: 'UNCONFIRMED' },
+      { Username: 'disabled', Attributes: [], Enabled: false, UserStatus: 'CONFIRMED' },
+    ]);
+    const active = jasmine.createSpyObj<Member>('ActiveMember', [], { lifecycleStatus: 'ACTIVE' });
+    const archived = jasmine.createSpyObj<Member>('ArchivedMember', [], { lifecycleStatus: 'ARCHIVED' });
+    const members = jasmine.createSpyObj<MembersService>('MembersService', ['listMembers', 'getLifecycleStatus', 'isActive']);
+    members.listMembers.and.returnValue(of([active, archived]));
+    members.getLifecycleStatus.and.callFake(member => member.lifecycleStatus);
+    members.isActive.and.callFake(member => member.lifecycleStatus === 'ACTIVE');
+    return { groups, members };
+  }
+
   it('shows daily totals and monthly daily averages in two bars on one scale', async () => {
+    const { groups, members } = referenceServices();
     const usage = jasmine.createSpyObj<MemberUsageService>('MemberUsageService', ['getStats']);
     usage.getStats.and.resolveTo(summarizeMemberUsage([
       { memberId: 'one', date: '2026-12-03', consultations: 2 },
@@ -20,6 +44,8 @@ describe('Member usage charts', () => {
       imports: [MemberUsageComponent],
       providers: [
         { provide: MemberUsageService, useValue: usage },
+        { provide: GroupService, useValue: groups },
+        { provide: MembersService, useValue: members },
         provideCharts(withDefaultRegisterables()),
       ],
     }).compileComponents();
@@ -69,6 +95,13 @@ describe('Member usage charts', () => {
       expect(anonymous.getProps(['base'], true).base).toBeCloseTo(connected.y);
     }
     const element: HTMLElement = fixture.nativeElement;
+    const header = element.querySelector('.card-header')!;
+    expect(header.textContent).toContain('Comptes confirmés et activés : 2');
+    expect(header.textContent).toContain('Fiches membres actives : 1');
+    expect(members.listMembers).toHaveBeenCalledWith(true);
+    expect(formatMonthlyAverage(21.363636)).toBe('21,4');
+    expect(formatMonthlyAverage(12.345)).toBe('12,3');
+    expect(formatMonthlyAverage(3)).toBe('3,0');
     expect(element.querySelectorAll('canvas').length).toBe(2);
     expect(element.querySelectorAll('canvas')[1].getAttribute('aria-label')).toContain('Moyennes par jour');
     expect(element.textContent).toContain('utilisateurs distincts / jour en moyenne');
@@ -76,6 +109,64 @@ describe('Member usage charts', () => {
     expect(element.textContent).toContain("Sur 2 jours observés, aujourd'hui inclus.");
     expect(element.textContent).toContain('La correction du comptage anonyme nécessite le déploiement du backend');
     expect(element.querySelector('table, details')).toBeNull();
+    fixture.destroy();
+  });
+
+  it('reports inaccessible accounts and member loading errors without hiding attendance', async () => {
+    const { groups, members } = referenceServices();
+    groups.getCurrentUserGroups.and.resolveTo([Group_names.Support]);
+    members.listMembers.and.returnValue(throwError(() => new Error('Données indisponibles')));
+    const usage = jasmine.createSpyObj<MemberUsageService>('MemberUsageService', ['getStats']);
+    usage.getStats.and.resolveTo(summarizeMemberUsage([], new Date('2026-12-04T10:00:00Z')));
+    spyOn(console, 'warn');
+    await TestBed.configureTestingModule({
+      imports: [MemberUsageComponent],
+      providers: [
+        { provide: MemberUsageService, useValue: usage },
+        { provide: GroupService, useValue: groups },
+        { provide: MembersService, useValue: members },
+        provideCharts(withDefaultRegisterables()),
+      ],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(MemberUsageComponent);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const header: HTMLElement = fixture.nativeElement.querySelector('.card-header');
+    expect(header.textContent).toContain('Réservé aux administrateurs');
+    expect(header.textContent).toContain('Indisponible');
+    expect(groups.listUsers).not.toHaveBeenCalled();
+    expect(fixture.componentInstance.stats).not.toBeNull();
+    expect(console.warn).toHaveBeenCalled();
+    fixture.destroy();
+  });
+
+  it('does not count incomplete account data as an empty account list', async () => {
+    const { groups, members } = referenceServices();
+    groups.listUsers.and.resolveTo([
+      { Username: 'unknown', Attributes: [], UserStatus: 'CONFIRMED' } satisfies UserInGroup,
+    ]);
+    const usage = jasmine.createSpyObj<MemberUsageService>('MemberUsageService', ['getStats']);
+    usage.getStats.and.resolveTo(summarizeMemberUsage([], new Date('2026-12-04T10:00:00Z')));
+    spyOn(console, 'warn');
+    await TestBed.configureTestingModule({
+      imports: [MemberUsageComponent],
+      providers: [
+        { provide: MemberUsageService, useValue: usage },
+        { provide: GroupService, useValue: groups },
+        { provide: MembersService, useValue: members },
+        provideCharts(withDefaultRegisterables()),
+      ],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(MemberUsageComponent);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(fixture.componentInstance.accountsCount).toBeNull();
+    expect(fixture.componentInstance.accountsError).toBe('Indisponible');
+    expect(fixture.componentInstance.membersCount).toBe(1);
     fixture.destroy();
   });
 });

@@ -1,7 +1,19 @@
 <section class="card mb-4" aria-labelledby="member-usage-title">
-  <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
-    <h5 id="member-usage-title" class="mb-0">Fréquentation du site</h5>
-    <button class="btn btn-sm btn-outline-secondary" type="button" (click)="refresh()" [disabled]="loading">
+  <div class="card-header usage-header">
+    <h5 id="member-usage-title" class="usage-title mb-0">Fréquentation du site</h5>
+    <div class="usage-references">
+      <span class="usage-reference">
+        Comptes confirmés et activés :
+        <strong *ngIf="accountsCount !== null; else accountsUnavailable">{{accountsCount | number}}</strong>
+        <ng-template #accountsUnavailable>{{accountsError || 'Chargement...'}}</ng-template>
+      </span>
+      <span class="usage-reference">
+        Fiches membres actives :
+        <strong *ngIf="membersCount !== null; else membersUnavailable">{{membersCount | number}}</strong>
+        <ng-template #membersUnavailable>{{membersError || 'Chargement...'}}</ng-template>
+      </span>
+    </div>
+    <button class="btn btn-sm btn-outline-secondary usage-refresh" type="button" (click)="refresh()" [disabled]="loading">
       Actualiser
     </button>
   </div>
@@ -60,7 +72,7 @@
         La barre bleue représente les utilisateurs connectés distincts ; la barre verte et grise empile
         les consultations connectées et anonymes. Le graphique mensuel présente leurs moyennes par jour,
         calculées sur les mêmes jours observés pour les séries disponibles, y compris les jours sans visite.
-        Le mois en cours va jusqu'à aujourd'hui.
+        Le mois en cours va jusqu'à aujourd'hui. Les petites barres sont détaillées au survol.
         Les sessions par utilisateur sont calculées en divisant les consultations connectées par la somme
         des utilisateurs distincts de chaque jour. Une nouvelle session commence après 30 minutes d'inactivité.
       </p>

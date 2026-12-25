@@ -54,12 +54,7 @@ export class GroupService {
 
   async refreshUsersWithoutGroupCount(): Promise<number> {
     const client = generateClient<Schema>();
-    const { data: usersData, errors: usersErrors } = await client.queries.listUsers();
-    if (usersErrors?.length) {
-      throw usersErrors;
-    }
-
-    const allUsers = this.parseUsersResponse(usersData, 'listUsers');
+    const allUsers = await this.listUsers();
     const usersByGroup = await Promise.all(
       Object.values(Group_names).map(async groupName => {
         const { data, errors } = await client.mutations.listUsersInGroup({ groupName });
@@ -73,6 +68,13 @@ export class GroupService {
     const count = allUsers.filter(user => !groupedUsernames.has(user.Username)).length;
     this.setUsersWithoutGroupCount(count);
     return count;
+  }
+
+  async listUsers(): Promise<UserInGroup[]> {
+    const client = generateClient<Schema>();
+    const { data, errors } = await client.queries.listUsers();
+    if (errors?.length) throw errors;
+    return this.parseUsersResponse(data, 'listUsers');
   }
 
   async getCurrentUser(): Promise<AuthData> {
