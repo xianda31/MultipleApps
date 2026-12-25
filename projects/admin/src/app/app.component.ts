@@ -57,8 +57,10 @@ export class AppComponent implements OnInit {
   ngOnInit(): void {
     this.ffbAvailability.startMonitoring();
     const navigation$ = this.router.events.pipe(filter((event): event is NavigationEnd => event instanceof NavigationEnd));
-    navigation$.subscribe(() => {
-      void this.memberUsage.trackPageView(usagePagePath(this.router.routerState.snapshot.root));
+    navigation$.subscribe(event => {
+      if (event.urlAfterRedirects.split(/[?#]/, 1)[0] !== '/') {
+        void this.memberUsage.trackPageView(usagePagePath(this.router.routerState.snapshot.root));
+      }
     });
     combineLatest([
       navigation$,

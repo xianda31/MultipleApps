@@ -71,6 +71,17 @@ describe('Page usage navigation', () => {
     expect(usage.trackPageView).toHaveBeenCalledTimes(2);
     navigation.next(new NavigationEnd(3, '/front/albums/third-value', '/front/albums/third-value'));
     expect(usage.trackPageView).toHaveBeenCalledTimes(3);
+
+    usage.setContext.calls.reset();
+    navigation.next(new NavigationEnd(4, '/', '/'));
+    navigation.next(new NavigationEnd(5, '/?source=test', '/?source=test'));
+    navigation.next(new NavigationEnd(6, '/#section', '/#section'));
+    expect(usage.trackPageView).toHaveBeenCalledTimes(3);
+    expect(usage.setContext).toHaveBeenCalledTimes(3);
+
+    navigation.next(new NavigationEnd(7, '/', '/front/albums/redirected'));
+    expect(usage.trackPageView).toHaveBeenCalledTimes(4);
+    expect(usage.trackPageView).toHaveBeenCalledWith('/front/albums/:param');
     navigation.complete();
     restoring.complete();
     member.complete();
