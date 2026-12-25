@@ -49,17 +49,18 @@
           </div>
         </div>
         <div class="col-12 col-lg-6">
-          <h6>Par mois — 12 derniers mois (mois courant en cours)</h6>
+          <h6>Par mois — moyennes par jour (12 derniers mois)</h6>
           <div class="usage-chart">
-            <canvas baseChart [data]="monthlyChartData" [options]="chartOptions" [type]="'bar'"
-              role="img" aria-label="Utilisateurs connectés distincts et consultations connectées et anonymes empilées par mois"></canvas>
+            <canvas baseChart [data]="monthlyChartData" [options]="monthlyChartOptions" [type]="'bar'"
+              role="img" aria-label="Moyennes par jour des utilisateurs connectés distincts et des consultations connectées et anonymes empilées pour chaque mois"></canvas>
           </div>
         </div>
       </div>
       <p class="small text-muted mt-3 mb-0">
-        Pour chaque période, la barre bleue compte les utilisateurs connectés distincts ;
-        la barre verte et grise cumule les consultations connectées et anonymes, sur la même échelle.
-        Les moyennes mensuelles incluent les jours sans visite depuis le début des données disponibles.
+        La barre bleue représente les utilisateurs connectés distincts ; la barre verte et grise empile
+        les consultations connectées et anonymes. Le graphique mensuel présente leurs moyennes par jour,
+        calculées sur les mêmes jours observés pour les séries disponibles, y compris les jours sans visite.
+        Le mois en cours va jusqu'à aujourd'hui.
         Les sessions par utilisateur sont calculées en divisant les consultations connectées par la somme
         des utilisateurs distincts de chaque jour. Une nouvelle session commence après 30 minutes d'inactivité.
       </p>

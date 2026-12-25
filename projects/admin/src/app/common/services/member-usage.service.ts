@@ -59,6 +59,33 @@ export function summarizeMemberUsage(rows: MemberUsageDay[], now = new Date(), a
         : null,
     };
   };
+  const summarizeChartMonth = (period: string): UsagePeriod => {
+    const firstDay = `${period}-01`;
+    const end = period === today.slice(0, 7)
+      ? today
+      : new Date(Date.UTC(Number(period.slice(0, 4)), Number(period.slice(5, 7)), 0)).toISOString().slice(0, 10);
+    const memberAvailable = measuredSince !== null && measuredSince <= end;
+    const anonymousAvailable = anonymousSince !== null && anonymousSince <= end;
+    const starts = [firstDay];
+    if (memberAvailable) starts.push(measuredSince);
+    if (anonymousAvailable) starts.push(anonymousSince);
+    const start = starts.reduce((latest, candidate) => candidate > latest ? candidate : latest);
+    const days = (Date.parse(`${end}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`)) / 86_400_000 + 1;
+    const inWindow = (row: { date: string }) => row.date >= start && row.date <= end;
+    const memberRows = scoped.filter(inWindow);
+    const dailyMembers = new Set(memberRows.map(row => `${row.date}:${row.memberId}`)).size;
+    return {
+      period,
+      members: memberAvailable ? dailyMembers / days : null,
+      consultations: memberAvailable ? memberRows.reduce((total, row) => total + row.consultations, 0) / days : null,
+      anonymousConsultations: anonymousAvailable
+        ? anonymousRows.filter(inWindow).reduce((total, row) => total + row.consultations, 0) / days
+        : null,
+    };
+  };
+  const months = Array.from({ length: 12 }, (_, index) =>
+    new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() - index, 1)).toISOString().slice(0, 7)
+  );
   return {
     measuredSince,
     today: summarize(today, row => row.date === today),
@@ -69,10 +96,8 @@ export function summarizeMemberUsage(rows: MemberUsageDay[], now = new Date(), a
       const key = day.toISOString().slice(0, 10);
       return summarize(key, row => row.date === key, true);
     }),
-    byMonth: Array.from({ length: 12 }, (_, index) => {
-      const key = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() - index, 1)).toISOString().slice(0, 7);
-      return summarizeMonth(key, true);
-    }),
+    byMonth: months.map(key => summarizeMonth(key, true)),
+    chartAveragesByMonth: months.map(summarizeChartMonth),
   };
 }
 

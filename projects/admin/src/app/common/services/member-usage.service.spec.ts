@@ -67,6 +67,45 @@ describe('Member usage aggregation', () => {
     expect(stats.month.averageDailySessionsPerMember).toBeNull();
   });
 
+  it('uses the same observed days for monthly daily averages and excludes earlier partial data', () => {
+    const stats = summarizeMemberUsage([
+      { memberId: 'one', date: '2026-12-01', consultations: 10 },
+      { memberId: 'other', date: '2026-12-01', consultations: 0 },
+      { memberId: 'one', date: '2026-12-03', consultations: 2 },
+      { memberId: 'one', date: '2026-12-04', consultations: 1 },
+      { memberId: 'two', date: '2026-12-04', consultations: 3 },
+      { memberId: 'future', date: '2026-12-05', consultations: 100 },
+    ], now, [
+      { date: '2026-12-02', consultations: 4 },
+      { date: '2026-12-04', consultations: 2 },
+      { date: '2026-12-05', consultations: 100 },
+    ]);
+
+    expect(stats.chartAveragesByMonth[0]).toEqual({
+      period: '2026-12', members: 1, consultations: 2, anonymousConsultations: 2,
+    });
+    expect(stats.month.consultations).toBe(16);
+    expect(stats.month.averageDailyMembers).toBe(1.25);
+    expect(stats.chartAveragesByMonth[1]).toEqual({
+      period: '2026-11', members: null, consultations: null, anonymousConsultations: null,
+    });
+  });
+
+  it('uses full calendar months and leaves an unavailable anonymous series unmeasured', () => {
+    const stats = summarizeMemberUsage([
+      { memberId: 'one', date: '2024-02-01', consultations: 2 },
+      { memberId: 'one', date: '2024-02-29', consultations: 1 },
+      { memberId: 'one', date: '2024-03-01', consultations: 1 },
+    ], new Date('2024-03-04T10:00:00Z'), [{ date: '2024-03-03', consultations: 1 }]);
+
+    expect(stats.chartAveragesByMonth[1].members).toBeCloseTo(2 / 29);
+    expect(stats.chartAveragesByMonth[1].consultations).toBeCloseTo(3 / 29);
+    expect(stats.chartAveragesByMonth[1].anonymousConsultations).toBeNull();
+    expect(stats.chartAveragesByMonth[0]).toEqual({
+      period: '2024-03', members: 0, consultations: 0, anonymousConsultations: 0.5,
+    });
+  });
+
   describe('Member activity tracking', () => {
     const anonymousTokenKey = 'bcsto.member-usage.anonymous-token';
     const connectedActivityKey = 'bcsto.member-usage.connected-activity';

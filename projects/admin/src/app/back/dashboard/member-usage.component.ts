@@ -52,6 +52,30 @@ export class MemberUsageComponent implements OnInit {
       },
     },
   };
+  readonly monthlyChartOptions: ChartOptions<'bar'> = {
+    ...this.chartOptions,
+    scales: {
+      ...this.chartOptions.scales,
+      y: {
+        type: 'linear',
+        stacked: true,
+        beginAtZero: true,
+        ticks: { precision: 1 },
+        title: { display: true, text: 'Moyenne par jour' },
+      },
+    },
+    plugins: {
+      ...this.chartOptions.plugins,
+      tooltip: {
+        mode: 'index',
+        intersect: false,
+        callbacks: {
+          label: context => context.parsed.y === null ? '' :
+            `${context.dataset.label} : ${context.parsed.y.toLocaleString('fr-FR', { maximumFractionDigits: 2 })}`,
+        },
+      },
+    },
+  };
 
   constructor(readonly usage: MemberUsageService) {}
 
@@ -65,7 +89,7 @@ export class MemberUsageComponent implements OnInit {
     try {
       this.stats = await this.usage.getStats();
       this.dailyChartData = this.chartData(this.stats.byDay);
-      this.monthlyChartData = this.chartData(this.stats.byMonth);
+      this.monthlyChartData = this.chartData(this.stats.chartAveragesByMonth, true);
     } catch (error) {
       this.stats = null;
       this.error = error instanceof Error ? error.message : 'Impossible de charger la fréquentation des adhérents.';
@@ -75,7 +99,7 @@ export class MemberUsageComponent implements OnInit {
     }
   }
 
-  private chartData(periods: UsagePeriod[]): ChartData<'bar'> {
+  private chartData(periods: UsagePeriod[], average = false): ChartData<'bar'> {
     const chronological = [...periods].reverse();
     const monthFormat = new Intl.DateTimeFormat('fr-FR', { month: 'short', year: '2-digit', timeZone: 'UTC' });
     return {
@@ -84,19 +108,19 @@ export class MemberUsageComponent implements OnInit {
         : `${period.slice(8, 10)}/${period.slice(5, 7)}`),
       datasets: [
         {
-          label: 'Utilisateurs connectés distincts',
+          label: average ? 'Utilisateurs connectés distincts / jour' : 'Utilisateurs connectés distincts',
           data: chronological.map(period => period.members),
           stack: 'users',
           backgroundColor: 'rgba(13, 110, 253, 0.8)',
         },
         {
-          label: 'Consultations connectées',
+          label: average ? 'Consultations connectées / jour' : 'Consultations connectées',
           data: chronological.map(period => period.consultations),
           stack: 'consultations',
           backgroundColor: 'rgba(25, 135, 84, 0.8)',
         },
         {
-          label: 'Consultations anonymes',
+          label: average ? 'Consultations anonymes / jour' : 'Consultations anonymes',
           data: chronological.map(period => period.anonymousConsultations),
           stack: 'consultations',
           backgroundColor: 'rgba(108, 117, 125, 0.8)',
