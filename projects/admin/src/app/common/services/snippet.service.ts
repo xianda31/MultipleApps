@@ -92,10 +92,9 @@ export class SnippetService {
     }
 
     async updateSnippet(snippet: Snippet): Promise<Snippet> {
-        if (snippet.image_url) delete snippet.image_url; // Remove image_url if it exists to avoid sending it to the backend
-        if (snippet.pageId) delete snippet.pageId; // Remove pageId if it exists to avoid sending it to the backend
+        const { image_url, pageId, ...snippetInput } = snippet;
         try {
-            let updatedSnippet = await this.dbHandler.updateSnippet(snippet);
+            let updatedSnippet = await this.dbHandler.updateSnippet(snippetInput);
             updatedSnippet = await this.add_image_url(updatedSnippet);
             this._snippets = this._snippets.filter((s) => s.id !== updatedSnippet.id);
             this._snippets.push(updatedSnippet as Snippet);

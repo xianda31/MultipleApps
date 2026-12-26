@@ -50,6 +50,10 @@ export const SNIPPET_TEMPLATE_RULES: Record<PAGE_TEMPLATES, SnippetTemplateRule>
     required: ['title'],
     visible: [...editorialFields, 'image'],
   },
+  [PAGE_TEMPLATES.LIBRARY]: {
+    required: ['title', 'image', 'file'],
+    visible: ['title', 'public', 'image', 'file'],
+  },
 };
 
 export function snippetMissingFields(snippet: Snippet, template: PAGE_TEMPLATES): SnippetField[] {

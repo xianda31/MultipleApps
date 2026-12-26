@@ -1,5 +1,13 @@
 [
   {
+    "id": "2026-12-26-nouvelle-page-librairie",
+    "publishedOn": "2026-12-26",
+    "site": "FRONT",
+    "area": "GENERAL",
+    "kind": "NEW",
+    "summary": "nouvelle page librairie"
+  },
+  {
     "id": "2026-12-05-boutique-et-tournoi-se-partage-de-maniere",
     "publishedOn": "2026-12-05",
     "site": "BACK_OFFICE",

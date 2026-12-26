@@ -31,6 +31,12 @@ describe('snippet template rules', () => {
     expect(snippetMissingFields({ ...completeSnippet, image: '' }, PAGE_TEMPLATES.CARDS_top)).toEqual(['image']);
   });
 
+  it('requires a cover and PDF for library documents', () => {
+    expect(snippetMissingFields({ ...completeSnippet, image: '', file: '' }, PAGE_TEMPLATES.LIBRARY))
+      .toEqual(['image', 'file']);
+    expect(isSnippetFieldVisible(PAGE_TEMPLATES.LIBRARY, 'file')).toBeTrue();
+  });
+
   it('hides fields that are irrelevant to the template', () => {
     expect(isSnippetFieldVisible(PAGE_TEMPLATES.ALBUMS, 'file')).toBeFalse();
     expect(isSnippetFieldVisible(PAGE_TEMPLATES.LOADABLE, 'folder')).toBeFalse();

@@ -7,6 +7,7 @@ import { FileService, S3_ROOT_FOLDERS } from '../../common/services/files.servic
 import { firstValueFrom } from 'rxjs';
 import * as pdfjsLib from 'pdfjs-dist';
 import { TitleService } from '../../front/title/title.service';
+import { PdfLinearViewerComponent } from './pdf-linear-viewer.component';
 
 // Configure PDF.js worker with local version (v4.x compatible)
 // Use the bundled worker from pdfjs-dist package (ES module .mjs)
@@ -22,7 +23,7 @@ if (typeof window !== 'undefined') {
 @Component({
     selector: 'app-pdf-viewer',
     standalone: true,
-    imports: [CommonModule, FormsModule],
+    imports: [CommonModule, FormsModule, PdfLinearViewerComponent],
     templateUrl: './pdf-viewer.component.html',
     styleUrls: ['./pdf-viewer.component.scss']
 })
@@ -31,6 +32,7 @@ export class PdfViewerComponent implements OnInit {
     @Input() pdfSrc!: string;
     @Input() documentTitle = '';
     @Input() hideRange: boolean = false;
+    @Input() allowLinearView = false;
     @ViewChild('leftCanvas', { static: false }) leftCanvas?: ElementRef<HTMLCanvasElement>;
     @ViewChild('rightCanvas', { static: false }) rightCanvas?: ElementRef<HTMLCanvasElement>;
     @ViewChild('nextCanvas', { static: false }) nextCanvas?: ElementRef<HTMLCanvasElement>;
@@ -47,6 +49,8 @@ export class PdfViewerComponent implements OnInit {
     displayIndex: number = 0;
     isLoading = true;
     bookletAspectRatio = 1.414;
+    viewMode: 'booklet' | 'linear' = 'booklet';
+    linearPage = 1;
     
     pdfDocument: any = null;
     private renderScale = 1.5;
@@ -61,7 +65,7 @@ export class PdfViewerComponent implements OnInit {
 
     async ngOnInit(): Promise<void> {
 
-        this.titleService.setTitle('Agenda compétitions Midi-Pyrénées ');
+        this.titleService.setTitle(this.allowLinearView ? this.pdfDisplayTitle : 'Agenda compétitions Midi-Pyrénées ');
         // this.pdfSrc = 'Agenda_2025_26.pdf'; // Valeur par défaut
         if (!this.pdfSrc) {
             const dataSrc = this.route.snapshot.data['pdf_src'];
@@ -106,6 +110,18 @@ export class PdfViewerComponent implements OnInit {
 
     get pdfDisplayTitle(): string {
         return this.documentTitle.trim() || this.pdfFileName;
+    }
+
+    setViewMode(mode: 'booklet' | 'linear'): void {
+        if (mode === this.viewMode || this.isFlipping) return;
+        if (mode === 'linear') {
+            this.linearPage = this.displayIndex === 0 ? 1 : this.pagePairs[this.displayIndex - 1][0];
+        } else {
+            this.displayIndex = this.linearPage <= 1 ? 0 : Math.floor(this.linearPage / 2);
+            this.currentIndex = this.displayIndex;
+        }
+        this.viewMode = mode;
+        if (mode === 'booklet') void this.renderCurrentPages();
     }
 
     async loadPdf(): Promise<void> {

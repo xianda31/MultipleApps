@@ -11,6 +11,7 @@ import { NAVITEM_PLUGIN, PLUGINS, PLUGINS_META } from '../interfaces/plugin.inte
 import { AuthGuard } from '../../auth.guard';
 import { PageService } from './page.service';
 import { Page, PAGE_TEMPLATES } from '../interfaces/page_snippet.interface';
+import { LibraryDocumentComponent } from '../../front/library/library-document.component';
 
 @Injectable({
   providedIn: 'root'
@@ -26,14 +27,23 @@ export class NavItemsService {
     private pageService: PageService,
   ) {}
 
-  private enrichWithPageTitleAndCarousel(items: NavItem[], pages: Page[]): NavItem[] {
+  private enrichWithPageMetadata(items: NavItem[], pages: Page[]): NavItem[] {
     if (!pages || pages.length === 0) {
       return items;
     }
-    const byId = new Map(pages.map(p => [p.id, { title: p.title, carousel: p.template === PAGE_TEMPLATES.ALBUMS }] as [string, { title: string, carousel: boolean }]));
+    const byId = new Map(pages.map(p => [p.id, {
+      title: p.title,
+      template: p.template,
+      carousel: p.template === PAGE_TEMPLATES.ALBUMS,
+    }] as [string, { title: string; template: PAGE_TEMPLATES; carousel: boolean }]));
     return items.map(n =>
       n.page_id
-        ? { ...n, page_title: byId.get(n.page_id)?.title, carousel: byId.get(n.page_id)?.carousel }
+        ? {
+          ...n,
+          page_title: byId.get(n.page_id)?.title,
+          page_template: byId.get(n.page_id)?.template,
+          carousel: byId.get(n.page_id)?.carousel,
+        }
         : n
     );
   }
@@ -47,7 +57,7 @@ export class NavItemsService {
     return this.loadNavItems(sandbox).pipe(
       switchMap(navItems =>
         this.pageService.listPages().pipe(
-          map(pages => this.generateFrontRoutes(this.enrichWithPageTitleAndCarousel(navItems, pages)))
+          map(pages => this.generateFrontRoutes(this.enrichWithPageMetadata(navItems, pages)))
         )
       )
     );
@@ -121,6 +131,21 @@ export class NavItemsService {
           }
         }
       }
+    }
+
+    const libraryPages = navItems.filter(n =>
+      n.type === NAVITEM_TYPE.CUSTOM_PAGE
+      && n.page_template === PAGE_TEMPLATES.LIBRARY
+      && n.path
+      && n.page_id
+    );
+    for (const page of libraryPages) {
+      extraRoutes.push({
+        path: `${page.path}/:snippet_id`,
+        component: LibraryDocumentComponent,
+        data: { page_id: page.page_id },
+        canActivate: page.logging_criteria === NAVITEM_LOGGING_CRITERIA.LOGGED_ONLY ? [AuthGuard] : undefined,
+      });
     }
 
     // Add default redirect only if BRAND exists

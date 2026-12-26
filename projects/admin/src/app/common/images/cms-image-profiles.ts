@@ -220,6 +220,7 @@ export const PAGE_TEMPLATE_IMAGE_PROFILE: Partial<Record<PAGE_TEMPLATES, CmsImag
   [PAGE_TEMPLATES.TROMBINOSCOPE]: 'portrait-card',
   [PAGE_TEMPLATES.ALBUMS]: 'portrait-card',
   [PAGE_TEMPLATES.BOOKLET]: 'booklet',
+  [PAGE_TEMPLATES.LIBRARY]: 'portrait-card',
 };
 
 export const TOURNAMENT_THUMBNAIL_OWNER_ID = 'tournament-thumbnails';

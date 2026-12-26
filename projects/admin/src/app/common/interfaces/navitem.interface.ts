@@ -39,6 +39,7 @@ export interface NavItem {
     // runtime-only convenience, not persisted
     page_title?: string;
     carousel? : boolean;
+    page_template?: string;
     // UI-only command for DirectCall; persisted as slug for compatibility
     command_name?: NAVITEM_COMMAND;
     // optional params

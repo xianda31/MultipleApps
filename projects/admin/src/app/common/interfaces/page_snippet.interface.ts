@@ -44,6 +44,7 @@ export enum PAGE_TEMPLATES {
     CARDS_bottom = 'fiches img bas',
     ALBUMS = 'albums',
     BOOKLET = 'livret',
+    LIBRARY = 'librairie',
     // FLIPPER = 'flipper',
     // X_DEFAULT = 'journal',
 }

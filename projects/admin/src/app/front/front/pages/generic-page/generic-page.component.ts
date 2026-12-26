@@ -17,6 +17,7 @@ import { CardsImgBottomRenderComponent } from './renderers/cards-img-bottom-rend
 import { CardsImgTopLeftRenderComponent } from './renderers/cards-img-top-left-render/cards-img-top-left-render.component';
 import { AlbumsRenderComponent } from './renderers/albums-render/albums-render.component';
 import { BookletRenderComponent } from './renderers/booklet-render/booklet-render.component';
+import { LibraryRenderComponent } from './renderers/library-render/library-render.component';
 import { BreakpointsSettings } from '../../../../common/interfaces/ui-conf.interface';
 import { resolvePageSnippets } from '../../../../common/utils/page-snippet-filter';
 import { externalNavigationUrl } from './utils/util_click_handler';
@@ -36,6 +37,7 @@ import { externalNavigationUrl } from './utils/util_click_handler';
     CardsImgBottomRenderComponent,
     AlbumsRenderComponent,
     BookletRenderComponent,
+    LibraryRenderComponent,
   ],
   templateUrl: './generic-page.component.html',
   styleUrl: './generic-page.component.scss'

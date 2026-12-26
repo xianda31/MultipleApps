@@ -1,0 +1,9 @@
+<div class="library-document-page">
+  <div *ngIf="loading" class="text-center py-5" role="status">
+    <span class="spinner-border text-primary" aria-hidden="true"></span>
+    <span class="ms-2">Chargement du document…</span>
+  </div>
+  <div *ngIf="error" class="alert alert-danger" role="alert">{{ error }}</div>
+  <app-pdf-viewer *ngIf="issue" [pdfSrc]="issue.file" [documentTitle]="issue.title"
+    [allowLinearView]="true"></app-pdf-viewer>
+</div>

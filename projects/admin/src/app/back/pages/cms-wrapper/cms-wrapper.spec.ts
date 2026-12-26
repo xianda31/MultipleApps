@@ -1,5 +1,5 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { of } from 'rxjs';
+import { BehaviorSubject, firstValueFrom, of } from 'rxjs';
 
 import { ClipboardService } from '../../../common/services/clipboard.service';
 import { CLIPBOARD_TITLE, Page, PAGE_TEMPLATES, Snippet } from '../../../common/interfaces/page_snippet.interface';
@@ -426,5 +426,53 @@ describe('CmsWrapper', () => {
     expect(fileService.download_file).not.toHaveBeenCalled();
     expect(fileService.upload_file).not.toHaveBeenCalled();
     expect(component.pageSnippets[0].image).toBe(variantPath);
+  });
+
+  it('keeps the cover visible after uploading a document for a library article', async () => {
+    const snippet = {
+      id: 'snippet-1',
+      title: 'N°541',
+      subtitle: '',
+      content: '',
+      public: false,
+      featured: false,
+      image: 'images/cover.webp',
+      image_url: 'https://example.test/variant.webp',
+      file: '',
+      folder: '',
+      ownerPageId: 'library',
+    } as Snippet;
+    const updateSnippet = jasmine.createSpy().and.callFake(async (input: Snippet) => ({ ...input }));
+    const service = new SnippetService(
+      { logged_member$: new BehaviorSubject({ id: 'member-1' }) } as any,
+      TestBed.inject(FileService),
+      TestBed.inject(ToastService),
+      { listSnippets: () => of([snippet]), updateSnippet } as any,
+    );
+    await firstValueFrom(service.listSnippets());
+    const snippetService = TestBed.inject(SnippetService) as jasmine.SpyObj<SnippetService>;
+    snippetService.updateSnippet.and.callFake(input => service.updateSnippet(input));
+    spyOn(TestBed.inject(FileManager), 'getCurrentRoot').and.returnValue('documents/');
+    component.selectedPage = {
+      id: 'library',
+      title: 'Bridgerama',
+      template: PAGE_TEMPLATES.LIBRARY,
+      snippet_ids: [snippet.id],
+    };
+    component.pageSnippets = [snippet];
+    component.openSnippetId = snippet.id;
+    component.mediaSelectionType = 'document';
+    component.activeSelectionSnippetId = snippet.id;
+    fixture.detectChanges();
+
+    component.onMediaUploaded(['documents/issue.pdf']);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(updateSnippet).toHaveBeenCalledWith(jasmine.objectContaining({ file: 'documents/issue.pdf' }));
+    expect(component.pageSnippets[0].image_url).toBe(snippet.image_url);
+    expect(fixture.nativeElement.querySelector('.snippet-image-preview img')?.getAttribute('src'))
+      .toBe(snippet.image_url);
+    expect(fixture.nativeElement.querySelector('.snippet-image-preview').textContent).not.toContain('Chargement');
   });
 });

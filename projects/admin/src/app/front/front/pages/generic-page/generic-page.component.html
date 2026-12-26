@@ -30,6 +30,9 @@
     @if (pageTemplate === PAGE_TEMPLATES.BOOKLET) {
       <app-booklet-render [snippets]="page_snippets"></app-booklet-render>
     }
+    @if (pageTemplate === PAGE_TEMPLATES.LIBRARY) {
+      <app-library-render [snippets]="page_snippets"></app-library-render>
+    }
     <!-- gestion du template inconnu -->
     @if (!isKnownTemplate(pageTemplate)) {
       <div class="text-center mt-5">

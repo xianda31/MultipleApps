@@ -49,6 +49,7 @@
 
 .pdf-layout {
   display: flex;
+  position: relative;
   flex-direction: column;
   flex: 1 1 auto;
   min-height: 0;
@@ -59,6 +60,40 @@
 .pdf-navigation {
   flex: 0 0 auto;
   max-width: 24rem;
+}
+
+.pdf-view-modes {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 0.5rem;
+}
+
+.pdf-floating-controls {
+  position: absolute;
+  top: 0.25rem;
+  left: 0.25rem;
+  z-index: 20;
+}
+
+.pdf-floating-controls summary {
+  list-style: none;
+  background: #fff;
+}
+
+.pdf-floating-controls summary::-webkit-details-marker {
+  display: none;
+}
+
+.pdf-controls-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  width: min(15rem, calc(100vw - 2rem));
+  padding: 0.5rem;
+  background: #fff;
+  border: 1px solid #ccc;
+  border-radius: 0.25rem;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
 }
 
 .pdf-stage {

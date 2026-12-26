@@ -1,0 +1,12 @@
+<div class="library-grid">
+  @for (snippet of snippets; track snippet.id) {
+    <button type="button" class="library-document" (click)="openIssue(snippet)"
+      [attr.aria-label]="'Consulter ' + snippet.title">
+      <img [src]="snippet.image_url" [alt]="snippet.title" loading="lazy">
+      <span class="library-title">{{ snippet.title }}</span>
+    </button>
+  }
+  @if (snippets.length === 0) {
+    <div class="alert alert-info mb-0">Aucun document à afficher.</div>
+  }
+</div>

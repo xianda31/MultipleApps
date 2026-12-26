@@ -1,0 +1,40 @@
+.library-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 240px));
+  justify-content: center;
+  gap: 2rem;
+  padding: 1rem;
+}
+
+.library-document {
+  display: flex;
+  flex-direction: column;
+  gap: .75rem;
+  padding: 0;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  text-align: left;
+}
+
+.library-document img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 3 / 4;
+  object-fit: cover;
+  border-radius: .25rem;
+  box-shadow: 0 .35rem 1rem rgba(0, 0, 0, .2);
+  transition: transform 150ms ease, box-shadow 150ms ease;
+}
+
+.library-document:hover img,
+.library-document:focus-visible img {
+  transform: translateY(-.2rem);
+  box-shadow: 0 .6rem 1.25rem rgba(0, 0, 0, .25);
+}
+
+.library-title {
+  width: 100%;
+  font-weight: 600;
+  text-align: center;
+}

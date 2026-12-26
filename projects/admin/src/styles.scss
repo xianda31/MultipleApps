@@ -11,6 +11,17 @@
   align-self: flex-start;
 }
 
+@media (min-width: 768px) {
+  app-front:has(app-library-document app-pdf-viewer) {
+    overflow: visible !important;
+  }
+
+  .laptop-main-shell:has(app-library-document app-pdf-viewer) {
+    position: sticky;
+    top: 0;
+  }
+}
+
 .laptop-main-shell:has(app-pdf-viewer) > .flex-spacer,
 .mobile-flex-container:has(app-pdf-viewer) > .flex-spacer {
   display: none;
@@ -24,17 +35,20 @@
 
 .laptop-content-container:has(app-pdf-viewer),
 .content-row:has(app-pdf-viewer),
-.main-content:has(> app-pdf-viewer) {
+.main-content:has(> app-pdf-viewer),
+.main-content:has(> app-library-document app-pdf-viewer) {
   display: flex;
   flex: 1 1 0;
   min-height: 0;
 }
 
-.main-content:has(> app-pdf-viewer) {
+.main-content:has(> app-pdf-viewer),
+.main-content:has(> app-library-document app-pdf-viewer) {
   flex-direction: column;
 }
 
-.main-content > app-pdf-viewer {
+.main-content > app-pdf-viewer,
+.main-content > app-library-document:has(app-pdf-viewer) {
   flex: 1 1 0;
 }
 

@@ -24,14 +24,26 @@
 
 <div class="pdf-layout" *ngIf="presignedUrl && pdfDocument" [class.pdf-initial-render]="isLoading"
     [style.--booklet-aspect-ratio]="bookletAspectRatio">
-    <div class="pdf-navigation" *ngIf="!hideRange">
-        <div class="d-flex align-items-start w-100">
-            <label class=" d-flex align-items-center text-nowrap text-muted small">{{ getCurrentPageLabel() }}</label>
-            <input type="range" class="form-range flex-grow-1 ms-1" [min]="0" [max]="pagePairs.length"
-                [value]="displayIndex" (input)="goToPage(+$any($event.target).value)" [disabled]="isFlipping" step="1">
+    <details *ngIf="allowLinearView" class="pdf-floating-controls" #controls>
+        <summary class="btn btn-sm btn-outline-secondary">
+            Lecture : {{ viewMode === 'booklet' ? 'Livret' : 'Défilement' }}
+        </summary>
+        <div class="pdf-controls-panel">
+            <div class="pdf-view-modes" role="group" aria-label="Mode de lecture">
+                <button type="button" class="btn btn-sm" [class.btn-primary]="viewMode === 'booklet'"
+                    [class.btn-outline-primary]="viewMode !== 'booklet'" [attr.aria-pressed]="viewMode === 'booklet'"
+                    [disabled]="isFlipping" (click)="setViewMode('booklet'); controls.open = false">Livret</button>
+                <button type="button" class="btn btn-sm" [class.btn-primary]="viewMode === 'linear'"
+                    [class.btn-outline-primary]="viewMode !== 'linear'" [attr.aria-pressed]="viewMode === 'linear'"
+                    [disabled]="isFlipping" (click)="setViewMode('linear'); controls.open = false">Défilement</button>
+            </div>
+            <ng-container *ngIf="!hideRange && viewMode === 'booklet'"
+                [ngTemplateOutlet]="pageNavigation"></ng-container>
         </div>
-    </div>
-    <div class="pdf-stage">
+    </details>
+    <ng-container *ngIf="!allowLinearView && !hideRange && viewMode === 'booklet'"
+        [ngTemplateOutlet]="pageNavigation"></ng-container>
+    <div class="pdf-stage" [hidden]="viewMode !== 'booklet'">
         <div class="booklet-wrapper">
             <div class="booklet-book">
                 <!-- Page de gauche -->
@@ -39,6 +51,17 @@
                     <div class="page-inner">
                         <canvas #leftCanvas class="pdf-canvas"></canvas>
                     </div>
+
+                    <ng-template #pageNavigation>
+                        <div class="pdf-navigation">
+                            <div class="d-flex align-items-start w-100">
+                                <label class="d-flex align-items-center text-nowrap text-muted small">{{ getCurrentPageLabel() }}</label>
+                                <input type="range" class="form-range flex-grow-1 ms-1" [min]="0" [max]="pagePairs.length"
+                                    [value]="displayIndex" (input)="goToPage(+$any($event.target).value)" [disabled]="isFlipping"
+                                    aria-label="Choisir les pages" step="1">
+                            </div>
+                        </div>
+                    </ng-template>
                     <!-- Canvas caché pour pré-charger la page de gauche suivante -->
                     <div class="page-inner" style="position: absolute; inset: 0; opacity: 0; pointer-events: none;">
                         <canvas #nextLeftCanvas class="pdf-canvas"></canvas>
@@ -66,4 +89,7 @@
             </div>
         </div>
     </div>
+    <app-pdf-linear-viewer *ngIf="viewMode === 'linear'" [pdfDocument]="pdfDocument"
+        [initialPage]="linearPage" [pageAspectRatio]="bookletAspectRatio / 2"
+        (pageChange)="linearPage = $event"></app-pdf-linear-viewer>
 </div>

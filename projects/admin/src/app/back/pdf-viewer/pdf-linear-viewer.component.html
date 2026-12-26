@@ -1,0 +1,7 @@
+<div *ngIf="error" class="alert alert-danger" role="alert">{{ error }}</div>
+<div #scroller class="linear-scroller" (scroll)="onScroll()" aria-label="Pages du document">
+  <div *ngFor="let pageNumber of pageNumbers" #page class="linear-page"
+    [attr.data-page]="pageNumber" [style.aspect-ratio]="pageAspectRatio">
+    <canvas [attr.aria-label]="'Page ' + pageNumber"></canvas>
+  </div>
+</div>
