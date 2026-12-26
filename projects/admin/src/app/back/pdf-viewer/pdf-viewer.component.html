@@ -24,7 +24,7 @@
 
 <div class="pdf-layout" *ngIf="presignedUrl && pdfDocument" [class.pdf-initial-render]="isLoading"
     [style.--booklet-aspect-ratio]="bookletAspectRatio">
-    <details *ngIf="allowLinearView" class="pdf-floating-controls" #controls>
+    <details *ngIf="allowLinearView && bookletAvailable" class="pdf-floating-controls" #controls>
         <summary class="btn btn-sm btn-outline-secondary">
             Lecture : {{ viewMode === 'booklet' ? 'Livret' : 'Défilement' }}
         </summary>

@@ -41,6 +41,7 @@ describe('LibraryDocumentComponent', () => {
     fixture.detectChanges();
 
     const viewer = fixture.debugElement.query(By.directive(PdfViewerComponent)).componentInstance as PdfViewerComponent;
+    viewer.bookletAvailable = true;
     expect(viewer.pdfSrc).toBe(issue.file);
     expect(viewer.allowLinearView).toBeTrue();
     expect(TestBed.inject(TitleService).getBreadcrumbLabel(TestBed.inject(ActivatedRoute))).toBe(issue.title);
@@ -82,6 +83,7 @@ describe('LibraryDocumentComponent', () => {
     fixture.detectChanges();
 
     const viewer = fixture.debugElement.query(By.directive(PdfViewerComponent)).componentInstance as PdfViewerComponent;
+    viewer.bookletAvailable = true;
     viewer.pdfDocument = {
       numPages: 12,
       getPage: async () => ({

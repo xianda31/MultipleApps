@@ -1,4 +1,6 @@
-import { ChangeDetectorRef, Component, Input, OnInit, ViewChild, ElementRef, inject } from '@angular/core';
+import { ChangeDetectorRef, Component, DestroyRef, Input, OnInit, ViewChild, ElementRef, inject } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { BreakpointObserver } from '@angular/cdk/layout';
 import { ActivatedRoute } from '@angular/router';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -51,6 +53,7 @@ export class PdfViewerComponent implements OnInit {
     bookletAspectRatio = 1.414;
     viewMode: 'booklet' | 'linear' = 'booklet';
     linearPage = 1;
+    bookletAvailable = false;
     
     pdfDocument: any = null;
     private renderScale = 1.5;
@@ -61,10 +64,23 @@ export class PdfViewerComponent implements OnInit {
         private fileService: FileService,
         private titleService: TitleService,
         private changeDetector: ChangeDetectorRef,
+        private breakpointObserver: BreakpointObserver,
+        private destroyRef: DestroyRef,
     ) { }
 
     async ngOnInit(): Promise<void> {
 
+        if (this.allowLinearView) {
+            this.viewMode = 'linear';
+            this.breakpointObserver.observe('(min-width: 992px) and (min-height: 600px)')
+                .pipe(takeUntilDestroyed(this.destroyRef))
+                .subscribe(state => {
+                    this.bookletAvailable = state.matches;
+                    if (!this.bookletAvailable && this.viewMode === 'booklet') {
+                        this.setViewMode('linear');
+                    }
+                });
+        }
         this.titleService.setTitle(this.allowLinearView ? this.pdfDisplayTitle : 'Agenda compétitions Midi-Pyrénées ');
         // this.pdfSrc = 'Agenda_2025_26.pdf'; // Valeur par défaut
         if (!this.pdfSrc) {
@@ -113,7 +129,9 @@ export class PdfViewerComponent implements OnInit {
     }
 
     setViewMode(mode: 'booklet' | 'linear'): void {
-        if (mode === this.viewMode || this.isFlipping) return;
+        if (mode === this.viewMode
+            || (mode === 'booklet' && this.allowLinearView && !this.bookletAvailable)
+            || (this.isFlipping && !(this.allowLinearView && mode === 'linear' && !this.bookletAvailable))) return;
         if (mode === 'linear') {
             this.linearPage = this.displayIndex === 0 ? 1 : this.pagePairs[this.displayIndex - 1][0];
         } else {
