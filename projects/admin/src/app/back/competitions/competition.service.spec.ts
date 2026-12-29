@@ -17,6 +17,7 @@ describe('CompetitionService membership filtering', () => {
   function createService(members: Member[]) {
     const ffb = jasmine.createSpyObj<FFB_proxyService>('FFB_proxyService', [
       'getCurrentSeason', 'getPreviousSeasons', 'getCompetitionsSearchRaw',
+      'getCompetitionDivisionResults', 'getSessionWithDateFromGroup', 'getSessionRankingAsTeams',
     ]);
     ffb.getCurrentSeason.and.resolveTo({ id: 38, label: '2026/2027', startDate: '', endDate: '' });
     ffb.getPreviousSeasons.and.resolveTo([]);
@@ -31,7 +32,7 @@ describe('CompetitionService membership filtering', () => {
     system.get_today_season.and.returnValue('2026/2027');
     const files = jasmine.createSpyObj<FileService>('FileService', ['download_json_file', 'upload_to_S3']);
     files.upload_to_S3.and.resolveTo();
-    return { service: new CompetitionService(ffb, membersService, system, files), files, membersService };
+    return { service: new CompetitionService(ffb, membersService, system, files), ffb, files, membersService };
   }
 
   it('only recognizes active club members, including padded licence numbers', async () => {
@@ -84,5 +85,118 @@ describe('CompetitionService membership filtering', () => {
     await expectAsync(firstValueFrom(service.getCompetionsResults('2026/2027', labels, false, [])))
       .toBeRejectedWithError('Directory unavailable');
     expect(files.upload_to_S3).not.toHaveBeenCalled();
+  });
+
+  it('loads every local group when a multi-group stade omits group organization ids', async () => {
+    const { service, ffb, files } = createService([active]);
+    ffb.getCompetitionsSearchRaw.and.resolveTo({
+      items: [{
+        id: 4547,
+        competition: { id: 79, label: "Challenge d'Hiver /2" },
+        division: { id: 41, label: 'Challenge' },
+      }],
+    });
+    ffb.getCompetitionDivisionResults.and.resolveTo([{
+      groupement: { id: 25, name: 'Pyrénées', type: 'committee' },
+      name: 'Pyrénées',
+      phases: [{
+        label: 'Finale de comité',
+        hasResult: true,
+        simultaneous: false,
+        groups: [
+          { id: 19437, label: 'FC Groupe A', resultCount: 2 },
+          { id: 22006, label: 'FC Groupe B', resultCount: 2 },
+        ],
+      }],
+    }]);
+    ffb.getSessionWithDateFromGroup.and.callFake(async (groupId: number) => ({
+      id: groupId === 19437 ? 278603 : 278604,
+      date: '2026-11-25',
+      simultaneousId: null,
+      rankingKind: 'round' as const,
+    }));
+    ffb.getSessionRankingAsTeams.and.callFake(async (sessions) => sessions.map(session => ({
+      team_id: session.id,
+      players: [player(session.id === 278603 ? '123456' : '123456')],
+      totalScore: 60,
+    } as CompetitionResultsMap[number][number]['teams'][number])));
+    files.download_json_file.and.resolveTo({});
+
+    const results = await firstValueFrom(service.getCompetionsResults(
+      '2026/2027',
+      labels,
+      false,
+      [{ id: 25, label: 'Pyrénées', ffbCode: '5500000', type: 'committee' }],
+    ));
+
+    expect(ffb.getSessionWithDateFromGroup).toHaveBeenCalledWith(19437);
+    expect(ffb.getSessionWithDateFromGroup).toHaveBeenCalledWith(22006);
+    expect(results[4547].length).toBe(2);
+    expect(results[4547].map(result => ({
+      group: result.competition.group_label,
+      teams: result.teams.map(team => team.team_id),
+    }))).toEqual([
+      { group: 'FC Groupe B', teams: [278604] },
+      { group: 'FC Groupe A', teams: [278603] },
+    ]);
+  });
+
+  it('replaces cached results created before group labels were stored', async () => {
+    const { service, ffb, files } = createService([active]);
+    files.download_json_file.and.resolveTo({
+      4547: [{
+        competition: {
+          id: 4547,
+          organization_id: 25,
+          calculation_date: '2026-11-25',
+        },
+        teams: [{ players: [player('123456')] }],
+      }],
+    });
+    ffb.getCompetitionsSearchRaw.and.resolveTo({
+      items: [{
+        id: 4547,
+        competition: { id: 79, label: "Challenge d'Hiver /2" },
+        division: { id: 41, label: 'Challenge' },
+      }],
+    });
+    ffb.getCompetitionDivisionResults.and.resolveTo([{
+      groupement: { id: 25, name: 'Pyrénées', type: 'committee' },
+      name: 'Pyrénées',
+      phases: [{
+        label: 'Finale de comité',
+        hasResult: true,
+        simultaneous: false,
+        groups: [
+          { id: 19437, label: 'FC Groupe A', resultCount: 2 },
+          { id: 22006, label: 'FC Groupe B', resultCount: 2 },
+        ],
+      }],
+    }]);
+    ffb.getSessionWithDateFromGroup.and.callFake(async (groupId: number) => ({
+      id: groupId,
+      date: '2026-11-25',
+      simultaneousId: null,
+      rankingKind: 'round' as const,
+    }));
+    ffb.getSessionRankingAsTeams.and.callFake(async sessions => [{
+      team_id: sessions[0].id,
+      rank: 1,
+      players: [player('123456')],
+      totalScore: 60,
+    } as CompetitionResultsMap[number][number]['teams'][number]]);
+
+    const results = await firstValueFrom(service.getCompetionsResults(
+      '2026/2027',
+      labels,
+      false,
+      [{ id: 25, label: 'Pyrénées', ffbCode: '5500000', type: 'committee' }],
+    ));
+
+    expect(ffb.getCompetitionDivisionResults).toHaveBeenCalled();
+    expect(results[4547].map(entry => entry.competition.group_label)).toEqual([
+      'FC Groupe B',
+      'FC Groupe A',
+    ]);
   });
 });

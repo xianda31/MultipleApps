@@ -109,6 +109,7 @@ export interface Competition_V2 {
 
 export interface CompetitionResultGroup_V2 {
   id: number;
+  label: string;
   resultCount: number;
   organizationId?: number; // org/comité this group belongs to, if provided by the API
 }
@@ -152,6 +153,7 @@ export interface Competition {
   assigned_division?: string;
   assigned_label?: string;
   session_id?: number;
+  group_label?: string;
 
   division: {
     id: number;

@@ -205,6 +205,7 @@ export function toCompetitionResultStades(payload: unknown): CompetitionResultSt
           simultaneous: !!phase?.simultaneous,
           groups: groups.map((group: any) => ({
             id: asNumber(group?.id, 0),
+            label: asString(group?.label, ''),
             resultCount: asNumber(group?.resultCount, 0),
             organizationId: asNumber(
               group?.groupment?.id ?? group?.groupement?.id ?? group?.organization?.id ?? group?.organizationId,

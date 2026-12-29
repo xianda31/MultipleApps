@@ -1,4 +1,4 @@
-import { toClubMemberList, toCompetitionListFromSearchResponseLegacy } from './ffb-api.adapter';
+import { toClubMemberList, toCompetitionListFromSearchResponseLegacy, toCompetitionResultStades } from './ffb-api.adapter';
 
 describe('toClubMemberList', () => {
   function payloadWith(flag: Record<string, boolean>) {
@@ -39,5 +39,19 @@ describe('toCompetitionListFromSearchResponseLegacy', () => {
     });
 
     expect(competitions[0].allGroupsProbated).toBeUndefined();
+  });
+
+  it('preserves group labels for separate rankings', () => {
+    const stades = toCompetitionResultStades({
+      stades: [{
+        organization: { id: 25, name: 'Pyrénées', type: 'committee' },
+        phases: [{
+          simultaneous: false,
+          groups: [{ id: 19437, label: 'FC Groupe A', resultCount: 2 }],
+        }],
+      }],
+    });
+
+    expect(stades[0].phases[0].groups[0].label).toBe('FC Groupe A');
   });
 });

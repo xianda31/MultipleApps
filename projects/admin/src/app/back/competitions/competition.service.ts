@@ -320,14 +320,19 @@ export class CompetitionService {
       const batch = competitions.slice(i, i + BATCH);
       const batchResults = await Promise.all(batch.map(c => {
         const coveredOrgIds = new Set<number>(
-          (baseResults[c.id] ?? []).map(e => e.competition.organization_id)
+          (baseResults[c.id] ?? [])
+            .filter(e => typeof e.competition.group_label !== 'undefined')
+            .map(e => e.competition.organization_id)
         );
         return this._processComp(c, seasonId, coveredOrgIds);
       }));
       for (const entries of batchResults) {
         for (const r of entries) {
           if (!results[r.compId]) results[r.compId] = [];
-          if (!results[r.compId].some(e => e.competition.organization_id === r.entry.competition.organization_id)) {
+          if (!results[r.compId].some(e =>
+            e.competition.organization_id === r.entry.competition.organization_id
+            && e.competition.group_label === r.entry.competition.group_label
+          )) {
             results[r.compId].unshift(r.entry);
           }
         }
@@ -385,8 +390,8 @@ export class CompetitionService {
         processedKeys.add(stadeKey);
         if (coveredOrgIds.has(orgId)) continue; // already in cache
 
-        const result = await this._processStadePhases(stade, orgId, comp, seasonId);
-        if (result) results.push(result);
+        const stadeResults = await this._processStadePhases(stade, orgId, comp, seasonId);
+        results.push(...stadeResults);
       }
 
       return results;
@@ -404,38 +409,47 @@ export class CompetitionService {
     orgId: number,
     comp: Competition,
     seasonId: string,
-  ): Promise<{ compId: number; entry: { competition: Competition; teams: CompetitionTeam[] } } | null> {
+  ): Promise<Array<{ compId: number; entry: { competition: Competition; teams: CompetitionTeam[] } }>> {
     for (let phaseIdx = stade.phases.length - 1; phaseIdx >= 0; phaseIdx--) {
       const phase = stade.phases[phaseIdx];
-      // Independent multi-group phases: try to find the group matching a preferred org directly
+      const groupsWithResults = phase.groups.filter((g: any) => g.resultCount > 0);
+      let groupsToFetch = groupsWithResults;
       if (!phase.simultaneous && phase.groups.length > 1) {
         const preferredOrgIds = new Set<number>(this._preferredEntities.map(e => e.id));
         preferredOrgIds.add(orgId);
-        const matchingGroup = phase.groups.find(
-          (g: any) => g.resultCount > 0 && g.organizationId && preferredOrgIds.has(g.organizationId)
-        );
-        if (!matchingGroup) {
-          continue; // no org info or no matching group — skip
+        const groupsWithOrganization = groupsWithResults.filter((g: any) => g.organizationId);
+        if (groupsWithOrganization.length > 0) {
+          groupsToFetch = groupsWithOrganization.filter(
+            (g: any) => preferredOrgIds.has(g.organizationId)
+          );
         }
-        const session = await this.ffbService.getSessionWithDateFromGroup(matchingGroup.id);
-        if (!session) continue;
-        const compTeam = await this.ffbService.getSessionRankingAsTeams([session]);
-        const filteredTeams = compTeam.filter(t => this.has_a_member(t.players));
-        if (!filteredTeams.length) continue;
-        console.log(`[_processComp] comp ${comp.id} org=${orgId}: multi-group phase=${phaseIdx}, group=${matchingGroup.id} (orgId=${matchingGroup.organizationId}), sessions=[${session.id}], ${compTeam.length} teams`);
-        const compCopy: Competition = { ...comp, organization_id: orgId, organization_type: stade.groupement?.type };
-        this.calculatePePercentageBeforeFilter(compCopy, compTeam);
-        filteredTeams.forEach(team => { team.players.forEach(p => { p.is_member = this.isMember(p); }); });
-        filteredTeams.sort((a, b) => (this.has_a_member(a.players) ? 0 : 1) - (this.has_a_member(b.players) ? 0 : 1));
-        filteredTeams.forEach(t => t.players.sort((p1, p2) => (p1.is_member ? 0 : 1) - (p2.is_member ? 0 : 1)));
-        compCopy.calculation_date = session.date;
-        compCopy.session_id = session.id;
-        return { compId: comp.id, entry: { competition: compCopy, teams: filteredTeams } };
+        const groupedResults: Array<{ compId: number; entry: { competition: Competition; teams: CompetitionTeam[] } }> = [];
+        for (const group of groupsToFetch) {
+          const session = await this.ffbService.getSessionWithDateFromGroup(group.id);
+          if (!session) continue;
+          const teams = await this.ffbService.getSessionRankingAsTeams([session]);
+          const filteredTeams = teams.filter(t => this.has_a_member(t.players));
+          if (!filteredTeams.length) continue;
+          const compCopy: Competition = {
+            ...comp,
+            organization_id: orgId,
+            organization_type: stade.groupement?.type,
+            group_label: group.label,
+            calculation_date: session.date,
+            session_id: session.id,
+          };
+          this.calculatePePercentageBeforeFilter(compCopy, teams);
+          filteredTeams.forEach(team => {
+            team.players.forEach(p => { p.is_member = this.isMember(p); });
+            team.players.sort((p1, p2) => (p1.is_member ? 0 : 1) - (p2.is_member ? 0 : 1));
+          });
+          filteredTeams.sort((a, b) => (a.rank ?? 0) - (b.rank ?? 0));
+          groupedResults.push({ compId: comp.id, entry: { competition: compCopy, teams: filteredTeams } });
+        }
+        if (groupedResults.length > 0) return groupedResults;
+        continue;
       }
-
-      const groupsToFetch = phase.simultaneous
-        ? phase.groups.filter((g: any) => g.resultCount > 0).slice(0, 1)
-        : phase.groups;
+      if (phase.simultaneous) groupsToFetch = groupsWithResults.slice(0, 1);
       if (!groupsToFetch.length) continue;
 
       const sessionResults = (await Promise.all(
@@ -450,7 +464,12 @@ export class CompetitionService {
       const sessionIds = sessionResults.map(s => s.id).join(',');
       console.log(`[_processComp] comp ${comp.id} org=${orgId}: phase=${phaseIdx}, sessions=[${sessionIds}], ${compTeam.length} teams, sim=${phase.simultaneous}`);
 
-      const compCopy: Competition = { ...comp, organization_id: orgId, organization_type: stade.groupement?.type };
+      const compCopy: Competition = {
+        ...comp,
+        organization_id: orgId,
+        organization_type: stade.groupement?.type,
+        group_label: '',
+      };
       this.calculatePePercentageBeforeFilter(compCopy, compTeam);
 
       filteredTeams.forEach(team => {
@@ -463,9 +482,9 @@ export class CompetitionService {
       compCopy.calculation_date = latestDate;
       compCopy.session_id = sessionResults[0]?.id;
 
-      return { compId: comp.id, entry: { competition: compCopy, teams: filteredTeams } };
+      return [{ compId: comp.id, entry: { competition: compCopy, teams: filteredTeams } }];
     }
-    return null;
+    return [];
   }
 
   // weighted_rank = inverted totalScore so existing filter (weighted_rank <= threshold) maps to totalScore >= (100-threshold)
@@ -775,6 +794,9 @@ export class CompetitionService {
     if (!resultsArr || !Array.isArray(resultsArr)) return false;
     const savedEntry = resultsArr.find(r => r.competition && r.competition.organization_id === comp.organization_id);
     if (!savedEntry) return false;
+    if (typeof savedEntry.competition.group_label === 'undefined') {
+      return false;
+    }
     return this.validateSavedCompetition(comp, savedEntry);
   }
 

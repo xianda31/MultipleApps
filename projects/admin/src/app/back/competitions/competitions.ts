@@ -42,6 +42,7 @@ export class CompetitionsComponent {
   thresholdsModified: boolean = false;
   ui_config_loaded!: UIConfiguration;
   no_filter: boolean = false;
+  show_all_recent_results: boolean = false;
   full_regeneration: boolean = false;
   scanMode: boolean = false;
   private _resultsSub?: Subscription;
@@ -622,7 +623,7 @@ export class CompetitionsComponent {
 
     Object.values(this.filtered_team_results).forEach((results: CompetitionResults[]) => {
       results.forEach((res: CompetitionResults) => {
-        if (this.isRecentCalculation(res.competition.calculation_date)) {
+        if (this.show_all_recent_results || this.isRecentCalculation(res.competition.calculation_date)) {
           const division = res.competition.assigned_division || 'Autres';
           if (!recentByDivision[division]) {
             recentByDivision[division] = [];
