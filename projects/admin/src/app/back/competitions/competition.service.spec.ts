@@ -199,4 +199,67 @@ describe('CompetitionService membership filtering', () => {
       'FC Groupe A',
     ]);
   });
+
+  it('keeps another division of the same competition family from the national search', async () => {
+    const { service, ffb, files } = createService([active]);
+    ffb.getCompetitionsSearchRaw.and.callFake(async (_season: string, organizationId?: string) => {
+      if (organizationId) {
+        return {
+          items: [{
+            id: 4562,
+            competition: { id: 7, label: 'Mixte /2' },
+            division: { id: 42, label: 'Performance' },
+          }],
+        };
+      }
+      return {
+        items: [
+          {
+            id: 4562,
+            competition: { id: 7, label: 'Mixte /2' },
+            division: { id: 42, label: 'Performance' },
+          },
+          {
+            id: 4564,
+            competition: { id: 7, label: 'Mixte /2' },
+            division: { id: 48, label: 'Division de Ligue' },
+          },
+        ],
+      };
+    });
+    ffb.getCompetitionDivisionResults.and.callFake(async (competitionId: string) => competitionId === '4564' ? [{
+      groupement: { id: 6, name: 'Ligue 06 LR-PY', type: 'league' },
+      name: 'Ligue 06 LR-PY',
+      phases: [{
+        label: 'DL Mixte /2',
+        hasResult: true,
+        simultaneous: false,
+        groups: [{ id: 20113, label: 'DLM/2', resultCount: 8 }],
+      }],
+    }] : []);
+    ffb.getSessionWithDateFromGroup.and.resolveTo({
+      id: 278682,
+      date: '2026-11-29',
+      simultaneousId: null,
+      rankingKind: 'round',
+    });
+    ffb.getSessionRankingAsTeams.and.resolveTo([{
+      team_id: 15661790,
+      rank: 2,
+      players: [player('123456')],
+      totalScore: 55.22,
+    } as CompetitionResultsMap[number][number]['teams'][number]]);
+    files.download_json_file.and.resolveTo({});
+
+    const results = await firstValueFrom(service.getCompetionsResults(
+      '2026/2027',
+      labels,
+      true,
+      [{ id: 6, label: 'Ligue 06 LR-PY', ffbCode: '0006000', type: 'league' }],
+    ));
+
+    expect(results[4564][0].competition.assigned_division).toBe('Division de Ligue');
+    expect(results[4564][0].competition.organization_id).toBe(6);
+    expect(results[4564][0].teams[0].team_id).toBe(15661790);
+  });
 });

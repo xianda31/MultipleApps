@@ -208,8 +208,8 @@ export class CompetitionService {
             return acc;
           }, { orgComps: [] as Competition[], nationalComps: [] as Competition[] }),
           map(({ orgComps, nationalComps }) => {
-            const coveredFamilyIds = new Set(orgComps.map(c => c.family.id));
-            const nationalOnly = nationalComps.filter(c => !coveredFamilyIds.has(c.family.id));
+            const coveredDivisionIds = new Set(orgComps.map(c => c.id));
+            const nationalOnly = nationalComps.filter(c => !coveredDivisionIds.has(c.id));
             return [...orgComps, ...nationalOnly];
           })
         );
